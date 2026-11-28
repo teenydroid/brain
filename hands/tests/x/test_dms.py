@@ -166,6 +166,43 @@ class IngestTest(DmTest):
         self.assertEqual({s.headers["authorization"] for s in self.x.requests() if "/chat/" in s.path}, {"Bearer u-token-FAKE"})
 
 
+    def test_a_poll_holds_no_write_lock_while_it_waits_on_x(self):
+        self.x.route("GET", "/2/chat/conversations", {"data": [{"id": f"{THEM}:{ME}", "type": "direct"}]})
+        self.x.route("GET", f"/2/chat/conversations/{CID}/events",
+                     {"data": [{"encoded_event": enc("e5", "you there?")}], "meta": {"conversation_key_events": ["k1"]}})
+        real, locked = dms._poll, []
+
+        def watched(api, token):
+            # Another hand must be able to write while the poll is out on the network.
+            other = sqlite3.connect(self.root / "state" / "hands.db", timeout=0.1)
+            try:
+                other.execute("BEGIN IMMEDIATE")
+                other.rollback()
+            except sqlite3.OperationalError:
+                locked.append(True)
+            finally:
+                other.close()
+            return real(api, token)
+
+        with mock.patch.object(dms, "_poll", watched):
+            self.ingest(poll=True)
+        self.assertEqual(locked, [])
+        self.assertEqual(self.rows("SELECT event FROM x_dm_key_events"), [("k1",)])
+        self.assertEqual(self.rows("SELECT count(*) FROM x_dm_polls"), [(1,)])
+
+    def test_a_late_older_message_does_not_make_an_active_conversation_stale(self):
+        self.received(("e2", "today", THEM, 2))
+        self.ingest()
+        before = self.rows("SELECT last_inbound_at FROM x_dm_conversations")
+        old = dms.from_delivery(delivery("u9", enc("e1", "missed from eight days ago", THEM, 1)))
+        dms.queue_webhook(old)
+        self.session.decrypt = lambda keys, events: [
+            {"id": "e1", "sequence_id": "1", "conversation_id": f"{THEM}:{ME}", "sender_id": THEM,
+             "created_at_msec": (NOW - 8 * 86400) * 1000, "text": "old", "encoded": events[0]}]
+        self.ingest()
+        self.assertEqual(self.rows("SELECT last_inbound_at FROM x_dm_conversations"), before)
+
+
 class ThreadQueueTest(DmTest):
     def test_pending_gives_each_conversation_its_messages_and_what_the_mind_said(self):
         self.received(("e1", "hi", THEM, 1))

@@ -245,9 +245,12 @@ def _poll_due(conn: sqlite3.Connection) -> bool:
     return row is None or row["at"] <= hand.now() - hours * 3600
 
 
-def _poll(conn: sqlite3.Connection, api: XApi, token: str) -> dict[str, list[str]]:
-    """Each conversation's newest events, for what the webhook missed."""
+def _poll(api: XApi, token: str) -> tuple[dict[str, list[str]], dict[str, list[Any]]]:
+    """Each conversation's newest events, for what the webhook missed, and its
+    key events. It only reads from X: it holds no database transaction while
+    it waits on the network (the caller stores what it returns)."""
     out: dict[str, list[str]] = {}
+    keys: dict[str, list[Any]] = {}
     listing = api.call("GET", "/2/chat/conversations", query=[("max_results", "100")], token=token)
     for conversation in listing.get("data") or []:
         cid = _conversation_id(conversation.get("id") if isinstance(conversation, Mapping) else None)
@@ -256,12 +259,10 @@ def _poll(conn: sqlite3.Connection, api: XApi, token: str) -> dict[str, list[str
         page = api.call("GET", f"/2/chat/conversations/{cid}/events",
                         query=[("max_results", str(POLL_EVENTS))], token=token)
         meta = page.get("meta") if isinstance(page.get("meta"), Mapping) else {}
-        _keep_key_events(conn, cid, meta.get("conversation_key_events") or [])
+        keys[cid] = list(meta.get("conversation_key_events") or [])
         out[cid] = [e["encoded_event"] for e in page.get("data") or []
                     if isinstance(e, Mapping) and isinstance(e.get("encoded_event"), str)]
-    conn.execute("INSERT INTO x_dm_polls (name, at) VALUES ('events', ?) ON CONFLICT(name) DO UPDATE SET at = excluded.at",
-                 (hand.now(),))
-    return out
+    return out, keys
 
 
 def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session | None = None,
@@ -285,9 +286,13 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
                     _keep_key_events(conn, row["conversation_id"], [row["key_event"]])
                 batches.setdefault(row["conversation_id"], []).append(row["encoded_event"])
         if polling:
+            polled, polled_keys = _poll(api, token)
             with hand.transaction(conn):
-                for cid, events in _poll(conn, api, token).items():
+                for cid, events in polled.items():
+                    _keep_key_events(conn, cid, polled_keys.get(cid) or [])
                     batches.setdefault(cid, []).extend(events)
+                conn.execute("INSERT INTO x_dm_polls (name, at) VALUES ('events', ?)"
+                             " ON CONFLICT(name) DO UPDATE SET at = excluded.at", (hand.now(),))
         counts = {s: 0 for s in STATUSES}
         fresh: list[tuple[str, Json]] = []
         for cid, events in batches.items():
@@ -315,7 +320,7 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
                     conn.execute(
                         "INSERT INTO x_dm_conversations (conversation_id, participant_id, handle, first_seen, last_inbound_at)"
                         " VALUES (?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET"
-                        " handle = COALESCE(excluded.handle, handle), last_inbound_at = excluded.last_inbound_at",
+                        " handle = COALESCE(excluded.handle, handle), last_inbound_at = max(COALESCE(last_inbound_at, 0), excluded.last_inbound_at)",
                         (cid, participant, handles.get(participant), now, sent_at or now))
                 conn.execute(
                     "INSERT OR IGNORE INTO x_dm_messages (event_id, conversation_id, sender_id, sequence_id, encoded, text,"

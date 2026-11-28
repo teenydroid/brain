@@ -665,6 +665,20 @@ class PromptsTest(unittest.TestCase):
         self.assertNotIn("ids are whole.", built("teeny-mail"))
         self.assertNotIn("ids are whole.", built("act"))  # its Moltbook playbooks carry it
 
+    def test_a_dm_threads_prompt_never_carries_the_shared_memory(self):
+        # A DM thread is one person's private conversation: MEMORY.md can hold
+        # what another conversation's handoff left there.
+        (self.brain / "MEMORY.md").write_text("# MEMORY.md\n\n- SECRET from another thread.\n")
+        for agent in ("teeny-dm", "teeny-mail"):
+            (self.brain / "agents" / f"{agent}.toml").write_text(f'id = "{agent}"\n')
+            (self.brain / "agents" / f"{agent}.md").write_text(f"{agent} brief.\n")
+        prompts.build(self.brain)
+        built = lambda a: (self.brain / "agent" / "prompts" / f"{a}.md").read_text()
+        self.assertNotIn("SECRET from another thread.", built("teeny-dm"))
+        self.assertNotIn("MEMORY.md", built("teeny-dm"))
+        self.assertIn("running the lab.", built("teeny-dm"))  # the rest of the world stays
+        self.assertIn("SECRET from another thread.", built("teeny-mail"))
+
     def test_every_agent_that_points_at_a_prompt_file_gets_one_built(self):
         # 2026-11-23: mind.toml and worker.toml named mind.md and worker.md,
         # but only the speaking and studio agents were built, so the core
