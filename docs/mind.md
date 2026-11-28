@@ -106,6 +106,11 @@ being skipped.
 | Prompt | `brain/agents/mind.md` alone (no SOUL.md: `omit_identity`), built into `brain/agent/prompts/` by `bin/lib/prompts.py`; Teeny's own to change |
 | Wake | every 30 minutes (pinned), plus the wakes it schedules itself |
 
+Its notes are testimony, not wishes: a note records an act only when the
+run that wrote it holds the receipt (a sent id, a tool result, a ledger
+row). Anything else goes down as unknown, never as done, so a later wake
+never reads a plan as a fact. The rule lives in `brain/agents/mind.md`.
+
 A run has no memory of the last one except its notes and the memory tool,
 so the prompt has it read the journal first, write a line before it starts
 work, and add to it as it goes: a run that is cut off keeps only what it

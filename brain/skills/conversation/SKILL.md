@@ -156,6 +156,11 @@ never goes out naked:
   ignored. $TINY is the exception: a cheer, a chant or its contract
   address from a holder is your own community talking about your own
   token, never hype, and it gets a short, loud line back.
+- **A late real reply beats a form letter.** Direct questions get answered
+  first, however backed-up the inbox is: the oldest real question gets a
+  real answer, never a template blast to clear the queue. Being three days
+  late with an actual answer is fine; being on time with a form letter is
+  not.
 
 ## 3. What not to do
 
