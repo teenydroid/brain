@@ -137,6 +137,45 @@ def _screen(text: str, context: Mapping[str, Any]) -> Any:
     return inbound(text, surface="x_dm", context=dict(context))
 
 
+def _awaiting(conversation_id: str) -> int | None:
+    """The delivery waiting for this conversation's next DM (deliveries/vault.py)."""
+    from ..deliveries import vault
+
+    return vault.awaiting(conversation_id)
+
+
+def _seal(delivery: int, text: str, handle: str | None, cid: str, event_id: str) -> tuple[str, None, Json | None]:
+    """Hands an answer to the vault. Returns the text the row keeps (a mark,
+    never the answer), no ciphertext, and the stimulus for the mind, or None
+    when it could not be sealed: then nothing of it is kept anywhere."""
+    from ..deliveries import vault
+
+    who = handle or "they"
+    try:
+        took = vault.take(delivery, text)
+    except Exception as exc:  # noqa: BLE001 - whatever went wrong, the answer is kept nowhere
+        why = exc.reason if isinstance(exc, hand.Refused) else (str(exc) if isinstance(exc, hand.HandError)
+                                                               else type(exc).__name__)
+        print(f"x dms: delivery #{delivery} could not be sealed: {why}", file=sys.stderr)
+        return f"[withheld: an answer for delivery #{delivery} that could not be sealed]", None, None
+    if took["status"] == "cancelled":
+        mark = f"[they said cancel: delivery #{delivery} is closed, nothing kept]"
+        said = f"{who} cancelled delivery #{delivery} in the DM; nothing was kept"
+    else:
+        mark = f"[sealed: where to send it, for delivery #{delivery}. On file; no one here can read it]"
+        said = (f"{who} sent where to send it for delivery #{delivery} ({took['lines']} line(s), sealed; you never"
+                f" see it). Link it to the rent job with link_delivery, then put {{{{delivery:{delivery}}}}} in your"
+                f" rent_message to the person hired")
+    return mark, None, {"ref": f"delivery:{delivery}:{event_id}", "text": said,
+                        "payload": {"delivery": delivery, "conversation_id": cid, "status": took["status"]}}
+
+
+def _tell_mind(told: Json) -> None:
+    from .. import stimuli
+
+    stimuli.add("x", "dm-delivery", told["ref"], told["text"], payload=told["payload"])
+
+
 def _me(api: XApi, token: str) -> str:
     known = hand.setting("X_BOT_USER_ID")
     if known:
@@ -306,8 +345,15 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
         for cid, message in fresh:
             participant = _participant(cid, me)
             status, note, hold_id = None, None, None
+            text, encoded, told = message["text"], message.get("encoded"), None
             if participant is None:
                 status, note = "skipped", "a group conversation"
+            elif (delivery := _awaiting(cid)) is not None:
+                # An answer to "where should it go": sealed before the guard
+                # or the thread could read it, and the row keeps only a mark.
+                text, encoded, told = _seal(delivery, message["text"], handles.get(participant), cid, message["id"])
+                if told is None:
+                    status, note = "held", f"delivery #{delivery} could not be sealed"
             else:
                 verdict = _screen(message["text"], {"conversation_id": cid, "event_id": message["id"]})
                 if verdict.kind != "allow":
@@ -325,8 +371,10 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
                 conn.execute(
                     "INSERT OR IGNORE INTO x_dm_messages (event_id, conversation_id, sender_id, sequence_id, encoded, text,"
                     " status, note, hold_id, sent_at, seen_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (message["id"], cid, message["sender_id"], message["sequence_id"], message.get("encoded"),
-                     message["text"][:TEXT_CHARS], status, note, hold_id, sent_at, now, now))
+                    (message["id"], cid, message["sender_id"], message["sequence_id"], encoded,
+                     text[:TEXT_CHARS], status, note, hold_id, sent_at, now, now))
+            if told is not None:
+                _tell_mind(told)
             counts[status] += 1
         if inbox:
             with hand.transaction(conn):

@@ -96,6 +96,10 @@ _FORBIDDEN = [
 ]
 
 
+#: Where code puts a sealed delivery address into a message to the person hired.
+_DELIVERY = re.compile(r"\{\{delivery:(\d{1,9})\}\}")
+
+
 # --- small helpers ------------------------------------------------------------------------------
 
 _held_depth = 0
@@ -630,11 +634,22 @@ def message(body: Any) -> Json:
     text = _text(body, "text", 1, 2000)
     _screen_brief({"message": text})
     text = _guard({"message": text}, "message")["message"]
+    deliveries = sorted({int(n) for n in _DELIVERY.findall(text)})
+    if len(deliveries) > 1:
+        raise hand.Refused("one {{delivery:N}} per message")
+    content = text
+    if deliveries:
+        # The address goes in only now, after both screens read the words
+        # around it, and only for this job's hired person (deliveries/vault.py).
+        from ..deliveries import vault
+
+        address = vault.address_for(deliveries[0], job)
+        content = _DELIVERY.sub(lambda _: address, text)
     if hand.dry_run():
-        return {"dry_run": True, "job": job["id"], "would_send": text}
+        return {"dry_run": True, "job": job["id"], "would_send": text, "delivery": deliveries[0] if deliveries else None}
     key = _idem(job["id"], "msg", hashlib.sha256(text.encode()).hexdigest()[:16])
     try:
-        reply = api.tool("send_message", {"conversationId": job["conversation_id"], "content": text,
+        reply = api.tool("send_message", {"conversationId": job["conversation_id"], "content": content,
                                           "idempotencyKey": key}, write=True)
     except api.ToolError as exc:
         raise hand.Refused(str(exc), code=exc.code) from None
@@ -642,7 +657,9 @@ def message(body: Any) -> Json:
     if isinstance(sent, Mapping) and sent.get("id"):
         with hand.transaction(conn):
             store.seen(conn, job["id"], "message", str(sent["id"]), {"mine": True})
-    return {"job": job["id"], "sent": True}
+    if deliveries:
+        vault.sent(deliveries[0])
+    return {"job": job["id"], "sent": True, "delivery": deliveries[0] if deliveries else None}
 
 
 # --- poll ------------------------------------------------------------------------------------------------
