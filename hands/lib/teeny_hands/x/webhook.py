@@ -23,6 +23,9 @@ What this does with a delivery:
 - POST, `follow.follow` / `follow.unfollow` of the account by somebody else:
   one row per follower in `x_follows` (x/follows.py), so "follows
   @teenydroid" is a local lookup too.
+- POST, `chat.received`: a DM to the account, as XChat ciphertext. It is
+  queued as it came (`x_dm_inbox`, x/dms.py): this container holds no keys,
+  and the next `hands/x dms ingest`, in the spine, decrypts and screens it.
 
 It screens nothing itself: it runs in the `xhook` container, which has its
 own network namespace, and the core (and so the safety judge) listens only in
@@ -48,16 +51,20 @@ from typing import Any, Mapping
 from urllib.parse import parse_qs, urlparse
 
 from .. import hand
-from . import cache, follows, mentions, model
+from . import cache, dms, follows, mentions, model, oauth2
 from .client import XApi
 
 PATHS = ("/webhooks/x", "/api/webhooks/x")
 #: The X Activity API events that are somebody's post about the account.
 POST_EVENTS = ("post.mention.create", "post.reply.create", "post.quote.create")
+#: A DM to the account (XChat, encrypted), one to one only. Its
+#: subscription is made with the OAuth 2.0 user token (x/oauth2.py):
+#: docs.x.com/xchat/real-time-events.
+CHAT_EVENTS = ("chat.received",)
 #: Everything the account's subscriptions ask X for (`hands/x subscribe`):
-#: the posts above, and somebody following or unfollowing the account.
+#: the posts above, somebody following or unfollowing the account, and DMs.
 #: docs.x.com/x-api/activity/introduction, "Follow events".
-SUBSCRIBED_EVENTS = POST_EVENTS + follows.EVENTS
+SUBSCRIBED_EVENTS = POST_EVENTS + follows.EVENTS + CHAT_EVENTS
 MAX_BODY = 1024 * 1024
 
 Json = dict[str, Any]
@@ -206,6 +213,8 @@ def subscription_requests(me_id: str, webhook_id: str) -> list[Json]:
         target: Json = {"user_id": me_id}
         if event_type in follows.EVENTS:
             target["qualifiers"] = {"direction": "inbound"}
+        if event_type in CHAT_EVENTS:
+            target["qualifiers"] = {"conversation_type": "direct"}
         out.append({"event_type": event_type, "filter": target, "webhook_id": webhook_id, "tag": SUBSCRIPTION_TAG})
     return out
 
@@ -214,8 +223,9 @@ def subscribe(webhook_id: str, confirm: bool = False, x: XApi | None = None) -> 
     """Subscribes the account's webhook to every event in
     `SUBSCRIBED_EVENTS`. Without `confirm` it only shows what it would ask
     for. X treats a subscription it already has as a refresh, so running it
-    again (after adding an event type here) is safe. Signed as the account
-    (OAuth 1.0a): mentions, replies and quotes are private events."""
+    again (after adding an event type here) is safe. Signed as the account:
+    mentions, replies and quotes with OAuth 1.0a, DMs with the OAuth 2.0
+    user token, the only one X takes for them."""
     if not webhook_id.strip():
         raise hand.HandError("--webhook-id is required (X's id for the registered webhook)")
     me_id = str(_identity()["id"])
@@ -223,10 +233,14 @@ def subscribe(webhook_id: str, confirm: bool = False, x: XApi | None = None) -> 
     if not confirm:
         return {"preview": requests, "confirm": "run again with --confirm to create them"}
     x = x or XApi.from_settings()
+    token = oauth2.access_token() if any(b["event_type"] in CHAT_EVENTS for b in requests) else None
     results = []
     for body in requests:
         try:
-            response = x.call("POST", "/2/activity/subscriptions", body=body, user=True)
+            if body["event_type"] in CHAT_EVENTS:
+                response = x.call("POST", "/2/activity/subscriptions", body=body, token=token)
+            else:
+                response = x.call("POST", "/2/activity/subscriptions", body=body, user=True)
             results.append({"event_type": body["event_type"], "ok": True, "data": response.get("data")})
         except hand.HandError as exc:
             results.append({"event_type": body["event_type"], "ok": False, "error": str(exc)})
@@ -269,9 +283,14 @@ class Receiver:
         followed = follows.from_delivery(delivery, me_id)
         if followed:
             self.work.put(("follows", followed))
+        chats = [c for c in dms.from_delivery(delivery) if c["sender_id"] != me_id]
+        if chats:
+            self.work.put(("dms", chats))
         answer: Json = {"ok": True, "queued": len(posts)}
         if followed:
             answer["follows"] = len(followed)
+        if chats:
+            answer["dms"] = len(chats)
         return 200, answer
 
     def apply(self, item: tuple[str, list[Json]]) -> str:
@@ -279,6 +298,8 @@ class Receiver:
         kind, items = item
         if kind == "follows":
             return f"follows {follows.record(items)} from {[e['userId'] for e in items]}"
+        if kind == "dms":
+            return f"queued {dms.queue_webhook(items)} DM(s) from {[c['sender_id'] for c in items]}"
         return f"queued {queue_posts(items, self.me)} from {[p['id'] for p in items]}"
 
     def drain(self) -> None:

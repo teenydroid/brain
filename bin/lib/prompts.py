@@ -96,7 +96,7 @@ import sys
 from pathlib import Path
 
 #: The agents that speak as Teeny, whose prompt carries the world.
-SPEAKING = ("teeny", "act", "teeny-mentions", "teeny-mail")
+SPEAKING = ("teeny", "act", "teeny-mentions", "teeny-mail", "teeny-dm")
 #: The agents whose words reach somebody else, whose prompt carries READER.md:
 #: every speaking agent. A new one is covered without being listed here.
 PUBLIC = SPEAKING
@@ -133,6 +133,10 @@ TOOLED = ("mind", "worker", "babysitter")
 #: thread and the people in it per turn (bin/x-thread), so the world block
 #: (MEMORY.md, the lore, the arcs) would only pull its replies off the thread.
 LEAN = ("x-reply",)
+#: The speaking agents whose prompt leaves out MEMORY.md. A DM thread is one
+#: person's private conversation: what Teeny keeps in mind can hold what
+#: another conversation's handoff left there, so it never rides in this one.
+NO_MEMORY = ("teeny-dm",)
 #: The editor's rubric and taste.
 STUDIO_EDITOR = Path("narrative") / "STUDIO-EDITOR.md"
 #: MEMORY.md beyond this is cut (with a note saying so): it rides in every
@@ -302,11 +306,12 @@ def last_week(brain: Path) -> str:
             "never an event or a number that is not here.\n\n" + "\n".join(lines))
 
 
-def world(brain: Path) -> str:
+def world(brain: Path, memory_too: bool = True) -> str:
     """The "# your world" section every speaking agent carries: MEMORY.md
-    first, then DRIVE.md, CHARTER.md, CONTEXT.md and the arcs."""
+    first (unless memory_too is false: NO_MEMORY), then DRIVE.md, CHARTER.md,
+    CONTEXT.md and the arcs."""
     parts: list[str] = []
-    memory = _read(memory_page(brain))
+    memory = _read(memory_page(brain)) if memory_too else ""
     if memory:
         memory = re.sub(r"\A#\s+MEMORY\.md\s*\n", "", memory).strip()
         if len(memory) > MEMORY_MAX_CHARS:
@@ -473,7 +478,7 @@ def render(brain: Path, agent: str) -> str:
         parts.append(craft(brain))
     for skill in AGENT_SKILLS.get(agent, ()):
         parts.append(_skill(brain, skill))
-    parts.append(world(brain))
+    parts.append(world(brain, memory_too=agent not in NO_MEMORY))
     return "\n\n".join(part for part in parts if part) + "\n"
 
 

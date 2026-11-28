@@ -58,6 +58,7 @@ KINDS = ("message", "draft", "link", "prompt", "task")
 SURFACES = (
     "x",
     "telegram",
+    "x_dm",
     "task",
     "chart",
     "calendar",

@@ -1,0 +1,38 @@
+# The agent each X DM conversation is a thread of. bin/lib/x_dms.py runs one
+# turn of it per conversation with new messages, in that conversation's own
+# session (`agent:teeny-dm:x-dm:<conversation id>`), so the thread remembers
+# what was said in it and nothing else.
+#
+# Locked down like teeny-mail: no tools, a read-only sandbox, and its answer
+# is JSON that code carries out (`hands/x dm-send` into that conversation only,
+# `hands/x dm-mark`, or a handoff stimulus to the mind). It takes no recalled
+# memory (omit_memory_context), and core/src/memory/plugin.ts never captures
+# its turns (it is not in CAPTURE_AGENTS): what one person says in a DM never
+# reaches Teeny's shared memory or anyone else's thread.
+#
+# Frozen like teeny-mail.toml: the prompt (teeny-dm.md) is Teeny's to edit,
+# the posture of the turn that reads strangers' DMs is not.
+id = "teeny-dm"
+display_name = "Teeny (X DM thread)"
+when_to_use = "Answers one X DM conversation as strict JSON for bin/lib/x_dms.py. Not a chat delegate."
+temperature = 0.7
+# 2, not 1: see teeny-mail.toml. bin/lib/agent_check.py holds every tool-less
+# agent to exactly 2 (NO_TOOLS_MAX_ITERATIONS).
+max_iterations = 2
+sandbox_mode = "read_only"
+omit_identity = false
+omit_memory_context = true
+# Its turns are not logged to memory either (an agent that recalls none never does).
+omit_memory_log = true
+omit_safety_preamble = false
+# The prompt carries the lore, rebuilt by bin/lib/prompts.py; a resumed
+# thread takes the new one instead of replaying the prompt it started with.
+refresh_prompt_on_resume = true
+
+# The instructions live in brain/agents/teeny-dm.md; bin/spine builds the
+# prompt file (those, then "# your world") at every boot (bin/lib/prompts.py).
+[system_prompt]
+file = { path = "teeny-dm.md" }
+
+[tools]
+named = []

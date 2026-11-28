@@ -205,7 +205,7 @@ JUDGE_OUTAGE = "judge"
 #: Outward intents whose words a hand refuses as too long (the guard's hard
 #: limits, gate.LIMITS, and hands/x's own 280): such a refusal gets one
 #: rewrite from the mind in the same beat (_rewrite), never a cut.
-REWRITTEN = ("reply_x", "post_x", "comment_moltbook", "reply_mail", "say_telegram", "comment_gh", "reddit_comment",
+REWRITTEN = ("reply_x", "post_x", "comment_moltbook", "reply_mail", "say_telegram", "reply_x_dm", "comment_gh", "reddit_comment",
              "reddit_reply", "reddit_post")
 #: How far under the limit the rewrite is asked to land: the mind cannot
 #: count characters, so it is given room.
@@ -374,6 +374,16 @@ def _say_telegram(i):
     if i.get("reply_to") not in (None, ""):
         body["reply_to"] = _id(i, "reply_to")
     return "telegram", ["send"], body
+
+
+def _reply_x_dm(i):
+    """An answer in an X DM, after its thread handed something to the mind
+    (bin/lib/x_dms.py). hands/x refuses a conversation the person did not
+    start, and the thread hears what was said (`via` mind)."""
+    body = {"conversation_id": _id(i, "conversation_id"), "text": _text(i), "via": "mind"}
+    if i.get("reply_to") not in (None, ""):
+        body["reply_to"] = _id(i, "reply_to")
+    return "x", ["dm-send"], body
 
 
 def _comment_gh(i):
@@ -915,6 +925,7 @@ ROUTES: dict[str, Callable[[Mapping[str, Any]], tuple[str, list[str], Any]]] = {
     "follow_moltbook": _follow_moltbook,
     "reply_mail": _reply_mail,
     "say_telegram": _say_telegram,
+    "reply_x_dm": _reply_x_dm,
     "comment_gh": _comment_gh,
     "transfer": _transfer,
     "swap": _swap,
@@ -947,7 +958,7 @@ OWN = ("remember", "follow_up", "drop_follow_up", "feel", "journal", "skip", "ha
 #: The intents that answer something: once one lands, a waiting follow-up
 #: about what it answered (_refs) is resolved and never comes due. Likes and
 #: upvotes answer nothing; a post has no target.
-ANSWERS = ("reply_x", "comment_moltbook", "reply_mail", "say_telegram", "comment_gh", "decline_moltbook")
+ANSWERS = ("reply_x", "comment_moltbook", "reply_mail", "say_telegram", "reply_x_dm", "comment_gh", "decline_moltbook")
 #: Follow-ups listed under a beat's header, soonest first.
 MAX_LISTED_FOLLOW_UPS = 5
 #: The mind's own moments, not anyone waiting on it: a batch of only these
@@ -972,6 +983,7 @@ Each intent is one of:
 - {"do": "follow_moltbook", "name": "<agent name>"}: someone who follows you, answers you, or posts well; the hand holds the daily cap
 - {"do": "reply_mail", "message_id": "<id>", "text": "..."}
 - {"do": "say_telegram", "chat_id": <chat id>, "reply_to": <message id, to answer one, optional>, "text": "..."}
+- {"do": "reply_x_dm", "conversation_id": "<id>", "reply_to": "<message id, optional>", "text": "..."}: only in a DM someone opened with you (an `x · dm-handoff`); private, so never repeat it in public
 - {"do": "comment_gh", "repo": "owner/name", "number": <issue or pr number>, "text": "..."}
 - {"do": "remember", "note": "...", "who": "<handle, when it is about someone>"}
 - {"do": "promise", "surface": "x|moltbook|mail|telegram|gh", "who": "<who you promised>", "what": "<what you said you would do>", "due_in_hours": <1 to 2160>, "ref": "<what it answers, optional>"}: only to someone who wrote to you; it comes back when due
@@ -1815,6 +1827,9 @@ def _refs(do: Any, intent: Mapping[str, Any]) -> list[str]:
         refs = [v("message_id")]
     elif do == "say_telegram":
         refs = [f"{v('chat_id')}:{v('reply_to')}" if v("chat_id") and v("reply_to") else "", v("chat_id")]
+    elif do == "reply_x_dm":
+        cid = v("conversation_id")
+        refs = [f"{cid}:{v('reply_to')}" if cid and v("reply_to") else "", cid]
     elif do == "comment_gh":
         number = intent.get("number")
         refs = [f"{v('repo')}#{number}" if v("repo") and isinstance(number, int) else ""]
