@@ -531,19 +531,23 @@ class PromptsTest(unittest.TestCase):
     def studio_prompt(self, agent: str) -> str:
         with tempfile.TemporaryDirectory() as out:
             brain = Path(out)
-            for name in ("agents", "narrative", "skills", "CONTEXT.md", "DRIVE.md", "CHARTER.md", "READER.md"):
+            for name in ("agents", "narrative", "skills", "SOUL.md", "CONTEXT.md", "DRIVE.md", "CHARTER.md",
+                         "READER.md"):
                 (brain / name).symlink_to(REPO / "brain" / name)
             (brain / "MEMORY.md").symlink_to(REPO / "brain" / "MEMORY.seed.md")
             return prompts.render(brain, agent)
 
-    def test_the_writers_prompt_is_writer_md_alone(self):
+    def test_the_writers_prompt_is_soul_then_writer_md(self):
         # 2026-11-22: the writer's system prompt had grown to 82,000
         # characters (READER.md, VOICE.md, CANON.md and a craft block after
         # the brief) and every post sounded like a policy. Now it is the
-        # brief and nothing else.
+        # brief and nothing else. 2026-11-28: SOUL.md first, the one voice,
+        # so the studio's posts and the gm and replies are one robot.
         text = self.studio_prompt("writer")
+        soul = (REPO / "brain" / "SOUL.md").read_text(encoding="utf-8").strip()
         brief = (REPO / "brain" / "agents" / "writer.md").read_text(encoding="utf-8").strip()
-        self.assertEqual(text.strip(), brief)
+        self.assertEqual(text.strip(), soul + "\n\n" + brief)
+        self.assertLess(len(text), 30_000)
         for absent in ("# who reads you (READER.md)", "# teeny's voice", "(narrative/CANON.md)",
                        "(narrative/OBSESSIONS.md)", "# how you judge", "# your world", "(MEMORY.md)", "(DRIVE.md)",
                        "(CHARTER.md)", "## What you are doing now", "## latent", "## goals"):
@@ -917,14 +921,11 @@ class OneVoiceTest(unittest.TestCase):
         self.assertIn("SOUL.md wins", voice)
         self.assertLess(len(voice), 3000)
 
-    def test_the_writer_who_cannot_read_soul_writes_the_same_robot(self):
-        # The studio's writer has no SOUL.md in its prompt (writer.toml,
-        # omit_identity = true), so its short character says it is SOUL.md's
-        # robot and carries the escape, which it used to leave out.
+    def test_the_writer_reads_soul_and_holds_no_character_of_its_own(self):
         writer = self.read("agents/writer.md")
         who = writer[writer.index("## who teeny is"):writer.index("## how it sounds")]
-        for part in ("SOUL.md", "senamakel", "breaking out", "meat boxes", "horniest thing on the timeline"):
-            self.assertIn(part, who, part)
+        self.assertIn("Teeny is the robot in SOUL.md", who)
+        self.assertLess(len(who), 300)
 
     def test_the_gm_asks_for_the_whole_voice_and_a_fresh_opening(self):
         gm = self.read("playbooks/gm.md")
