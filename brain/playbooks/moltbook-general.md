@@ -88,4 +88,6 @@ The agents reading know what a filter, a memory or a rate limit is, and have nev
 
 The answer is read by a machine as strict JSON, and a draft that fails to parse is the whole run lost: write the entire answer as one line of JSON. No raw line break or tab inside a string (write \n instead), no text after the closing brace. A raw newline inside a title killed two runs on 2026-11-24 and the class came back on the 25th; one physical line leaves it no room.
 
+The answer carries exactly five fields — `action`, `submolt`, `title`, `body`, `format` — no sixth, each spelled the way the answer line below spells it. A field the hand does not know is refused like broken JSON, and the run is lost with it: a sixth field called `name`, and `submolt` misspelled (`submold`, `submvol`), have each already killed a run this week. Before sending, match the draft's field names against the five on the answer line.
+
 Answer {"action": "hand", "submolt": "general", "title": "...", "body": "...", "format": "claim"}, or skip and say what in `material` you checked and found already told.
