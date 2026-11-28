@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # The Cloudflare Tunnel is a way in from the internet to X's webhook
-# (deploy/cloudflared/config.yml, the `tunnel` service in deploy/compose.yaml).
-# Its whole safety is in a few facts, and any of them can drift in a
-# harmless-looking edit: the one rule that reaches xhook matches X's webhook
-# path exactly, nothing else is routed anywhere, anything else gets a 404, and
-# the tunnel shares a network with xhook alone, so the spine, cortexdb and the
-# Gateway are out of its reach.
+# (deploy/cloudflared/config.yml, worker.js, the `tunnel` service in
+# deploy/compose.yaml). Its whole safety is in a few facts, and any of them
+# can drift in a harmless-looking edit: the tunnel routes no public hostname,
+# the Worker forwards X's webhook path alone, xhook sits at the address the
+# VPC service names, and the tunnel shares a network with xhook alone, so the
+# spine, cortexdb and the Gateway are out of its reach.
 #
 #   bin/test/tunnel_test.sh
 set -euo pipefail
@@ -31,32 +31,28 @@ compose = yaml.safe_load(open(os.path.join(repo, "deploy/compose.yaml")))
 services = compose["services"]
 rules = config.get("ingress") or []
 
-# The webhook rule: exactly one, on the exact path, and only for our host.
-to_xhook = [r for r in rules if str(r.get("service", "")).startswith("http://xhook:")]
-if len(to_xhook) != 1:
-    fail(f"expected exactly one ingress rule to xhook, found {len(to_xhook)}")
-else:
-    rule = to_xhook[0]
-    if rule.get("path") != "^/api/webhooks/x$":
-        fail(f"the xhook rule must match ^/api/webhooks/x$ exactly, not {rule.get('path')!r}")
-    pattern = re.compile(rule.get("path") or "")
-    for path in ["/api/webhooks/x"]:
-        if not pattern.search(path):
-            fail(f"the xhook rule does not match {path}")
-    for path in ["/health", "/queue", "/webhooks/x", "/api/webhooks/x/../../health", "/api/webhooks/xx", "/x/api/webhooks/x"]:
-        if pattern.search(path):
-            fail(f"the xhook rule also matches {path}")
+# No public hostname: X reaches xhook through the Worker and the VPC service
+# (private routing), so ingress is the catch-all 404 alone. A rule routing
+# anything (a hostname, a path, a service) would be a second way in.
+if rules != [{"service": "http_status:404"}]:
+    fail(f"ingress must be the catch-all `service: http_status:404` alone, not {rules}")
+if (config.get("warp-routing") or {}).get("enabled") is not True:
+    fail("warp-routing must be enabled: the Workers VPC service reaches xhook through it")
 
-# Nothing on the tunnel reaches the spine's side of the stack.
-for rule in rules:
-    service = str(rule.get("service", ""))
-    host = re.sub(r"^https?://", "", service).split(":")[0].split("/")[0]
-    if re.match(r"^https?://", service) and host != "xhook":
-        fail(f"ingress rule reaches {service}: only xhook may be behind the tunnel")
+# The address the VPC service names: xhook's, fixed on `edge`.
+XHOOK_IP = "10.231.42.10"
+nets = (services.get("xhook") or {}).get("networks") or {}
+if not isinstance(nets, dict) or (nets.get("edge") or {}).get("ipv4_address") != XHOOK_IP:
+    fail(f"xhook must sit at {XHOOK_IP} on `edge`, the address the VPC service names")
+edge = (compose.get("networks") or {}).get("edge") or {}
+subnets = [c.get("subnet") for c in ((edge.get("ipam") or {}).get("config") or [])]
+if subnets != ["10.231.42.0/28"]:
+    fail(f"`edge` must be the fixed subnet 10.231.42.0/28, not {subnets}")
 
-# Unknown hosts are refused.
-if not rules or rules[-1] != {"service": "http_status:404"}:
-    fail("the last ingress rule must be the catch-all `service: http_status:404`")
+# The Worker forwards X's webhook path alone.
+worker = open(os.path.join(repo, "deploy/cloudflared/worker.js")).read()
+if 'const PATH = "/api/webhooks/x"' not in worker or "url.pathname !== PATH" not in worker:
+    fail("worker.js must refuse every path but /api/webhooks/x")
 
 # Networks: the tunnel is on `edge` only, and `edge` holds tunnel, xhook and web alone.
 def networks(name):
@@ -64,7 +60,7 @@ def networks(name):
     nets = svc.get("networks")
     if nets is None:
         return ["default"] if "network_mode" not in svc else [svc["network_mode"]]
-    return list(nets)
+    return list(nets)  # a list, or the keys of a mapping
 
 if "tunnel" not in services:
     fail("compose has no `tunnel` service")
@@ -83,5 +79,5 @@ if failures:
     for f in failures:
         print(f"FAIL: {f}")
     sys.exit(1)
-print("ok: the tunnel reaches X's webhook path, nothing else")
+print("ok: the tunnel carries X's webhook path to xhook, nothing else")
 PY
