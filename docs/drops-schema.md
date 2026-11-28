@@ -1,9 +1,11 @@
 # Tiny Drops: the diary contract
 
 The giveaway hand (`hands/giveaway`) publishes every round to the public diary
-repository (`teenydroid/diary`) under `giveaways/`. The `/rewards` page reads
-those files and nothing else from Teeny's side. This document and the types in
-`web/src/lib/drops.ts` describe the same contract, so change them together.
+repository (`teenydroid/diary`) under `giveaways/`. The site's `/rewards`
+page, which read these files and ran the claim in the browser, was taken off
+GitHub Pages on 2026-11-28 and has no home yet; until it has one, a round's
+claim needs another way in. `hands/tests/giveaway/contract.py` keeps the
+page's parser, so this document and that port describe the same contract.
 
 The page treats the repository as public input. It checks every field again,
 and it does not show a round whose file doesn't parse. It never fills a gap
