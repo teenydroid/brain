@@ -1554,7 +1554,8 @@ both.
 - The host's nginx (`deploy/nginx/teeny.enamakel.com.conf`) serves
   `teeny.enamakel.com`, kept for backwards compatibility: `/api/webhooks/x`
   goes to the webhook, everything else to `web`. The tunnel carries only
-  `/api/webhooks/x` on its own name.
+  `/api/webhooks/x`, from the Worker teeny-xhook.teenydroid.workers.dev
+  (`deploy/cloudflared/worker.js`) by a Workers VPC service.
 - **The receipts.** `teenydroid/diary` is a hash-chained, append-only
   ledger of Teeny's actions at `receipts/YYYY/MM/YYYY-MM-DD.jsonl`, with the
   head in `head.json`. Each line holds checkable references (X post ids,

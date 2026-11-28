@@ -165,7 +165,11 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    networks: [edge]
+    # A fixed address on `edge`: the Workers VPC service that carries X's
+    # deliveries through the tunnel (cloudflared/config.yml) names it.
+    networks:
+      edge:
+        ipv4_address: 10.231.42.10
     ports:
       - "127.0.0.1:${XHOOK_PORT:-3110}:3110"
     volumes:
@@ -407,12 +411,13 @@ services:
       retries: 3
 
   # The Cloudflare Tunnel for X's webhook, on Teeny's own Cloudflare account
-  # (cloudflared/config.yml): https://<its name>/api/webhooks/x to xhook,
-  # everything else 404. It dials out, so no public port is opened, and it
-  # shares the `edge` network with xhook alone: nothing else in the stack is
-  # reachable from it. Behind the `tunnel` profile until
-  # secrets/cloudflared/creds.json exists (deploy/README.md, "The tunnel");
-  # name it: `--profile tunnel up -d tunnel`.
+  # (cloudflared/config.yml): the Worker teeny-xhook on workers.dev forwards
+  # X's deliveries through it to xhook by a Workers VPC service. It dials
+  # out, so no public port is opened, and it shares the `edge` network with
+  # xhook alone: nothing else in the stack is reachable from it. Behind the
+  # `tunnel` profile, so a checkout without secrets/cloudflared/creds.json
+  # never starts it; name it: `--profile tunnel up -d tunnel`
+  # (deploy/README.md, "The tunnel").
   tunnel:
     profiles: [tunnel]
     image: cloudflare/cloudflared:2026.11.2
@@ -586,8 +591,13 @@ services:
     mem_limit: 512m
 
 networks:
-  # What the Cloudflare Tunnel reaches: tunnel and xhook, nothing else.
+  # What the Cloudflare Tunnel reaches: tunnel and xhook, nothing else. A
+  # fixed /28, outside Docker's default pools, so xhook's address (named by
+  # the Workers VPC service) never moves.
   edge:
+    ipam:
+      config:
+        - subnet: 10.231.42.0/28
   # Only the ingest service and cortexdb (so the spine) are on it.
   ingest-net:
   # The trace path: cortexdb (so the spine), otel-collector and langfuse-web.
