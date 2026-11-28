@@ -6,7 +6,9 @@ from __future__ import annotations
 import base64
 import os
 import sqlite3
+import sys
 import urllib.parse
+from unittest import mock
 
 from .support import Scratch
 
@@ -78,6 +80,14 @@ class OAuth2Test(Scratch):
         with self.assertRaises(hand.HandError) as caught:
             oauth2.access_token(Post())
         self.assertIn("dm-connect", str(caught.exception))
+
+    def test_missing_cryptography_is_said_plainly_not_as_a_changed_key(self):
+        oauth2.access_token(Post((200, {"access_token": "at-NEW", "refresh_token": "rt-TWO", "expires_in": 7200})))
+        with mock.patch.dict(sys.modules, {"cryptography.hazmat.primitives.ciphers.aead": None}):
+            with self.assertRaises(hand.HandError) as caught:
+                oauth2.access_token(Post())
+        self.assertIn("python3-cryptography", str(caught.exception))
+        self.assertNotIn("dm-connect", str(caught.exception))
 
     def test_no_seal_key_no_token(self):
         (self.root / "secrets" / "xchat.env").write_text("")
