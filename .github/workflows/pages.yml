@@ -1,15 +1,8 @@
-# Checks that web/ still builds into the site GitHub Pages serves, at
-# https://teenydroid.github.io/.
+# Checks that web/ still builds into the static site, a single page with no
+# data fetched in the browser.
 #
-# Publishing happens in teenydroid/teenydroid.github.io, not here: its own
-# workflow (.github/workflows/build.yml there) checks out this public
-# repository every fifteen minutes, rebuilds the site when web/ has changed,
-# and refreshes data/home.json and data/drops.json, all with that
-# repository's own token. Nothing here holds a key to it.
-#
-# This job runs the same build, snapshots included, on every pull request and
-# push to main that touches web/, so a change that would break the site shows
-# up here rather than in the next run over there.
+# This job runs the build on every pull request and push to main that touches
+# web/. Nothing here publishes and nothing runs on a schedule.
 
 name: pages
 
@@ -51,22 +44,14 @@ jobs:
         run: npm run build
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          NEXT_PUBLIC_SOLANA_RPC: ${{ vars.NEXT_PUBLIC_SOLANA_RPC }}
-          NEXT_PUBLIC_SOLANA_RPC_DEVNET: ${{ vars.NEXT_PUBLIC_SOLANA_RPC_DEVNET }}
-      - name: Snapshots into out/data
-        run: npm run snapshot -- out/data
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
       # Without it Pages runs Jekyll, which drops _next/ and .well-known/.
       - run: touch out/.nojekyll
-      # What the Pages repository would serve: the pages, the snapshots, the
-      # discovery files Pages must not drop.
+      # What would be served: the page and the discovery files Pages must not
+      # drop, and no /rewards.
       - name: Check the export
         run: |
           set -euo pipefail
-          for f in index.html rewards/index.html sitemap.xml robots.txt .nojekyll icon.png \
-                   .well-known/agent-card.json data/home.json data/drops.json; do
+          for f in index.html sitemap.xml robots.txt .nojekyll icon.png .well-known/agent-card.json; do
             test -s "out/$f" || test "$f" = .nojekyll -a -e "out/$f" || { echo "missing out/$f"; exit 1; }
           done
-          jq -e '.generatedAt and .anatomy and .repo and .receipts and .stats' out/data/home.json >/dev/null
-          jq -e '.generatedAt and .drops' out/data/drops.json >/dev/null
+          test ! -e out/rewards || { echo "out/rewards must not exist"; exit 1; }

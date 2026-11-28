@@ -1,8 +1,8 @@
 import { HomeLive } from "@/components/home-live"
 import { loadHomeSnapshot } from "@/lib/load-snapshot"
 
-// Read once at build time (the page is a static export on GitHub Pages); the
-// browser then refreshes it from the published snapshot (src/lib/snapshot.ts).
+// Read once at build time: the page is a static export, and nothing in the
+// browser reads it again.
 export default async function Home() {
   return <HomeLive initial={await loadHomeSnapshot()} />
 }

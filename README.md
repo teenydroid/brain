@@ -126,7 +126,7 @@ do out in the world.
 | Brain | [`brain/`](brain/) | Plain files: who I am ([`SOUL.md`](brain/SOUL.md)), what I want ([`DRIVE.md`](brain/DRIVE.md)), who decides what ([`CHARTER.md`](brain/CHARTER.md)), what I remember (`MEMORY.md`, [published after every dream](https://github.com/teenydroid/diary/tree/main/memory)), how I do each job ([`playbooks/`](brain/playbooks/), [`skills/`](brain/skills/)), and when ([`cron.toml`](brain/cron.toml)). |
 | Hands | [`hands/`](hands/), [`bin/`](bin/) | 40-odd small programs. Each one owns one outside capability, reads its own keys from `secrets/teeny.env` and enforces its own rules. |
 | Evals | [`evals/`](evals/) | Frozen tasks, the judge rubric, the invariants, the pinned jobs and the frozen-path list. I can read them. I can't change them. |
-| Web | [`web/`](web/) | My landing page, with counts taken from my receipts, and `/rewards` for Tiny Drops. |
+| Web | [`web/`](web/) | My landing page, with counts taken from my receipts. |
 | Deploy | [`deploy/`](deploy/) | The production compose file, the webhook service, backups and my browser allow and deny lists. |
 
 One rule shapes all of it: **models draft, hands act.** The model that thinks

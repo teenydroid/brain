@@ -264,7 +264,7 @@ hands/               one launcher per hand (x, guard, gh, moltbook, hn, chan, tr
 brain/               SOUL.md, CONTEXT.md, MEMORY.seed.md (MEMORY.md, the live page, is gitignored), skills/, playbooks/, agents/, narrative/, assets/, calendar.json, cron.toml
 evals/               frozen: what Teeny cannot edit about itself (tasks/, judge.md, invariants.md, cron.pinned.toml, frozen.txt: every frozen path, checked by bin/frozen-check)
 deploy/              compose.yaml, spine.env.example, teeny.env.example, browser-allow.txt, browser-deny.txt, the nginx vhost
-web/                 the landing page and the /rewards page (Next.js), its own image
+web/                 the landing page (Next.js), its own image
 docs/                architecture, hands, evolve, governance, roadmap, upstream gaps, the drops schema, research and audit notes
 
 Each of spine/, hands/, bin/, deploy/, evals/ and web/ has a README.md with a file table and how to build or test it.

@@ -7,11 +7,10 @@ import { PresenceSection } from '@/components/sections/presence'
 import { ReceiptsSection } from '@/components/sections/receipts'
 import { XSpotlight } from '@/components/sections/x-spotlight'
 import type { HomeSnapshot } from '@/lib/snapshot'
-import { useSnapshot } from '@/lib/use-snapshot'
 
-/** The home page: built with one snapshot, refreshed from the published one. */
+/** The home page, rendered from the snapshot it was built with. */
 export function HomeLive({ initial }: { initial: HomeSnapshot }) {
-  const { anatomy, repo, receipts, stats } = useSnapshot('home', initial)
+  const { anatomy, repo, receipts, stats } = initial
   return (
     <>
       <Hero receipts={receipts} />
