@@ -73,6 +73,16 @@ class RoomTest(unittest.TestCase):
         # Every request starts with a user message, as both providers need.
         self.assertTrue(all(c[2][0]["role"] == "user" for c in ask.calls))
 
+    def test_the_voices_that_write_as_teeny_read_soul_first(self):
+        # 2026-11-28: SOUL.md is the one voice; VOICE.md had pointed at it
+        # while the backroom never loaded it.
+        r = room()
+        soul_head = "# SOUL.md - Teeny (@teenydroid)"
+        for name in ("dreamer", "distiller"):
+            self.assertTrue(r.systems[name].startswith(soul_head), name)
+            self.assertLess(r.systems[name].index(soul_head), r.systems[name].index("# teeny's voice"), name)
+        self.assertNotIn(soul_head, r.systems["instigator"])
+
     def test_either_voice_ends_the_room_with_ctrl_c(self):
         got = backroom.run_room(room(10), FakeAsk(stop_at=3))
         self.assertEqual(len(got.transcript), 3)
