@@ -3320,12 +3320,12 @@ same call. Teeny's own wallet is never touched.
 
 | Verb | | Does |
 |---|---|---|
-| `post` | A | `{title, brief, done, price_usd, city, state, country}` (or `remote: true`; optional `proof` [photo, video, text, link], `proof_details`, `hours`, `category`, `skills`). The brief is refused if it asks for a password, a code or a key, identity papers, bank or card details, or where someone lives, or names a street address; then the outbound guard (surface `rentahuman`). RentAHuman's own dry run prices it all in (the worker's pay plus the 18% service fee): over `RENT_MAX_PER_BOUNTY_USD`, or over what is left of `RENT_MAX_PER_DAY_USD`, is refused. Then one post, one spot, with the key `teeny-rent-<job>`. Every description ends by telling the worker that Teeny is an AI and their photos and video may be posted. A short wallet leaves a `draft` and a `rent · draft` stimulus. |
+| `post` | A | `{title, brief, done, price_usd, why, city, state, country}` (or `remote: true`; optional `proof` [photo, video, text, link], `proof_details`, `hours`, `category`, `skills`). The brief is refused if it asks for a password, a code or a key, identity papers, bank or card details, or where someone lives, or names a street address, or names the handle (five characters or more, as a whole word) of anyone who has written to Teeny or holds a promise from it: renting is for Teeny's own posts, never a gift, a favour or a kept promise to one person. `why` (30 to 500 characters) says what the money buys, the goal or the planned post; it is kept on the row and never sent. Then the outbound guard (surface `rentahuman`). A month whose budget is spent is refused before anything is asked. RentAHuman's own dry run prices it all in (the worker's pay plus the 18% service fee): over `RENT_MAX_PER_BOUNTY_USD`, or over what is left of `RENT_MAX_PER_DAY_USD` or `RENT_MAX_PER_MONTH_USD`, is refused. Then one post, one spot, with the key `teeny-rent-<job>`. Every description ends by telling the worker that Teeny is an AI and their photos and video may be posted. A short wallet leaves a `draft` and a `rent · draft` stimulus. |
 | `accept` | A | `{job, application}`: hires one applicant from the money already held (`accept_application`, its own key). RentAHuman charges an applicant's own price on accept without asking, so `get_application` is read first and an application naming any amount other than the posted pay is refused, as is one not made to this job's bounty and any accept while renting is off (auto-accept also passes over an application naming any price at all, to the next best; a refused accept that may have hired stops the loop until `poll` has read the state). A hire that still cost more counts the difference against the day (`extra_cents`) and is a `rent · charge` stimulus. |
 | `review` | A | `{job, verdict: approve\|redo\|reject, reason, submission}`: against the bounty's done-criteria. `submission` is the ref the stimulus gave (`<id>:<attempt>`); a decision on work that has since changed is refused. `approve` pays (`pay_hire`), which is final, and counts as paid only when the answer says so (anything else is `in_doubt`). `redo` and `reject` need a reason, which is screened like a brief and passes the guard, and move no money. |
 | `message` | A | `{job, text}`: to the person hired, through the guard, with a key so a retry sends once. A `{{delivery:N}}` in it is filled with that delivery's sealed address after the guard, for the linked job's hired person only (`deliveries`). |
 | `poll` | J | Every open job, once: a post whose answer was lost is sent again with its own key (RentAHuman answers with the first bounty); applications, submitted work and the worker's messages become `rent` stimuli, each stranger's word through `guard inbound` first (a held one is never shown); evidence files (https to public hosts only, each whole or not kept) are saved under `state/rent/<job>/<submission>/attempt-<n>/`; a bounty nobody picked from in `RENT_AUTO_ACCEPT_HOURS` hires RentAHuman's best match. Never pays. `bin/rent-poll`, the pinned `rent-poll` job (every 15 minutes). Skipped without `RENTAHUMAN_API_KEY`. |
-| `status` | R | The caps, today's spend, open jobs, jobs in doubt, and the RentAHuman wallet (`get_wallet`). |
+| `status` | R | The caps, today's and the last 30 days' spend, open jobs, jobs in doubt, and the RentAHuman wallet (`get_wallet`). |
 | `list [--status S]`, `get ID` | R | The jobs, newest first; one with what `poll` has passed on. |
 | `humans [--skill --city --country --limit N]` | R | Who is on RentAHuman (`list_humans`). |
 | `resolve ID --as paid\|submitted` | O | Settles a job `in_doubt` (or stuck `paying`) after the operator checked it on rentahuman.ai. Nothing else moves such a row. |
@@ -3343,18 +3343,19 @@ run and keeps a `rehearsed` row that spends nothing of the day; `accept`,
 it among the hands that rehearse themselves.
 
 The mind reaches `post`, `accept`, `review` and `message` through its
-`rent_post` (held to `RENT_POSTS_PER_DAY`, default 3), `rent_accept`,
+`rent_post` (held to `RENT_POSTS_PER_DAY`, default 1), `rent_accept`,
 `rent_review` and `rent_message` intents (`bin/lib/tick.py`). No playbook
 reaches a verb that spends (`bin/lib/playbook.py`).
 
 | Setting | Default | |
 |---|---|---|
 | `RENTAHUMAN_API_KEY` | | The box's own `rah_` key, from rentahuman.ai/account/api-keys. |
-| `RENT_MAX_PER_BOUNTY_USD` | 25 | All in, fee included; ceiling 500. |
-| `RENT_MAX_PER_DAY_USD` | 50 | What the bounties posted in one UTC day may cost together; ceiling 1000; `0` is the off switch. |
+| `RENT_MAX_PER_BOUNTY_USD` | 20 | All in, fee included; ceiling 500. |
+| `RENT_MAX_PER_DAY_USD` | 20 | What the bounties posted in one UTC day may cost together; ceiling 1000; `0` is the off switch. |
+| `RENT_MAX_PER_MONTH_USD` | 50 | What the bounties posted in the last 30 days (rolling) may cost together; ceiling 5000; `0` is an off switch too. The budget that keeps renting rare. |
 | `RENT_OPEN_MAX` | 3 | Jobs open at once; ceiling 20. |
 | `RENT_AUTO_ACCEPT_HOURS` | 6 | Ceiling 168; `0` never auto-accepts. |
-| `RENT_POSTS_PER_DAY` | 3 | The mind's posts a day (tick's cap); ceiling 10. |
+| `RENT_POSTS_PER_DAY` | 1 | The mind's posts a day (tick's cap); ceiling 10. |
 
 Set RentAHuman's own wallet controls (`spendingCapPer24h`) to the same day
 cap, as a second fence the hand cannot lift.
