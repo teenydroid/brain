@@ -56,6 +56,14 @@ command = "bin/x-replies"
 schedule = "*/5 * * * *"
 command = "bin/mail"
 
+# Read Teeny's X DMs and answer each conversation in its own locked-down
+# thread (bin/x-dms). Operator-owned for the same reason as mentions-inbound;
+# the brain shapes the answers through agents/teeny-dm.md. Does nothing until
+# the account's XChat keys are on the box (secrets/xchat.env).
+[jobs.dms-inbound]
+schedule = "*/5 * * * *"
+command = "bin/x-dms"
+
 # One beat of Teeny's mind (bin/tick): it browses Moltbook for what was said
 # back to it (every beat, at most every 4 minutes, so a comment on its own
 # post is read within about five minutes and answered in that beat), then takes everything the inbound

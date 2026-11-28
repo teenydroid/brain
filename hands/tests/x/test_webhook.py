@@ -103,6 +103,23 @@ class WebhookTest(Scratch):
             self.assertEqual(self.post(event(kind, "605", "7", "x"))[0], 200)
         self.assertEqual(self.queued(), {})
 
+    def test_a_dm_is_queued_as_ciphertext_and_the_accounts_own_is_not(self):
+        def chat(uuid, sender):
+            return {"data": {"event_type": "chat.received", "event_uuid": uuid,
+                             "payload": {"conversation_id": "7:1000", "sender_id": sender, "encoded_event": "CIPHER"}}}
+
+        status, body = self.post(chat("u1", "7"))
+        self.assertEqual((status, body.get("dms")), (200, 1))
+        self.post(chat("u2", "1000"))
+        while not self.receiver.work.empty():
+            self.receiver.apply(self.receiver.work.get())
+        rows = hand.db().execute("SELECT uuid, conversation_id, encoded_event FROM x_dm_inbox").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("u1", "7-1000", "CIPHER")])
+
+    def test_the_dm_subscription_asks_for_direct_conversations_only(self):
+        bodies = {b["event_type"]: b for b in webhook.subscription_requests("1000", "w1")}
+        self.assertEqual(bodies["chat.received"]["filter"], {"user_id": "1000", "qualifiers": {"conversation_type": "direct"}})
+
     def test_a_retweet_is_never_queued(self):
         self.post(event("post.mention.create", "606", "7", "RT @teenydroid: gm tiny humans", reply_to=None))
         self.assertEqual(self.queued(), {})

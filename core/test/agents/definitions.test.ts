@@ -8,7 +8,7 @@ import { REPO } from "../helpers.js";
 
 const BRAIN = join(REPO, "brain");
 // bin/lib/agent_check.py NO_TOOLS: the drafting agents have no tools at all.
-const NO_TOOLS = ["teeny", "act", "judge", "reviewer", "querier", "teeny-mentions", "teeny-mail", "writer", "editor"];
+const NO_TOOLS = ["teeny", "act", "judge", "reviewer", "querier", "teeny-mentions", "teeny-mail", "teeny-dm", "writer", "editor"];
 
 describe("agent definitions from brain/agents/*.toml", () => {
   const defs = loadAgentDefs(BRAIN);
