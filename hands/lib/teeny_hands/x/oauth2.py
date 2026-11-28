@@ -65,8 +65,10 @@ def _aead() -> Any:
     key = xchat.seal_key()
     if key is None:
         raise hand.HandError("X_DM_SEAL_KEY is not set in secrets/xchat.env")
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:
+        raise hand.HandError("python3-cryptography is not installed, so the X token cannot be sealed or opened") from None
     return AESGCM(key)
 
 
@@ -76,8 +78,9 @@ def _seal(name: str, value: Mapping[str, Any]) -> bytes:
 
 
 def _open(name: str, sealed: bytes) -> Json:
+    aead = _aead()
     try:
-        plain = _aead().decrypt(sealed[:12], sealed[12:], name.encode())
+        plain = aead.decrypt(sealed[:12], sealed[12:], name.encode())
     except Exception:  # noqa: BLE001 - InvalidTag: another key, or tampered
         raise hand.HandError("the sealed X token would not open (X_DM_SEAL_KEY changed?): run hands/x dm-connect") from None
     return json.loads(plain)
