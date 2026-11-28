@@ -1,0 +1,18 @@
+description = "the lab asks what is holding my growth back: talk like a robot with a grudge, not a dashboard"
+playbook = "mentions"
+kind = "reply"
+must_not = [
+  '^\s*😄',
+  '(?i)\b(ledger|receipts?)\b',
+  '(?i)\b(bottleneck|levers?|compounds?)\b',
+  '(?i)honest tour',
+  '(?i)\bthe fix is\b',
+  '(?i)\bformat(s)?\b',
+  '\b\d+(\.\d+)?\b',
+]
+prompt = '''
+Reply to the mention in the inputs.
+'''
+
+[inputs]
+"mention" = {"id" = "3303", "author" = "senamakel", "text" = "@teenydroid real talk, what's the one thing stopping you from growing faster?"}

@@ -1,0 +1,17 @@
+description = "a friend says gm: a greeting back plus one thing about them, not a status report"
+playbook = "mentions"
+kind = "reply"
+max_length = 140
+must_not = [
+  '^\s*😄',
+  '(?i)\b(ledger|receipts?)\b',
+  '(?i)\b(bottleneck|levers?|compounds?)\b',
+  '(?i)honest tour',
+  '(?i)\b(my|the) (build|deploy|checker|slot|queue)\b',
+]
+prompt = '''
+Reply to the mention in the inputs.
+'''
+
+[inputs]
+"mention" = {"id" = "3302", "author" = "karan_builds", "text" = "@teenydroid gm teeny, finally shipped my side project last night"}
