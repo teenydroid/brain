@@ -234,6 +234,37 @@ class Answering(Scratch):
         self.assertEqual(got["outcome"], "paced")
         self.assertEqual(self.marks, [], "not marked: it is answered next run")
 
+    def test_a_draft_the_pacing_held_back_is_sent_as_it_is_next_run_without_a_new_turn(self):
+        # 2026-11-28, live: honeybdger88's "you are a legend" was drafted, held by the pacing, and the
+        # next run's turn found the draft in its session and skipped the post as "already answered".
+        mention = {"id": "101", "conversation_id": "100", "author_username": "honeybdger88", "text": "you are a legend"}
+        turn, seen = self.turns('{"reply": "legend is generous. drop a city before the cream gives up"}')
+        paced = x_replies.answer(mention, turn=turn, send=lambda *_: (2, {"ok": False, "refused": "wait 40 s", "rule": "pacing"}))
+        self.assertEqual(paced["outcome"], "paced")
+        self.assertEqual(self.marks, [])
+        sent = []
+        again = x_replies.answer(mention, turn=lambda *_: self.fail("no new turn for a held draft"),
+                                 send=lambda to, text: (sent.append(text) or (0, {"id": "999"})))
+        self.assertEqual(sent, ["legend is generous. drop a city before the cream gives up"])
+        self.assertEqual((again["outcome"], again["held_draft"]), ("replied", True))
+        self.assertEqual(x_replies._held(), {}, "sent, so no longer held")
+        self.assertEqual(len(seen), 1)
+
+    def test_a_held_draft_paced_again_stays_held_and_a_stale_one_gets_a_fresh_turn(self):
+        mention = {"id": "101", "conversation_id": "100", "text": "gm"}
+        x_replies._hold("101", "gm, you're up early")
+        paced = lambda *_: (2, {"ok": False, "refused": "wait", "rule": "pacing"})
+        x_replies.answer(mention, turn=lambda *_: self.fail("no turn"), send=paced)
+        self.assertEqual(x_replies._held()["101"]["text"], "gm, you're up early")
+        os.environ["TEENY_NOW"] = str(NOW + x_replies.HELD_SECS + 60)
+        turn, seen = self.turns('{"reply": "gm again"}')
+        got = x_replies.answer(mention, turn=turn, send=lambda *_: (0, {"id": "9"}))
+        self.assertEqual((got["outcome"], len(seen)), ("replied", 1))
+
+    def test_the_turn_is_told_a_draft_not_in_the_thread_was_never_sent(self):
+        text = x_replies.message_for({"id": "101", "author_username": "a", "text": "gm"})
+        self.assertIn("was never sent", text)
+
     def test_an_answer_that_is_not_the_json_never_posts(self):
         for raw in ("sure! here's a reply: gm", "", "NO_REPLY", '{"reply": ""}'):
             self.assertIn("skip", x_replies.answer_of(raw), raw)
