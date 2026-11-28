@@ -64,10 +64,11 @@ the playbooks name those skills, and a drafting turn has no tool to open
 them with, so until they were copied here it only ever saw their names.
 
 The studio's two agents (STUDIO: `writer` and `editor`, run by bin/studio)
-are built differently, on purpose, and short. The writer's prompt is its
-instructions alone (brain/agents/writer.md: the persona, the voice, the
-content list), and the core adds no SOUL.md to it (writer.toml: omit_identity
-= true). The editor's is its instructions and narrative/STUDIO-EDITOR.md (the
+are built differently, on purpose, and short. The writer's prompt is SOUL.md
+then its instructions (brain/agents/writer.md: the studio's mechanics, the
+content list): SOUL.md is the one voice every speaking turn reads
+(2026-11-28), and the core adds nothing else to it (writer.toml:
+omit_identity = true, so not SOUL.md a second time). The editor's is its instructions and narrative/STUDIO-EDITOR.md (the
 pick instruction and the same content list); it is not Teeny either. Neither
 carries READER.md, VOICE.md, CANON.md, a craft block or "# your world": in
 the writer's prompt they crowded out the voice and made every post sound like
@@ -443,10 +444,14 @@ def studio_editor(brain: Path) -> str:
 
 
 def render_studio(brain: Path, agent: str, instructions: str) -> str:
-    """A studio agent's prompt: the writer's instructions alone, the
-    editor's with narrative/STUDIO-EDITOR.md. Deliberately nothing else: see
-    the module docstring."""
+    """A studio agent's prompt: the writer's SOUL.md then its instructions,
+    the editor's instructions with narrative/STUDIO-EDITOR.md. Deliberately
+    nothing else: see the module docstring."""
     parts = [instructions]
+    if agent == "writer":
+        # SOUL.md is the one voice (2026-11-28): the writer is Teeny, so it
+        # reads the same page every other speaking turn gets from the core.
+        parts.insert(0, _read(brain / "SOUL.md").strip())
     if agent == "editor":
         parts.append(studio_editor(brain))
     return "\n\n".join(part for part in parts if part) + "\n"

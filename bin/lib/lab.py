@@ -57,6 +57,13 @@ DROP_PREFIXES = ("OPENHUMAN_", "TEENY_", "CORTEX_", "GITHUB_", "X_", "MOLTBOOK_"
 KEEP = ("OPENHUMAN_CORE_BIN",)
 
 
+#: How far above its core's port a lab core's OpenClaw gateway listens. The
+#: core starts its gateway on OPENCLAW_GATEWAY_PORT, default 18789: the live
+#: core's. A lab that left it unset could not bind its own gateway and sent
+#: every agent turn to the live one, which refused the lab's token ("gateway
+#: token mismatch", 2026-11-28), so no lab turn ever drafted anything.
+GATEWAY_OFFSET = 20000
+
 #: What bin/spine logs last, once the core is configured and may take a turn.
 READY = b"[spine] ready"
 
@@ -146,6 +153,7 @@ def lab_env(lab: Lab, edit: bool) -> dict[str, str]:
         TEENY_STORAGE=str(lab.folder / "storage.db"),
         OPENHUMAN_CORE_HOST="127.0.0.1",
         OPENHUMAN_CORE_PORT=str(lab.port),
+        OPENCLAW_GATEWAY_PORT=str(lab.port + GATEWAY_OFFSET),
         DRY_RUN="1",
         SPINE_LAB="1",
     )
