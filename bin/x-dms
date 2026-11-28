@@ -10,5 +10,6 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"
 need python3
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$TEENY_ROOT"
-python3 "$(dirname "${BASH_SOURCE[0]}")/lib/x_dms.py" </dev/null
+python3 "$here/lib/x_dms.py" </dev/null
