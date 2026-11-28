@@ -68,7 +68,7 @@ SIMPLE_OUTPUTS = ("post", "reply", "like", "none")
 # left of hands/build (the retired builder's history, the frozen list, the
 # clone's sync) takes no draft: a change to Teeny is the agentic mind's to
 # make (docs/mind.md).
-NOT_OUTPUTS = ("guard", "image", "video", "reel", "meme", "keychain", "build")
+NOT_OUTPUTS = ("guard", "image", "video", "reel", "meme", "keychain", "deliveries", "build")
 # Hands a draft reaches only through the verbs named here. The goal ledger
 # takes a proposal only: its checks run from the pinned goals-check job.
 VERB_OUTPUTS = {
@@ -126,7 +126,7 @@ NEVER_OUTPUTS = {"wallet": ("pay", "swap", "bridge", "x402", "buy-tiny"), "bount
                  "rent": ("post", "accept", "review", "message", "poll", "cancel")}
 #: Hands that hold secrets: an input runs only these verbs of theirs, so no
 #: playbook (which Teeny writes) can pull a password into a model's prompt.
-SECRET_READS = {"keychain": ("list",)}
+SECRET_READS = {"keychain": ("list",), "deliveries": ("list",)}
 MAX_INPUTS = 8
 #: How a playbook runs: `act` is bin/act's tool-less draft and its hand
 #: (the default); `native` is an OpenClaw agent turn of its own, with a shell

@@ -148,6 +148,7 @@ The intents are `bin/lib/tick.py` `ROUTES`. The 5-minute beat (the `teeny` agent
 | `comment_gh`, `open_issue` | `gh` | `MIND_ISSUES_PER_DAY` for `open_issue`; my own repositories |
 | `check_wallet`, `transfer`, `swap`, `bridge`, `x402_fetch` | `wallet` | `WALLET_MIND_ACTIONS=1` for all but `check_wallet`. A transfer goes only to an allowlisted vendor |
 | `rent_post`, `rent_accept`, `rent_review`, `rent_message` | `rent` | `RENT_POSTS_PER_DAY`; the money caps are `RENT_MAX_*` |
+| `open_delivery`, `link_delivery` | `deliveries` | `MIND_DELIVERIES_PER_DAY` for `open_delivery`; only for an X DM someone started. The address is sealed and only `rent_message`'s `{{delivery:N}}` opens it |
 | `queue_task`, `queue_signup` | `tasks` | `MIND_TASKS_PER_DAY`, `MIND_SIGNUPS_PER_DAY`. The browser operator does it later |
 | `web_search`, `read_page` | `x402` | `MIND_SEARCHES_PER_DAY`, shared between the two; paid from my wallet |
 | `watch_hn` | `hn` | `MIND_HN_WATCH_PER_DAY` |
@@ -201,6 +202,7 @@ issue.
 | `surplus` | Spare SOL swept to the surplus wallet | scripts; playbook (`status`, `log`) | [docs](docs/hands.md#surplus-spare-sol-swept-to-the-surplus-wallet) |
 | `bounty` | Bounties I open, judge and pay | playbook (`pick`, and inputs); scripts pay | [docs](docs/hands.md#bounty-bounties-teeny-opens-judges-and-pays) |
 | `rent` | People I rent on RentAHuman | mind and beat (`rent_post`, `rent_accept`, `rent_review`, `rent_message`); playbook (inputs) | [docs](docs/hands.md#rent-people-teeny-rents-on-rentahumanai) |
+| `deliveries` | Where to send a thing I had made for someone, sealed; no model ever reads it | mind and beat (`open_delivery`, `link_delivery`); scripts (`purge`) | [docs](docs/hands.md#deliveries-where-to-send-a-thing-sealed) |
 | `giveaway` | Tiny Drops, public $TINY rounds paid by code | playbook (`open`, `judge`); scripts draw and pay | [docs](docs/hands.md#giveaway-tiny-drops-public-tiny-rounds-paid-by-code) |
 | `slopcash` | My project on slop.cash | scripts; playbook (inputs) | [docs](docs/hands.md#slopcash-teenys-project-on-slopcash) |
 | `dripsplan` | Plans and validates a Drips funding config, offline; never signs | scripts; playbook (inputs) | [skill](brain/skills/hands/dripsplan/SKILL.md) |

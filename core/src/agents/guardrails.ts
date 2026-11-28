@@ -27,7 +27,7 @@ export const CLOSED_TO_FILE_TOOLS = ["secrets", ".git", "state", ".openhuman", "
 export const LAB_EDIT_FORBIDDEN = ["storage.db", "storage.db-wal", "storage.db-shm", "agent", "keyring", "dev-keychain.json", "state"];
 
 /** Hands no agent runs through its shell: they move money or hold keys (agent_check.py NEVER, "no-model-pays"). */
-export const HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent", "slopcash", "surplus", "keychain", "vps"];
+export const HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent", "slopcash", "surplus", "keychain", "deliveries", "vps"];
 const READ_ONLY = [
   "ls", "cat", "grep", "find", "echo", "pwd", "wc", "head", "tail", "date", "sort", "uniq", "diff", "which", "uname",
   "basename", "dirname", "tr", "cut", "realpath", "readlink", "stat", "file", "jq",

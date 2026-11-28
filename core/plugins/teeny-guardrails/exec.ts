@@ -20,7 +20,7 @@ export type ExecVerdict = { ok: true; command: string; cwd: string; acting: numb
 const NOT_HANDS = new Set(["README.md", "lib", "tests"]);
 
 /** Hands that move money, hold keys or sign in, which no agent runs through its shell (agent_check.py NEVER, no-model-pays). */
-export const DEFAULT_HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent", "slopcash", "surplus", "keychain", "vps"];
+export const DEFAULT_HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent", "slopcash", "surplus", "keychain", "deliveries", "vps"];
 
 /** OpenHuman's default read-only inspection commands (config/schema/autonomy.rs), plus jq and test. */
 export const READ_ONLY = [
