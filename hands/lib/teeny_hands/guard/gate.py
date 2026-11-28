@@ -67,6 +67,9 @@ LIMITS: dict[str, dict[str, int]] = {
     "github": {"title": 256, "body": 20000, "description": 350, "message": 5000},
     "mail": {"subject": 200, "body": 10000},
     "telegram": {"text": 4096},
+    # A DM on X (hands/x dm-send): XChat takes far more, but a DM is a person
+    # talking, not an essay.
+    "x_dm": {"text": 2000},
     "task": {"text": 1000},
     # A RentAHuman bounty (hands/rent): its title, description, done-criteria
     # and evidence details are public to every worker; a message goes to the

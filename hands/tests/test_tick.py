@@ -1469,6 +1469,28 @@ class TickTest(unittest.TestCase):
             ("telegram", ["send"], {"chat_id": "-100123", "text": "gm group"}),
         ])
 
+    def test_reply_x_dm_goes_to_the_x_hand_as_the_mind(self):
+        stimuli.add("x", "dm-handoff", "c1-c2:e9", "Your DM thread with @alice handed this to you:\nwants a cake",
+                    who="@alice", payload={"conversation_id": "c1-c2", "reply_to": "e9"})
+        self.answer({"thought": "cake time", "intents": [
+            {"do": "reply_x_dm", "conversation_id": "c1-c2", "reply_to": "e9", "text": "on it"},
+            {"do": "reply_x_dm", "conversation_id": "c1-c2", "text": "one more thing"},
+        ]})
+        self.tick()
+        calls = [(c["hand"], c["argv"], c["body"]) for c in self.hand_calls()]
+        self.assertEqual(calls, [
+            ("x", ["dm-send"], {"conversation_id": "c1-c2", "reply_to": "e9", "text": "on it", "via": "mind"}),
+            ("x", ["dm-send"], {"conversation_id": "c1-c2", "text": "one more thing", "via": "mind"}),
+        ])
+
+    def test_reply_x_dm_answers_its_handoff_by_ref(self):
+        tick = _tick_module()
+        self.assertEqual(tick._refs("reply_x_dm", {"conversation_id": "c1-c2", "reply_to": "e9"}), ["c1-c2:e9", "c1-c2"])
+        self.assertEqual(tick._refs("reply_x_dm", {"conversation_id": "c1-c2"}), ["c1-c2"])
+        self.assertIn("reply_x_dm", tick.ANSWERS)
+        self.assertIn("reply_x_dm", tick.REWRITTEN)
+        self.assertNotIn("reply_x_dm", tick.RETRIED)
+
     def test_a_beat_reads_telegram_only_when_a_bot_token_is_set(self):
         self.tick()
         ingests = lambda: [c for c in map(json.loads, self.hands_log.read_text().splitlines())

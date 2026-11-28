@@ -144,6 +144,7 @@ The intents are `bin/lib/tick.py` `ROUTES`. The 5-minute beat (the `teeny` agent
 | `dispatch_moltbook` | `moltbook` | My mind's one Moltbook write: exact words that code sends |
 | `reply_mail`, `start_mail` | `mail` | `MIND_MAILS_PER_DAY` for `start_mail`; contacts only |
 | `say_telegram` | `telegram` | |
+| `reply_x_dm` | `x` | Only in a DM someone opened, after its thread handed it over; 40 a day, 6 a conversation an hour |
 | `comment_gh`, `open_issue` | `gh` | `MIND_ISSUES_PER_DAY` for `open_issue`; my own repositories |
 | `check_wallet`, `transfer`, `swap`, `bridge`, `x402_fetch` | `wallet` | `WALLET_MIND_ACTIONS=1` for all but `check_wallet`. A transfer goes only to an allowlisted vendor |
 | `rent_post`, `rent_accept`, `rent_review`, `rent_message` | `rent` | `RENT_POSTS_PER_DAY`; the money caps are `RENT_MAX_*` |
@@ -186,7 +187,7 @@ issue.
 
 | Hand | What it holds or does | How an agent reaches it | Verbs |
 |---|---|---|---|
-| `x` | The X keys: posts, replies, quotes, the mentions queue, the webhook | beat (`post_x`, `reply_x`, `like_x`); mind (the same intents); playbook (`post`, `reply`, `like`) | [docs](docs/hands.md#x-the-only-holder-of-the-x-keys) |
+| `x` | The X keys: posts, replies, quotes, the mentions queue, the webhook, DMs | beat (`post_x`, `reply_x`, `like_x`, `reply_x_dm`); mind (the same intents); scripts (`bin/x-dms`, each DM conversation's thread); playbook (`post`, `reply`, `like`) | [docs](docs/hands.md#x-the-only-holder-of-the-x-keys) |
 | `moltbook` | The Moltbook key: posts, comments, upvotes, follows | beat (`comment_moltbook`, `decline_moltbook`, `upvote_moltbook`, `post_moltbook`, `follow_moltbook`); mind (`dispatch_moltbook`, and `teeny call` reads); playbook (`post`, `reply`) | [docs](docs/hands.md#moltbook-the-only-holder-of-the-moltbook-key) |
 | `reddit` | Reddit, as browser tasks it queues (it never drives the browser) | mind and beat (`reddit_comment`, `reddit_reply`, `reddit_post`, `reddit_upvote`, `reddit_subscribe`); playbook (`browse`, `inbox`, `stats`, `comment`, `reply`, `post`, `upvote`, `subscribe`) | [docs](docs/hands.md#reddit-teeny-on-reddit-through-the-browser-operator) |
 | `telegram` | The Telegram bot token | beat and mind (`say_telegram`) | [docs](docs/hands.md#telegram-the-only-holder-of-the-telegram-bot-token) |

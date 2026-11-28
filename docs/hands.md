@@ -62,7 +62,13 @@ beside it.
 | `metrics refresh` | J | Measures the account's own posts, quotes and replies of the last 14 days about 1h, 24h and 72h after they went out: likes, replies, reposts, quotes, impressions and bookmarks, one `x_post_metrics` row per checkpoint, never fetched again once recorded. Everything due is read in one lookup (`/2/tweets?ids=`) signed as the account, so X bills it as owned reads ($0.001 a post), at most 30 posts a run, newest first (`left` counts the rest). A late run records only the latest checkpoint due. A post X no longer has gets a row with no numbers and is listed in `missing`. A 429 ends the run. Reads only, so it records under `DRY_RUN` too. The pinned `metrics` job runs it hourly. |
 | `metrics list [--days N]` | R | The latest row of each own post measured in the last N days (7), newest first, with its kind, `format`, `experiment` and the first 120 characters. |
 | `twitr-connect HANDLE`, `twitr-accounts` | O | Links an X account to the wallet on twitr.sh (below), and lists the linked ones. Run by the operator, once. |
-| `subscribe --webhook-id ID [--confirm]` | O | Subscribes the registered webhook (X's id for it) to every X Activity event the webhook reads (`webhook.SUBSCRIBED_EVENTS`: `post.mention.create`, `post.reply.create`, `post.quote.create`, `follow.follow`, `follow.unfollow`; the follow events with the `inbound` direction), one `POST /2/activity/subscriptions` each, signed as the account. Previews the request bodies unless `--confirm`. X treats a subscription it already has as a refresh, so it is safe to run again after an event type is added. |
+| `subscribe --webhook-id ID [--confirm]` | O | Subscribes the registered webhook (X's id for it) to every X Activity event the webhook reads (`webhook.SUBSCRIBED_EVENTS`: `post.mention.create`, `post.reply.create`, `post.quote.create`, `follow.follow`, `follow.unfollow`, `chat.received`; the follow events with the `inbound` direction, the DM event for `direct` conversations), one `POST /2/activity/subscriptions` each, signed as the account (the DM event with the OAuth 2.0 user token, the only one X takes for it). Previews the request bodies unless `--confirm`. X treats a subscription it already has as a refresh, so it is safe to run again after an event type is added. |
+| `dms ingest [--poll]` | J | Decrypts the DMs the webhook queued (`x_dm_inbox`, ciphertext) and, once a day (`X_DM_POLL_HOURS`, 24; `--poll` now), the newest 10 events of each direct conversation (reads are billed per event). Drops what does not verify, the account's own messages and messages already stored; screens the rest with `guard inbound` (surface `x_dm`) into `x_dm_messages`: `pending` for its conversation's thread, `held`, or `skipped` (a group). See "DMs" below. |
+| `dms [list] [--status S] [--limit N]` | J | The DM queue, newest first, without the text. |
+| `dms pending [--limit N]` | J | The conversations with messages waiting for their thread (`pending` or `failed`), the longest waiting first (at most 20): each with its new messages, oldest first, and what the mind said there since (`elsewhere`). `bin/x-dms` reads it. |
+| `dm-mark` | J | stdin `{conversation_id, event_ids, status, note?, echoed?}`: what became of a conversation's messages after its thread's turn (`answered`, `passed`, `handed`, `failed`); only rows still `pending` or `failed` change. `echoed` lists the `x_dm_sent` ids of the mind's words the thread has now heard. |
+| `dm-send` | A | stdin `{conversation_id, text, reply_to?, via?}`. Only into a conversation the other person wrote in, within `X_DM_REPLY_WINDOW_DAYS` (7) of their last message (`rule: unknown_conversation`, `stale_conversation`): never cold. `reply_to` must be a message read there that the guard did not hold. Guarded (surface `x_dm`, 2000 characters), at most `X_DM_MAX_PER_DAY` (40, UTC day) and `X_DM_MAX_PER_CONVERSATION_HOUR` (6). Under `DRY_RUN` it answers `would_send`, encrypting and sending nothing. A 429 is `rule: rate_limit`, never retried. `via` is `thread` (the conversation's own thread) or `mind` (the default: the mind's `reply_x_dm`, which the thread then hears). |
+| `dm-connect [--redirect-uri U]`, `dm-callback URL` | O | A fresh OAuth 2.0 authorization for DMs, when the refresh token was revoked or lost: `dm-connect` prints the link to open signed in as the account (PKCE; `X_OAUTH2_REDIRECT_URI`), `dm-callback` takes the whole address X sent the browser back to. |
 
 **Threads.** `post-thread` runs the same steps as `post`, once for the whole thread. Every post goes through the guard and X's length check before any is sent: if one is held, refused or too long, the whole thread is refused and nothing goes out. The thread is one original post: the gap and the daily cap are checked once, against its head, and `slot` is shut after it as after any original post (a quote never shuts it); the link budget counts the thread once if any of its posts carries a link. Prefer no link in the head and put it in the last post, so the post people see first costs $0.015, not $0.20 (this is not enforced). Media, `format`, `experiment` and the anchor belong to the head only, and `x_posts.anchor` is kept on the head only. The record is written first for each post, as elsewhere: the head as kind `post`, every later post as kind `thread` with `in_reply_to` the post before it and `thread_of` the head's id (a ledger made before threads is rebuilt once to allow the kind). A continuation is measured by `metrics refresh` like any post of Teeny's and appears in `metrics list` and the stats board under `(thread)`, but is neither an own post nor a reply: the gap, the daily cap, the reply pacing and the one-reply rule never count it, and the prompts and the proof report count only `post`, `quote` and `reply`. The later posts skip the 30 to 60 second reply pacing and `check_not_own`, on this verb only: `reply` to an own post, a continuation included, is still refused with `rule: self`. If X fails part way, nothing more is sent, nothing is retried and nothing is deleted: the posts that went out stay and are recorded, and the error (exit 1) says `sent`, `of`, `ids`, `failed_at` and `in_doubt` (X did not say whether the failed post went out). Under `DRY_RUN` nothing is sent or recorded and the result lists `would_post`. `bin/act` takes a thread from a `post` playbook as `{"action": "post", "anchor": ..., "posts": [...]}` in place of `text`, and the playbook says whether it may thread (`show` may, 2 to 4 posts).
 
@@ -162,6 +168,36 @@ hands/x twitr-connect teenydroid   # → {connect_url, expires_in: 900}
 hands/x twitr-accounts             # until teenydroid reads `linked`
 # then X_TWITR_WRITES=true in secrets/teeny.env
 ```
+
+### DMs
+
+X's DMs are end-to-end encrypted (XChat): the old `/2/dm_events` API never
+sees them. hands/x reads and writes them through the X Chat API
+(`/2/chat/...`) and X's Chat XDK (`chatxdk`, imported only in
+`x/xchat.py`). The account's private keys came out of its encrypted backup
+once and live in `secrets/xchat.env` (`XCHAT_KEYS_B64`,
+`XCHAT_SIGNING_KEY_VERSION`), a file of their own that only `x/xchat.py`
+reads; whoever holds them can read and write as the account. Every event's
+signature is verified, and one that does not verify is dropped.
+
+The Chat API takes only an OAuth 2.0 user token (`x/oauth2.py`). It lives
+two hours and X rotates its refresh token on every use, so the pair is kept
+in `x_oauth2`, sealed with AES-256-GCM under `X_DM_SEAL_KEY` (also in
+`secrets/xchat.env`), seeded once from `secrets/x-oauth2.env`. The app's
+`X_OAUTH2_CLIENT_ID` and `X_OAUTH2_CLIENT_SECRET` are in `teeny.env`.
+
+Every DM conversation is its own locked-down thread. The pinned job
+`dms-inbound` (`bin/x-dms`, every 5 minutes) runs `dms ingest`, then gives
+each conversation with messages waiting (at most `X_DM_TURNS_PER_RUN`, 5)
+one turn of the tool-less `teeny-dm` agent in that conversation's own
+OpenClaw session (`agent:teeny-dm:x-dm:<conversation id>`), which keeps what
+was said there before. The agent recalls no memory and none of its turns
+are captured, so what one person says in a DM never reaches another thread,
+the mind's memory or a public post. It answers with JSON that code carries
+out: `reply` (sent with `dm-send` into that conversation only), `skip`, or
+`handoff`, an `x · dm-handoff` stimulus for the mind, which can act with its
+own intents and answer in the DM with `reply_x_dm`. Teeny never sends the
+first message.
 
 ### The webhook
 

@@ -96,7 +96,7 @@ import sys
 from pathlib import Path
 
 #: The agents that speak as Teeny, whose prompt carries the world.
-SPEAKING = ("teeny", "act", "teeny-mentions", "teeny-mail")
+SPEAKING = ("teeny", "act", "teeny-mentions", "teeny-mail", "teeny-dm")
 #: The agents whose words reach somebody else, whose prompt carries READER.md:
 #: every speaking agent. A new one is covered without being listed here.
 PUBLIC = SPEAKING
