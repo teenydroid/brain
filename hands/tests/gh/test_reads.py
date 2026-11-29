@@ -39,6 +39,9 @@ class ClientTest(Scratch):
         self.assertEqual(where(f"/search/issues?q={TOKEN}"), "/search/issues")
         self.assertEqual(where("/repos/o/r/contents/a/ignore%20me.md"), "/repos/o/r/contents/…")
         self.assertEqual(where("/repos/o/r/pulls/12"), "/repos/o/r/pulls/12")
+        # A repository named "contents" keeps its pull request and endpoint.
+        self.assertEqual(where("/repos/o/contents/pulls/12/files"), "/repos/o/contents/pulls/12/files")
+        self.assertEqual(where("/repos/o/contents/contents/a.md"), "/repos/o/contents/contents/…")
 
     def test_needs_the_token(self):
         self.configure(GITHUB_TOKEN=None)

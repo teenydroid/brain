@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 from .support import DIARY, HEAD, REPO, TOKEN, BabysitScratch, patch
 from teeny_hands import hand
@@ -239,6 +240,30 @@ class SweepTest(WriteScratch):
             conn.close()
         self.assertEqual(rows, [("skipped", 7, {"method": "POST", "path": f"/repos/{REPO}/issues/7/labels",
                                                 "status": 403})])
+
+    def test_a_pull_request_gone_by_its_merge_is_skipped_and_recorded(self):
+        self.configure(BABYSIT_MERGE="1")
+        self.pull_request()
+        self.gh.route("GET", f"/repos/{DIARY}/pulls", [])
+        gone = hand.Refused(f"{REPO} has no pull request 7", rule="not_found")
+        with mock.patch.object(actions, "merge", side_effect=gone):
+            out = actions.sweep()
+        self.assertEqual(out["errors"][0]["skipped"], f"GET /repos/{REPO}/pulls/7")
+        conn = ledger.connect()
+        try:
+            rows = [(r["verb"], r["number"], json.loads(r["detail"])["status"]) for r in conn.execute(
+                "SELECT verb, number, detail FROM babysit_actions")]
+        finally:
+            conn.close()
+        self.assertEqual(rows, [("skipped", 7, 404)])
+
+    def test_a_policy_refusal_in_the_sweep_is_still_a_refusal(self):
+        self.configure(BABYSIT_MERGE="1", BABYSIT_MERGES_PER_DAY="1")
+        self.pull_request()
+        self.gh.route("GET", f"/repos/{DIARY}/pulls", [])
+        ledger.record_action("merge", REPO, 6, HEAD)
+        out = actions.sweep()
+        self.assertEqual((out["errors"][0]["rule"], "skipped" in out["errors"][0]), ("daily_cap", False))
 
 
 class CliTest(BabysitScratch):

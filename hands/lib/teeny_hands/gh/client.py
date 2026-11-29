@@ -75,10 +75,12 @@ class GitHubError(hand.HandError):
 
 def where(path: str) -> str:
     """A request's path as an error may name it: no query or fragment, and
-    nothing after `contents/`."""
+    nothing after a repository's `contents/` (not a repository named so)."""
     path = path.split("?", 1)[0].split("#", 1)[0]
-    head, cut, _ = path.partition("/contents/")
-    return head + "/contents/…" if cut else path
+    parts = path.split("/")
+    if len(parts) > 5 and parts[1] == "repos" and parts[4] == "contents":
+        return "/".join(parts[:5]) + "/…"
+    return path
 
 
 def _message(body: bytes) -> str | None:
