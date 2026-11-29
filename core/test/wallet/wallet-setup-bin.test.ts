@@ -62,15 +62,19 @@ describe.skipIf(!hasPython)("bin/wallet-setup against the TypeScript core", () =
     const words = [...run.screen.matchAll(/\b\d{1,2}\. ([a-z]+)/g)].map((m) => m[1]!);
     expect(words).toHaveLength(24);
     const phrase = words.join(" ");
+    // look for the first words in order with everything but letters stripped, so
+    // plain ("a b c") and numbered ("1. a  2. b  3. c") copies are both caught
+    const lettersOnly = (t: string): string => t.toLowerCase().replace(/[^a-z]/g, "");
+    const lead = lettersOnly(words.slice(0, 3).join(""));
     // stdout carries the addresses only
     const status = (await tc.rpc("wallet_status")).result as { configured: boolean; secretStored: boolean; accounts: Array<{ chain: string; address: string }> };
     expect(status).toMatchObject({ configured: true, secretStored: true });
     const sol = status.accounts.find((a) => a.chain === "solana")!.address;
     expect(run.stdout).toContain(sol);
-    expect(run.stdout).not.toContain(words[0]! + " " + words[1]!);
+    expect(lettersOnly(run.stdout)).not.toContain(lead);
     // no file under the root holds the phrase in the clear
     const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
-    for (const f of walk(tc.root)) expect(readFileSync(f, "utf8"), f).not.toContain(words.slice(0, 3).join(" "));
+    for (const f of walk(tc.root)) expect(lettersOnly(readFileSync(f, "utf8")), f).not.toContain(lead);
     expect(existsSync(join(tc.stateDir, "wallet", "wallet-state.json"))).toBe(true);
     expect(phrase.split(" ")).toHaveLength(24);
   }, 120_000);
