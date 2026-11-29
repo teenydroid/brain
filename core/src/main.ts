@@ -431,7 +431,7 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
       const meter = await startMeter({
         upstream: env.LOCAL_OPENAI_URL,
         port: Number(env.TEENY_METER_PORT || METER_PORT),
-        ...(tracing.otel ? { otlpUrl: tracing.otel.endpoint } : {}),
+        ...(tracing.otel ? { otlpUrl: tracing.otel.endpoint, captureContent: tracing.otel.captureContent } : {}),
         log,
       });
       meterUrl = meter.url;

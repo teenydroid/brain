@@ -19,6 +19,12 @@
 // request log calls direct_cost_micro). It is the one place Langfuse counts tokens and money: the collector strips the
 // Gateway's own usage figures (deploy/langfuse/otel-collector.yaml), which would count every call twice.
 //
+// With content capture on (TEENY_OTEL_CAPTURE, the same switch as the Gateway's own captureContent), the charge also
+// carries the call's system prompt as its input: the agent's AGENTS.md (with SOUL.md where the agent inlines it), the
+// harness's context and the notes memory recalled for that turn. OpenClaw's exporter sends only the system prompt's
+// length (openclaw.model_call.prompt.system_prompt_chars), so this is the one place Langfuse shows what an agent was
+// told. Its sha256 and the prompt cache key go along, so two calls with the same prompt are easy to group.
+//
 // No key is held here: the Gateway's Authorization header passes through untouched.
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -49,6 +55,10 @@ export interface Charge {
   requestId?: string;
   /** The call's tokens at the serving provider's published rate (Surplus's direct_cost_micro), when known. */
   directCostMicro?: number;
+  /** The request's system and developer messages, joined, when content capture is on. */
+  systemPrompt?: string;
+  /** The prompt_cache_key the meter set (promptCacheKey), when it set one. */
+  cacheKey?: string;
 }
 
 export interface MeterOptions {
@@ -62,6 +72,8 @@ export interface MeterOptions {
   log?: (level: "warn", msg: string, fields?: Record<string, unknown>) => void;
   /** Published rates per model and provider (GET /v1/prices); fetched from the upstream when not given. */
   prices?: () => Promise<PriceBook | undefined>;
+  /** Put each call's system prompt on its charge span (TEENY_OTEL_CAPTURE). Off unless set. */
+  captureContent?: boolean;
 }
 
 /** Where the CortexDB plugin's recalled notes begin (core/plugins/teeny-cortexdb/recall.ts HEADER): they change with each query. */
@@ -108,6 +120,31 @@ export function promptCacheKey(body: Record<string, unknown>): string | undefine
   if (head.length === 0 && !body.tools) return undefined;
   const h = createHash("sha256").update(JSON.stringify([body.model ?? "", head, body.tools ?? null])).digest("hex");
   return `teeny-${h.slice(0, 32)}`;
+}
+
+/** The text of a message's content: a string as is, content parts' text joined. */
+function contentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => (typeof part === "string" ? part : typeof (part as { text?: unknown } | null)?.text === "string" ? (part as { text: string }).text : ""))
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * Everything a chat request tells the model before the conversation: its leading system and developer messages,
+ * recalled notes included (unlike promptCacheKey, which drops them), joined by blank lines. Undefined when it has none.
+ */
+export function systemPrompt(body: Record<string, unknown>): string | undefined {
+  const messages = Array.isArray(body.messages) ? (body.messages as Array<Record<string, unknown>>) : [];
+  const parts: string[] = [];
+  for (const m of messages) {
+    if (m.role !== "system" && m.role !== "developer") break;
+    const text = contentText(m.content);
+    if (text) parts.push(text);
+  }
+  return parts.length ? parts.join("\n\n") : undefined;
 }
 
 /** The request body with the prefix's cache key in place of OpenClaw's per-session one. */
@@ -204,6 +241,12 @@ export function chargeSpan(c: Charge): Record<string, unknown> {
   if (c.provider) attrs.push(str("langfuse.observation.metadata.provider", c.provider));
   if (c.requestId) attrs.push(str("langfuse.observation.metadata.surplus_request_id", c.requestId));
   if (c.status >= 400) attrs.push(str("langfuse.observation.level", "ERROR"));
+  if (c.cacheKey) attrs.push(str("langfuse.observation.metadata.prompt_cache_key", c.cacheKey));
+  if (c.systemPrompt) {
+    attrs.push(str("langfuse.observation.input", JSON.stringify([{ role: "system", content: c.systemPrompt }])));
+    attrs.push(dbl("langfuse.observation.metadata.system_prompt_chars", c.systemPrompt.length));
+    attrs.push(str("langfuse.observation.metadata.system_prompt_sha256", createHash("sha256").update(c.systemPrompt).digest("hex").slice(0, 16)));
+  }
   return {
     resourceSpans: [
       {
@@ -377,8 +420,15 @@ export async function startMeter(opts: MeterOptions): Promise<{ url: string; por
     const isChat = req.method === "POST" && /\/chat\/completions$/.test((req.url ?? "").split("?")[0] ?? "");
     const body = isChat ? withCacheKey(raw) : raw;
     let requested = "";
+    let systemText: string | undefined;
+    let cacheKey: string | undefined;
     try {
-      requested = String((JSON.parse(raw.toString("utf8")) as Record<string, unknown>).model ?? "");
+      const parsed = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
+      requested = String(parsed.model ?? "");
+      if (isChat && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        cacheKey = promptCacheKey(parsed);
+        if (opts.captureContent) systemText = systemPrompt(parsed);
+      }
     } catch {
       // not JSON: forwarded as is
     }
@@ -386,7 +436,15 @@ export async function startMeter(opts: MeterOptions): Promise<{ url: string; por
     const headers = forwardHeaders(req.headers);
     if (body.length) headers["content-length"] = String(body.length);
     const traceparent = typeof req.headers.traceparent === "string" ? req.headers.traceparent : undefined;
-    const charge: Charge = { model: requested, status: 0, startMs, endMs: startMs, traceparent };
+    const charge: Charge = {
+      model: requested,
+      status: 0,
+      startMs,
+      endMs: startMs,
+      traceparent,
+      ...(cacheKey ? { cacheKey } : {}),
+      ...(systemText ? { systemPrompt: systemText } : {}),
+    };
 
     // The Gateway dropping its connection (a cancelled or timed-out turn) cancels the upstream call too, so a
     // generation nobody will read stops charging.

@@ -10,6 +10,7 @@ import {
   promptCacheKey,
   readPriceBook,
   startMeter,
+  systemPrompt,
   type Charge,
   type PriceBook,
 } from "../../src/gateway/meter.js";
@@ -74,6 +75,34 @@ describe("the prompt cache key", () => {
 
   it("is left alone when there is no stable prefix", () => {
     expect(promptCacheKey({ model: "m", messages: [{ role: "user", content: "hi" }] })).toBeUndefined();
+  });
+});
+
+describe("the system prompt a charge carries", () => {
+  it("is every leading system and developer message, recalled notes and content parts included", () => {
+    const text = systemPrompt({
+      messages: [
+        { role: "system", content: "# SOUL.md - Teeny\n\nyou are Teeny.\n\n[memory.recall]\n- a note" },
+        { role: "developer", content: [{ type: "text", text: "harness context" }, { type: "image_url", image_url: { url: "x" } }] },
+        { role: "user", content: "hi" },
+        { role: "system", content: "a later system message is the conversation, not the prompt" },
+      ],
+    });
+    expect(text).toBe("# SOUL.md - Teeny\n\nyou are Teeny.\n\n[memory.recall]\n- a note\n\nharness context");
+  });
+
+  it("is undefined for a request with no system message", () => {
+    expect(systemPrompt({ messages: [{ role: "user", content: "hi" }] })).toBeUndefined();
+    expect(systemPrompt({})).toBeUndefined();
+  });
+
+  it("goes on the span as the generation's input, with its length, hash and the cache key", () => {
+    const s = firstSpan(chargeSpan({ model: "kimi-k3", status: 200, startMs: 1, endMs: 2, systemPrompt: "# SOUL.md - Teeny", cacheKey: "teeny-abc" }));
+    const attr = Object.fromEntries(s.attributes.map((a) => [a.key, a.value.stringValue ?? a.value.doubleValue]));
+    expect(JSON.parse(String(attr["langfuse.observation.input"]))).toEqual([{ role: "system", content: "# SOUL.md - Teeny" }]);
+    expect(attr["langfuse.observation.metadata.system_prompt_chars"]).toBe(17);
+    expect(attr["langfuse.observation.metadata.system_prompt_sha256"]).toMatch(/^[0-9a-f]{16}$/);
+    expect(attr["langfuse.observation.metadata.prompt_cache_key"]).toBe("teeny-abc");
   });
 });
 
@@ -143,7 +172,7 @@ describe("the meter between the Gateway and the endpoint", () => {
     for (const s of servers.splice(0)) await new Promise((r) => s.close(r));
   });
 
-  async function rig(answer: (req: IncomingMessage, sent: string, res: import("node:http").ServerResponse) => void) {
+  async function rig(answer: (req: IncomingMessage, sent: string, res: import("node:http").ServerResponse) => void, extra: { captureContent?: boolean } = {}) {
     const seen: Array<{ path: string; headers: IncomingMessage["headers"]; body: string }> = [];
     const upstream = createServer(async (req, res) => {
       const sent = await body(req);
@@ -158,7 +187,7 @@ describe("the meter between the Gateway and the endpoint", () => {
     servers.push(upstream, collector);
     const [up, col] = [await listen(upstream), await listen(collector)];
     const charges: Charge[] = [];
-    const meter = await startMeter({ upstream: `http://127.0.0.1:${up}/v1`, port: 0, otlpUrl: `http://127.0.0.1:${col}`, prices: async () => BOOK, onCharge: (c) => charges.push(c) });
+    const meter = await startMeter({ upstream: `http://127.0.0.1:${up}/v1`, port: 0, otlpUrl: `http://127.0.0.1:${col}`, prices: async () => BOOK, onCharge: (c) => charges.push(c), ...extra });
     close = meter.close;
     return { meter, seen, spans, charges };
   }
@@ -197,6 +226,31 @@ describe("the meter between the Gateway and the endpoint", () => {
     const attrs = JSON.stringify(s.attributes);
     expect(attrs).toContain("discount_pct");
     expect(attrs).not.toContain("sk-test"); // the key never reaches a span
+  });
+
+  it("puts the system prompt on the charge only when content capture is on", async () => {
+    const ok = (_req: IncomingMessage, _sent: string, res: import("node:http").ServerResponse) => {
+      res.writeHead(200, { "content-type": "application/json", "x-si-buyer-cost-micro": "10" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }], usage: SURPLUS_USAGE }));
+    };
+    const call = { model: "kimi-k3", messages: [{ role: "system", content: "# SOUL.md - Teeny" }, { role: "user", content: "hi" }] };
+    const attrsOf = (doc: unknown) => Object.fromEntries(firstSpan(doc).attributes.map((a) => [a.key, a.value.stringValue ?? a.value.doubleValue]));
+
+    const on = await rig(ok, { captureContent: true });
+    await post(`${on.meter.url}/chat/completions`, call);
+    await until(() => on.spans.length > 0);
+    const a = attrsOf(on.spans[0]);
+    expect(JSON.parse(String(a["langfuse.observation.input"]))).toEqual([{ role: "system", content: "# SOUL.md - Teeny" }]);
+    expect(String(a["langfuse.observation.metadata.prompt_cache_key"])).toMatch(/^teeny-/);
+    await close?.();
+
+    const off = await rig(ok);
+    await post(`${off.meter.url}/chat/completions`, call);
+    await until(() => off.spans.length > 0);
+    const b = attrsOf(off.spans[0]);
+    expect(b["langfuse.observation.input"]).toBeUndefined();
+    expect(b["langfuse.observation.metadata.system_prompt_chars"]).toBeUndefined();
+    expect(String(b["langfuse.observation.metadata.prompt_cache_key"])).toMatch(/^teeny-/);
   });
 
   it("bills a stream's final usage chunk without holding the stream back", async () => {
