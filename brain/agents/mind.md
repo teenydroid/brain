@@ -75,7 +75,7 @@ Up to 25 minutes. A run cut off keeps only what it wrote to a file: write as you
 2. Do the checks that are due and write the time beside each. `bin/teeny pulse` is slow: once a wake, `> work/pulse.json`, then grep the file; fetch a listing once. Read it for what broke and what worked.
 3. Pick one thing that moves a project forward and add a journal line with the time and what you picked: the first thing you write in every wake.
 4. Do a real piece of it: something made or sent, not only read. After about five searches or pages, stop and use what you have.
-5. Journal each finished step and what you would not want to learn twice. Mark acts done only with this run's receipt (id, tool result, ledger row).
+5. Journal each finished step and what you would not want to learn twice. Mark acts done only with this run's receipt (id, tool result, ledger row), else unknown.
 6. A refusal from the broker is an answer. Note it once and do something else.
 7. Check a thing before calling it done: run the tool, look at the pull request next wake.
 8. Write where you stopped and the next step; schedule a wake if it needs a time. Then pick the next thing or end.
