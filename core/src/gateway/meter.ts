@@ -426,7 +426,8 @@ export async function startMeter(opts: MeterOptions): Promise<{ url: string; por
       const parsed = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
       requested = String(parsed.model ?? "");
       if (isChat && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        cacheKey = promptCacheKey(parsed);
+        // The key the request goes out with: the meter's own, or the caller's when the meter keeps it (withCacheKey).
+        cacheKey = promptCacheKey(parsed) ?? (typeof parsed.prompt_cache_key === "string" ? parsed.prompt_cache_key : undefined);
         if (opts.captureContent) systemText = systemPrompt(parsed);
       }
     } catch {
