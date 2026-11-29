@@ -490,7 +490,7 @@ _ADDRESS_ASK = re.compile(
     r"\b(?:home|postal|mailing|shipping|delivery|street|physical|house)\s+address(?:es)?\b"
     r"|(?<!wallet )(?<!contract )(?<!token )(?<!email )(?<!e-mail )(?<!ip )(?<!web )(?<!public )(?<!deposit )"
     r"(?<!sol )(?<!eth )(?<!btc )(?<!evm )\byour\s+address\b"
-    r"|\bwhere\s+(?:should|can|do|would|shall)\s+(?:i|we)\s+(?:send|ship|deliver|mail|post)\b"
+    r"|\bwhere\s+(?:should|can|do|would|shall)\s+(?:i|we|you\s+(?:like|want)\s+(?:me|us)\s+to)\s+(?:send|ship|deliver|mail|post)\b"
     r"|\bwhere\s+(?:to|it\s+should|should\s+it)\s+(?:send|ship|deliver|go)\b"
     r"|\b(?:zip|postal|post)\s*code\b",
     re.IGNORECASE)
@@ -538,10 +538,15 @@ def send(body: Any, api: XApi | None = None, session: xchat.Session | None = Non
         if row["status"] == "held":
             raise hand.Refused("the inbound guard held that message; nothing answers it", rule="held")
         quoted = row["encoded"]
-    if asks_for_address(raw) and _awaiting(cid) is None:
-        raise hand.Refused("this asks where to send something, but no delivery is open in that conversation, so"
-                           " their answer would not be sealed", rule="unsealed_ask",
-                           next='{"do": "open_delivery", "conversation_id": "<id>", "for": "<what>"} first, then ask')
+    asks = asks_for_address(raw)
+
+    def _check_ask_is_sealed() -> None:
+        if asks and _awaiting(cid) is None:
+            raise hand.Refused("this asks where to send something, but no delivery is open in that conversation, so"
+                               " their answer would not be sealed", rule="unsealed_ask",
+                               next='{"do": "open_delivery", "conversation_id": "<id>", "for": "<what>"} first, then ask')
+
+    _check_ask_is_sealed()
     text = _guarded(raw, {"conversation_id": cid, "reply_to": reply_to})
     with hand.lock("x-dm-send"):
         cap = hand.number("X_DM_MAX_PER_DAY", DEFAULT_MAX_PER_DAY, 0, 500)
@@ -559,6 +564,7 @@ def send(body: Any, api: XApi | None = None, session: xchat.Session | None = Non
         token = oauth2.access_token(post)
         session = session or xchat.Session(_me(api, token), lambda ids: _public_keys(api, token, ids))
         request = session.reply(cid, text, quoted, key_events(conn, cid))
+        _check_ask_is_sealed()  # the delivery's window may have closed during setup
         try:
             api.call("POST", f"/2/chat/conversations/{xchat.path_id(cid)}/messages", body=request, token=token)
         except XError as error:

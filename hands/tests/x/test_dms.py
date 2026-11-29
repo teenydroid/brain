@@ -311,13 +311,23 @@ class SendTest(DmTest):
         self.assertEqual((self.session.replies, self.x.writes()), ([], []))
 
     def test_asking_where_to_send_something_needs_an_open_delivery(self):
-        for ask in ("What's your shipping address?", "Where should I send it?", "and your zip code?"):
+        for ask in ("What's your shipping address?", "Where should I send it?", "and your zip code?",
+                    "Where would you like me to send the cake?", "where do you want us to ship it?"):
             with self.assertRaises(hand.Refused) as caught:
                 self.send(text=ask)
             self.assertEqual(caught.exception.detail.get("rule"), "unsealed_ask")
         self.assertEqual(self.x.writes(), [])
         self.send(text="drop your wallet address and I'll tip you")
         self.assertEqual(len(self.x.writes()), 1)
+
+    def test_an_ask_is_rechecked_just_before_the_post(self):
+        from unittest import mock
+
+        with mock.patch.object(dms, "_awaiting", side_effect=[7, None]):
+            with self.assertRaises(hand.Refused) as caught:
+                self.send(text="Where should I send it?")
+        self.assertEqual(caught.exception.detail.get("rule"), "unsealed_ask")
+        self.assertEqual(self.x.writes(), [])
 
     def test_with_a_delivery_open_the_ask_goes_out(self):
         from teeny_hands.deliveries import vault
