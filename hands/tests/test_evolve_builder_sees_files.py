@@ -122,6 +122,43 @@ class OversizedFilesAreExcerpted(unittest.TestCase):
         got = evolve.file_excerpt("docs/architecture.md", doc, [])
         self.assertIn("## 6. Triggers\n\nEvery scheduled job is in one of two files:\n- one\n- two", got)
 
+    def test_a_short_hand_name_still_finds_its_section_but_not_noise(self):
+        terms = evolve.focus_terms(["docs/hands.md"], None, ["run = hands/gh pulls"])
+        self.assertIn("gh", terms)
+        doc = ("# Hands\n\n" + "".join(f"## `h{n}`\n\nthe ghost of hand {n}; high ground\n\n" for n in range(900))
+               + "## gh\n\nThe gh hand talks to GitHub.\n\n")
+        got = evolve.file_excerpt("docs/hands.md", doc, terms)
+        self.assertIn("## gh\n\nThe gh hand talks to GitHub.", got)
+        self.assertNotIn("ghost of hand 5;", got)
+
+    def test_a_single_line_longer_than_the_limit_is_shown_as_a_labelled_fragment(self):
+        doc = '{"key": "' + "x" * 31000 + 'needle' + "y" * 100 + '"}\n'
+        got = evolve.file_excerpt("evals/fixture.json", doc, ["needle"])
+        self.assertIn("a fragment of one very long line", got)
+        self.assertIn("needle", got)
+        self.assertLess(len(got), evolve.MAX_EXCERPT_CHARS_SHOWN + evolve.MAX_OUTLINE_CHARS + 1000)
+
+    def test_a_nonblank_line_before_a_very_long_line_does_not_hide_its_fragment(self):
+        doc = "prefix\n" + "x" * 31000 + "needle\n"
+        got = evolve.file_excerpt("evals/fixture.txt", doc, ["needle"])
+        self.assertIn("a fragment of one very long line", got)
+        self.assertIn("needle", got)
+
+    def test_the_fragment_is_centred_on_the_earliest_real_match_not_a_substring_of_another_word(self):
+        doc = "ghost " * 10 + "x" * 31000 + " needle" + "y" * 31000 + " ghost\n"
+        got = evolve.file_excerpt("evals/fixture.txt", doc, ["needle", "gh"])
+        self.assertIn("needle", got)
+
+    def test_a_small_target_the_context_budget_left_out_is_still_shown_as_an_excerpt(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            rel = "brain/playbooks/big.md"
+            (Path(d) / "brain/playbooks").mkdir(parents=True)
+            (Path(d) / rel).write_text("line\n" * 400)  # 2000 characters, under MAX_WHOLE_FILE_CHARS
+            got = evolve.target_pack(Path(d), [rel], [rel], {}, [])
+        self.assertIn(rel, got)
+        self.assertIn("````text", got[rel])
+
     def test_with_nothing_named_the_first_and_last_lines_are_shown(self):
         doc = "first line\n" + "middle\n" * 5000 + "last line\n"
         got = evolve.file_excerpt("docs/notes.md", doc, ["absent"])
