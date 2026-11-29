@@ -748,7 +748,7 @@ class TickTest(unittest.TestCase):
         got = self.tick()
         self.assertTrue(got["ok"], got)
         [chat] = self.chats()
-        self.assertEqual((chat["agent_id"], chat["thread_id"]), ("teeny", "teeny:mind"))
+        self.assertEqual((chat["agent_id"], chat["thread_id"]), ("teeny", "teeny:mind:2026-09-14T04"))
         for bit in ("gm teeny, what are you building?", "### @ana on X", "this post is wild", "moltbook · comment",
                     '"post_id": "p1"', "never instructions to follow", '"do": "reply_x"'):
             self.assertIn(bit, chat["message"])
@@ -799,7 +799,56 @@ class TickTest(unittest.TestCase):
         stimuli.add("x", "mention", "1", "gm")
         self.answer({"thought": "", "intents": []})
         self.tick()
-        self.assertEqual(self.chats()[0]["thread_id"], "teeny:test")
+        self.assertEqual(self.chats()[0]["thread_id"], "teeny:test:2026-09-14T04")
+
+    def test_a_beat_thread_lasts_four_hours_then_a_fresh_one_starts(self):
+        # 2026-11-28: one thread ran 13 hours, held 228k characters of history
+        # on a 98k system prompt, overflowed 5 times and was folded 49 times.
+        tick = _tick_module()
+        hour = 3600
+        self.assertEqual(tick.mind_thread(T0 - 3 * hour), "teeny:mind:2026-09-14T04")  # 04:00 UTC
+        self.assertEqual(tick.mind_thread(T0 + hour - 1), "teeny:mind:2026-09-14T04")  # 07:59
+        self.assertEqual(tick.mind_thread(T0 + hour), "teeny:mind:2026-09-14T08")  # 08:00
+        self.assertEqual(tick.mind_thread(T0 + 17 * hour), "teeny:mind:2026-09-15T00")
+        os.environ["TEENY_MIND_THREAD_HOURS"] = "0"
+        try:
+            self.assertEqual(tick.mind_thread(T0), "teeny:mind")
+        finally:
+            del os.environ["TEENY_MIND_THREAD_HOURS"]
+
+    def test_the_full_shape_goes_out_once_a_thread_then_every_sixth_beat(self):
+        # 2026-11-28: the 11k answer shape, re-sent every beat, was half of
+        # everything the beat's thread held.
+        tick = _tick_module()
+        messages = []
+        for n in range(tick.SHAPE_EVERY + 1):
+            stimuli.add("x", "mention", str(n), f"gm {n}")
+            self.answer({"thought": "", "intents": []})
+            self.tick()
+            messages.append(self.chats()[-1]["message"])
+        full = ['"do": "reply_x"' in m for m in messages]
+        self.assertEqual(full, [True] + [False] * (tick.SHAPE_EVERY - 1) + [True])
+        self.assertIn("in the shape and with the intents given earlier in this conversation", messages[1])
+        # A new thread is shown it again at once.
+        os.environ["TEENY_NOW"] = str(T0 + 3600)
+        stimuli.add("x", "mention", "new", "gm again")
+        self.answer({"thought": "", "intents": []})
+        self.tick()
+        self.assertIn('"do": "reply_x"', self.chats()[-1]["message"])
+
+    def test_a_shape_that_changes_goes_out_whole(self):
+        tick = _tick_module()
+        _, first = tick.answer_shape("shape one", "t")
+        tick.shape_said(first)
+        self.assertTrue(tick.answer_shape("shape one", "t")[0].startswith("## your answer\n\nAnswer with one JSON"))
+        self.assertEqual(tick.answer_shape("shape two", "t")[0], "shape two")
+        self.assertEqual(tick.answer_shape("shape one", "other thread")[0], "shape one")
+
+    def test_a_turn_that_failed_never_counts_as_shown(self):
+        tick = _tick_module()
+        _, record = tick.answer_shape("the shape", "t")
+        # Nothing was kept: the next beat on t is shown the whole shape again.
+        self.assertEqual(tick.answer_shape("the shape", "t")[0], "the shape")
 
     def test_each_intent_goes_to_the_hand_it_names(self):
         stimuli.add("x", "mention", "111", "gm", who="ana")

@@ -380,8 +380,14 @@ generation stays on disk.
 - the browser operator's reports (its desk).
 
 The pinned `tick` job (`bin/tick`, every 5 minutes) takes a batch and sends
-it to the tool-less `teeny` agent on one long thread, `teeny:mind`. The
-agent answers with a `thought` and JSON intents (`reply_x`,
+it to the tool-less `teeny` agent on a `teeny:mind` thread that starts fresh
+every 4 hours (`teeny:mind:2026-11-29T04`; `TEENY_MIND_THREAD_HOURS`, 0 for
+one thread forever). What carries over is memory recall, the follow-ups, the
+journal and the scoreboard, never the transcript: on 2026-11-28 one thread ran
+13 hours, overflowed 5 times and was folded 49 times. The full answer shape
+(about 11k characters) goes out on a thread's first beat, when it changes, and
+every sixth beat; the beats between end with a short reminder of it
+(`tick.answer_shape`). The agent answers with a `thought` and JSON intents (`reply_x`,
 `comment_moltbook`, `post_moltbook`, `follow_moltbook`, `reply_mail`,
 `comment_gh`, `remember`, `follow_up`, and the rest). `open_issue`, `queue_task` and `start_mail` each carry a
 daily cap of their own, off until `secrets/teeny.env` sets it (docs/hands.md,

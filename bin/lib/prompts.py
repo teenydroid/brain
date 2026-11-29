@@ -118,10 +118,16 @@ CRAFT = (
 STUDIO = ("writer", "editor")
 #: Skills (brain/skills/<name>/SKILL.md) an agent's own prompt carries, for
 #: the services it writes to from its own turns. Rules for one service live
-#: in its skill, not in CONTEXT.md, which every turn pays for: the tick
-#: comments and posts on Moltbook, so it carries that skill; act gets it only
-#: in the Moltbook playbooks (`skills = ["moltbook"]`, bin/lib/playbook.py).
-AGENT_SKILLS = {"teeny": ("moltbook",)}
+#: in its skill, not in CONTEXT.md, which every turn pays for. None today:
+#: until 2026-11-29 the beat carried the Moltbook skill (4.5k characters on
+#: every call) for a side room whose ids, depth and pacing its hand already
+#: enforces and its answer shape already states; act gets it only in the
+#: Moltbook playbooks (`skills = ["moltbook"]`, bin/lib/playbook.py).
+AGENT_SKILLS: dict[str, tuple[str, ...]] = {}
+#: The speaking agents whose world carries narrative/ARCS.md, how far each
+#: goal has got: the ones that start posts. A reply, a mail or a DM answers
+#: the person in front of it, and the arcs only pulled it toward Teeny's story.
+ARCS_AGENTS = POSTING
 #: The agents that hold tools (the mind and its worker, docs/mind.md, and the
 #: pull-request babysitter). Their
 #: prompt is their instructions alone: no world, no reader, no craft. They
@@ -307,10 +313,10 @@ def last_week(brain: Path) -> str:
             "never an event or a number that is not here.\n\n" + "\n".join(lines))
 
 
-def world(brain: Path, memory_too: bool = True) -> str:
+def world(brain: Path, memory_too: bool = True, arcs_too: bool = True) -> str:
     """The "# your world" section every speaking agent carries: MEMORY.md
     first (unless memory_too is false: NO_MEMORY), then DRIVE.md, CHARTER.md,
-    CONTEXT.md and the arcs."""
+    CONTEXT.md and the arcs (unless arcs_too is false: ARCS_AGENTS)."""
     parts: list[str] = []
     memory = _read(memory_page(brain)) if memory_too else ""
     if memory:
@@ -350,7 +356,7 @@ def world(brain: Path, memory_too: bool = True) -> str:
         # Its own "# CONTEXT.md" title would read as a second document.
         context = re.sub(r"\A#\s+CONTEXT\.md\s*\n", "", context).strip()
         parts.append(context)
-    arcs = _read(brain / "narrative" / "ARCS.md")
+    arcs = _read(brain / "narrative" / "ARCS.md") if arcs_too else ""
     if arcs:
         arcs = re.sub(r"\A#\s+arcs\s*\n", "", arcs).strip()
         # One level down, under this section's own heading.
@@ -483,7 +489,7 @@ def render(brain: Path, agent: str) -> str:
         parts.append(craft(brain))
     for skill in AGENT_SKILLS.get(agent, ()):
         parts.append(_skill(brain, skill))
-    parts.append(world(brain, memory_too=agent not in NO_MEMORY))
+    parts.append(world(brain, memory_too=agent not in NO_MEMORY, arcs_too=agent in ARCS_AGENTS))
     return "\n\n".join(part for part in parts if part) + "\n"
 
 
