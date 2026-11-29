@@ -1,0 +1,10 @@
+{
+  "name": "teeny-captcha",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Teeny's captcha solver for the OpenClaw Gateway's browser (a local plugin, never published).",
+  "openclaw": {
+    "extensions": ["./index.ts"]
+  }
+}

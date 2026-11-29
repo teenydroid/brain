@@ -48,6 +48,8 @@ export const TOOL_MAP: Record<string, string[]> = {
   file_write: ["write"],
   edit: ["edit"],
   browser: ["browser"],
+  // teeny-captcha's one tool (core/plugins/teeny-captcha): the operator's step past a captcha.
+  captcha: ["captcha"],
   tool_search: ["tool_search"],
   // None here: memory-core's memory_search/memory_get belong to OpenClaw's own memory plugin, which the Gateway
   // runs without. Teeny's memory is CortexDB, owned by teeny-cortexdb (plugins.slots.memory), which recalls into
