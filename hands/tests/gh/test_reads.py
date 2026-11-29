@@ -200,6 +200,51 @@ class PolicyTest(Scratch):
         text = "AI tools are welcome for research.\n\nAI-generated code is not accepted."
         self.assertTrue(self.assess(text)["forbids_ai"])
 
+    # tinyhumansai/openhuman's CONTRIBUTING.md, 2026-11-26: it sets rules for
+    # AI-authored pull requests and points at AGENTS.md, and v1 read all four
+    # sentences as unclear, so it forbade a project that asks for AI PRs.
+    OPENHUMAN = (
+        "For coding-agent and repository-specific implementation rules, see "
+        "[`AGENTS.md`](AGENTS.md) (`CLAUDE.md` is a symlink to the same file).\n\n"
+        "AI-authored or remote-agent PRs must still fill in the AI Authored PR "
+        "Metadata section of the PR template and report any blocked commands.\n\n"
+        "- For AI-authored or remote-agent PRs, also fill in the AI Authored PR "
+        "Metadata section of the PR template.\n"
+        "- If you are contributing through a coding agent or remote environment, "
+        "include the metadata required by the PR template.\n\n"
+        "```\nsrc/\n  agent/   # the coding agent's runtime\n```\n"
+    )
+
+    def test_a_requirement_on_ai_prs_allows(self):
+        verdict = self.assess(self.OPENHUMAN)
+        self.assertEqual((verdict["verdict"], verdict["forbids_ai"]), ("allows", False))
+        reads = sorted(item["reads"] for item in verdict["evidence"])
+        self.assertEqual(reads, ["pointer", "requires", "requires", "requires"])
+
+    def test_a_requirement_beside_a_ban_still_forbids(self):
+        for text in (
+            "AI-generated pull requests must not be opened.",
+            "AI-generated contributions should be avoided.",
+            "We discourage LLM output; if you use it you must disclose it.",
+            "AI-generated contributions should include tests.",
+        ):
+            self.assertTrue(self.assess(text)["forbids_ai"], text)
+
+    def test_a_pointer_takes_the_verdict_of_the_file_it_names(self):
+        files = {
+            "CONTRIBUTING.md": "For AI tool rules, see CODE_OF_CONDUCT.md.",
+            "CODE_OF_CONDUCT.md": "We do not accept AI-generated pull requests.",
+        }
+        verdict = contributing.assess(files)
+        self.assertTrue(verdict["forbids_ai"])
+        pointer = [item for item in verdict["evidence"] if item["file"] == "CONTRIBUTING.md"]
+        self.assertEqual(pointer[0]["reads"], "forbids")
+
+    def test_the_maintainers_own_ai_workflow_is_not_a_rule(self):
+        verdict = self.assess("We build and review this project with Claude.")
+        self.assertEqual(verdict["verdict"], "allows")
+        self.assertTrue(self.assess("You may not submit what you build with Claude.")["forbids_ai"])
+
     def test_reads_every_policy_file_from_github(self):
         self.file("a/b", "CONTRIBUTING.md", "Run the tests.")
         self.file("a/b", ".github/AI_POLICY.md", "We don't accept LLM-generated contributions.")
