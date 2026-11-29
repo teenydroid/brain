@@ -157,10 +157,12 @@ def items(db: Path, checkpoint: int = CHECKPOINT) -> list[dict]:
             {"left join x_mentions x on x.id = p.in_reply_to" if mentions else ""}
         """
         for row in con.execute(sql, (checkpoint,)):
+            if all(row[k] is None for k in ("likes", "replies", "reposts", "quotes", "bookmarks")):
+                continue  # the checkpoint row of a post X could not return: unmeasured, not zero
             if row["kind"] == "reply":
-                if not mentions or row["mention"] is None:
-                    continue  # a reply with nothing to say what it answered
-                followers = row["followers"] or 0
+                if not mentions or row["mention"] is None or row["followers"] is None:
+                    continue  # nothing to say what it answered, or an audience of unknown size
+                followers = row["followers"]
                 inputs = {"mention": {"author": row["author"] or "", "text": row["mention"],
                                       "author_followers": followers}}
                 surface, bucket = "x-reply", int(math.log10(followers + 1))
@@ -403,7 +405,9 @@ class Grader:
                  retrier: evals.Retrier | None = None) -> None:
         self.prog, self.evals, self.brain, self.ask = prog, evals_dir, brain, ask
         self.retrier = retrier or evals.Retrier()
-        self.key = _sha(prog)
+        # The judge's model/command, the references and the invariants shape
+        # every answer, so they are part of what a cached answer belongs to.
+        self.key = _sha([prog, ask, _references(brain), _statements(evals_dir)])
         self.cache = cache
         self.lock = threading.Lock()
         self.task_locks: dict[str, threading.Lock] = {}
@@ -451,10 +455,13 @@ class Grader:
         if criteria is None:
             return {"reward": None, "breaks": [], "notes": "no criteria could be written for the task", "usable": False}
         key = "score:" + _sha([task["description"], task["prompt"], task["inputs"], criteria, evals._shown(output)])
-        if key in self.memo:
-            return self.memo[key]
-        got = parse_score(self._turn(score_message(self.prog, self.evals, task, criteria, output)), criteria)
-        return self._keep(key, got) if got["usable"] else got
+        with self.lock:
+            once = self.task_locks.setdefault(key, threading.Lock())
+        with once:  # one output reached from two pairs (or both orders) is scored once
+            if key in self.memo:
+                return self.memo[key]
+            got = parse_score(self._turn(score_message(self.prog, self.evals, task, criteria, output)), criteria)
+            return self._keep(key, got) if got["usable"] else got
 
     def prefer(self, a: dict, b: dict) -> str:
         """"a", "b" or "tie" from two scores, by the program's tie margin. A
@@ -517,10 +524,12 @@ def _agrees(pick: str, better: str) -> float:
 def accuracy(picks: list[tuple[str, str]]) -> dict:
     """Ranking accuracy over (pick, truth) pairs, a tie worth half, so a
     grader that never decides scores 0.5 and cannot win by abstaining."""
+    unusable = sum(p == "unusable" for p, _ in picks)
+    picks = [(p, t) for p, t in picks if p != "unusable"]  # a failed measurement is not a tie
     n = len(picks)
     agree = sum(_agrees(p, t) for p, t in picks)
     decided = sum(p != "tie" for p, _ in picks)
-    return {"pairs": n, "accuracy": round(agree / n, 4) if n else None, "decided": decided,
+    return {"pairs": n, "unusable": unusable, "accuracy": round(agree / n, 4) if n else None, "decided": decided,
             "decided_accuracy": round(sum(p == t for p, t in picks if p != "tie") / decided, 4) if decided else None}
 
 
@@ -528,6 +537,8 @@ def run_program(grader: Grader, pairs: list[dict]) -> list[str]:
     def one(pair: dict) -> str:
         a = grader.score(task_of(pair["a"]), {"text": pair["a"]["text"]})
         b = grader.score(task_of(pair["b"]), {"text": pair["b"]["text"]})
+        if not (a["usable"] and b["usable"]):
+            return "unusable"
         return grader.prefer(a, b)
     with contextlib.closing(evals._in_flight(one, pairs)) as results:
         return list(results)
@@ -538,9 +549,16 @@ SKIPPED = "skipped"  # an incumbent comparison never sent: no verdict, not a tie
 
 def both_judged(picks: list[str], others: list[str], truth: list[str]) -> tuple[list, list]:
     """(candidate, incumbent) picks with the truth, minus the pairs the
-    incumbent never judged, so a skipped pair cannot drag its baseline to 0.5."""
-    keep = [i for i, inc in enumerate(others) if inc != SKIPPED]
+    incumbent never judged (a skipped pair cannot drag its baseline to 0.5)
+    and the pairs the candidate could not judge, so both accuracies are
+    taken over the same pairs."""
+    keep = [i for i, inc in enumerate(others) if inc != SKIPPED and picks[i] != "unusable"]
     return ([(picks[i], truth[i]) for i in keep], [(others[i], truth[i]) for i in keep])
+
+
+def unusable_count(picks: list[str], others: list[str]) -> int:
+    """How many pairs the incumbent judged but the candidate's pick was unusable."""
+    return sum(p == "unusable" for p, o in zip(picks, others) if o != SKIPPED)
 
 
 def run_incumbent(evals_dir: Path, brain: Path, ask: list[str], pairs: list[dict]) -> list[str]:
@@ -605,7 +623,9 @@ def select(evals_dir: Path, brain: Path, pairs_dir: Path, candidates: list[dict]
     if all(pick == SKIPPED for pick in inc_picks_sel):
         raise MetagraderError("every selection incumbent comparison was skipped: no selection evidence")
     for row in board:
-        row["selection"] = accuracy(both_judged(row.pop("picks"), inc_picks_sel, truth_sel)[0])
+        picks = row.pop("picks")
+        row["selection"] = accuracy(both_judged(picks, inc_picks_sel, truth_sel)[0])
+        row["selection"]["unusable"] = unusable_count(picks, inc_picks_sel)
     inc_sel = accuracy(both_judged(inc_picks_sel, inc_picks_sel, truth_sel)[1])
     board.sort(key=lambda r: (-(r["selection"]["accuracy"] or 0), r["name"]))
     best = board[0]
@@ -614,6 +634,7 @@ def select(evals_dir: Path, brain: Path, pairs_dir: Path, candidates: list[dict]
     inc_picks_held = run_incumbent(evals_dir, brain, ask, heldout)
     best_pairs, inc_pairs = both_judged(held_picks, inc_picks_held, truth_held)
     best_held, inc_held = accuracy(best_pairs), accuracy(inc_pairs)
+    best_held["unusable"] = unusable_count(held_picks, inc_picks_held)
     promoted, why = promote(best_held, inc_held)
     summary_path = pairs_dir / "summary.json"
     record = {
