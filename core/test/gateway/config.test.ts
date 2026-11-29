@@ -338,3 +338,12 @@ describe("generated OpenClaw config: the captcha plugin and the browser proxy", 
     expect(out).toMatch(/Config valid/);
   });
 });
+
+describe("generated OpenClaw config: the browser can start in the container", () => {
+  it("launches Chromium without its own sandbox, which needs user namespaces Docker refuses", () => {
+    // Regression: without noSandbox every launch in the spine container died with "No usable sandbox!".
+    const cfg = buildGatewayConfig(input()) as Cfg;
+    expect(cfg.browser.noSandbox).toBe(true);
+    expect(cfg.browser.headless).toBe(true);
+  });
+});

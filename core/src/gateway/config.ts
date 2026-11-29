@@ -307,6 +307,11 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
     browser: {
       enabled: true,
       headless: true,
+      // schema: browser.noSandbox (docs/tools/browser-linux-troubleshooting.md). Chromium's own sandbox needs user
+      // namespaces, which Docker's default seccomp profile refuses, so in the spine container every launch died with
+      // "No usable sandbox!" and the browser never started. The container is the fence here, as it was for OpenHuman's
+      // browser, which launched Chromium with --no-sandbox too; the guard, the deny list and the profile pin still hold.
+      noSandbox: true,
       defaultProfile: BROWSER_PROFILES.operator,
       ...(input.chromePath ? { executablePath: input.chromePath } : {}),
       // schema: browser.extraArgs. OpenClaw adds --no-proxy-server only when no proxy flag is given.
