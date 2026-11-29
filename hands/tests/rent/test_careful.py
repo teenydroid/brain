@@ -94,9 +94,16 @@ class MonthTest(Scratch):
         self.assertEqual(actions.status()["spent_month_cents"], 2360)
 
     def test_a_post_counts_from_when_it_lands(self) -> None:
+        def land(args):
+            if args.get("dryRun"):
+                return create_bounty(2360)(args)
+            self.at(T0 + 90)  # the answer comes back later the same day
+            return create_bounty(2360)(args)
+
+        self.rah.on("create_bounty", land)
         actions.post(dict(GOOD))
         [job] = self.jobs()
-        self.assertEqual(job["at"], job["posted_at"])
+        self.assertEqual((job["at"], job["posted_at"]), (T0 + 90, T0 + 90))
 
     def test_status_shows_the_month(self) -> None:
         actions.post(dict(GOOD))
