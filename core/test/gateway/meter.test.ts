@@ -253,6 +253,18 @@ describe("the meter between the Gateway and the endpoint", () => {
     expect(String(b["langfuse.observation.metadata.prompt_cache_key"])).toMatch(/^teeny-/);
   });
 
+  it("records the caller's cache key on the charge when the meter keeps it", async () => {
+    const { meter, seen, spans } = await rig((_req, _sent, res) => {
+      res.writeHead(200, { "content-type": "application/json", "x-si-buyer-cost-micro": "10" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }], usage: SURPLUS_USAGE }));
+    });
+    await post(`${meter.url}/chat/completions`, { model: "kimi-k3", messages: [{ role: "user", content: "hi" }], prompt_cache_key: "session-9" });
+    await until(() => spans.length > 0);
+    expect(JSON.parse(seen[0]!.body).prompt_cache_key).toBe("session-9");
+    const key = firstSpan(spans[0]).attributes.find((a) => a.key === "langfuse.observation.metadata.prompt_cache_key");
+    expect(key?.value.stringValue).toBe("session-9");
+  });
+
   it("bills a stream's final usage chunk without holding the stream back", async () => {
     const { meter, charges } = await rig((_req, _sent, res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
