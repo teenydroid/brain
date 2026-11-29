@@ -88,6 +88,30 @@ describe("teeny-guardrails in the pinned openclaw", () => {
     expect(out).toMatch(/allowConversationAccess: true/);
   });
 
+  it("loads teeny-captcha and registers its one tool", { timeout: 120_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-captcha-"));
+    const file = join(dir, "openclaw.json");
+    const config = buildGatewayConfig({
+      port: 18999,
+      modelUrl: "http://127.0.0.1:1/v1",
+      model: "m",
+      models: [{ id: "m" }],
+      compactionTriggerTokens: 100000,
+      keepRecentTokens: 40000,
+      agentTimeoutSecs: 60,
+      defaultWorkspace: join(dir, "workspaces"),
+      agents: new AgentCatalog(join(REPO, "brain"), join(dir, "state")).entries(true),
+      captcha: {
+        path: join(REPO, "core", "plugins", "teeny-captcha"),
+        config: { agents: ["operator"], cdpUrl: "http://127.0.0.1:18800", enabled: true, provider: "surplus", model: "jev-1.14", keyFile: join(dir, "captcha.key"), maxAttempts: 3 },
+      },
+    });
+    writeFileSync(file, JSON.stringify(config));
+    const out = openclaw(dir, file, ["plugins", "inspect", "teeny-captcha", "--runtime"]);
+    expect(out).toMatch(/CLI status: loaded/);
+    expect(out).toContain("captcha");
+  });
+
   it("gates every hand skill on the plugin: eligible with it, none without it", { timeout: 120_000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), "oc-skills-"));
     const workspace = join(dir, "ws");

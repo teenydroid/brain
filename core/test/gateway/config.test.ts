@@ -308,3 +308,33 @@ describe("generated OpenClaw config: the lanes plugin", () => {
     expect(out).toMatch(/Config valid/);
   });
 });
+
+describe("generated OpenClaw config: the captcha plugin and the browser proxy", () => {
+  const captcha = {
+    path: join(REPO, "core", "plugins", "teeny-captcha"),
+    config: { agents: ["operator"], cdpUrl: "http://127.0.0.1:18800", enabled: true, provider: "surplus", model: "jev-1.14", keyFile: "/srv/state/openclaw/captcha.key", maxAttempts: 3, tabs: { cmd: "/usr/bin/node", args: ["/srv/openclaw.mjs"], profile: "teeny" } },
+  };
+  const extra = ["--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,ZnVuY3Rpb24gRmluZFByb3h5Rm9yVVJMKCl7cmV0dXJuICJESVJFQ1QiO30="];
+
+  it("is allowed and loaded from its path, with no conversation access, and is absent unless asked", () => {
+    expect(buildGatewayConfig(input()).plugins).not.toHaveProperty("entries.teeny-captcha");
+    const cfg = buildGatewayConfig(input({ captcha, browserExtraArgs: extra })) as Cfg;
+    expect(cfg.plugins.allow).toContain("teeny-captcha");
+    expect(cfg.plugins.load.paths).toEqual([captcha.path]);
+    expect(cfg.plugins.entries["teeny-captcha"]).toEqual({ enabled: true, config: captcha.config });
+    expect(cfg.browser.extraArgs).toEqual(extra);
+  });
+
+  it("passes `openclaw config validate` with the real plugin's manifest", { timeout: 90_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-validate-captcha-"));
+    const file = join(dir, "openclaw.json");
+    writeFileSync(file, JSON.stringify(buildGatewayConfig(input({ captcha, browserExtraArgs: extra }))));
+    const { cmd, args } = openclawCommand({});
+    const out = execFileSync(cmd, [...args, "config", "validate"], {
+      env: { PATH: process.env.PATH ?? "", HOME: dir, OPENCLAW_STATE_DIR: dir, OPENCLAW_CONFIG_PATH: file },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    expect(out).toMatch(/Config valid/);
+  });
+});

@@ -24,6 +24,8 @@ import { buildGatewayConfig, guardrailsIfPresent, PROVIDER_ID } from "./gateway/
 import { ensureOtelPlugin, otelFromEnv, spawnOpenclaw, type OtelSetting } from "./gateway/otel.js";
 import { openclawVersion } from "./gateway/cli.js";
 import { METER_PORT, startMeter } from "./gateway/meter.js";
+import { buildCaptchaPluginConfig } from "./browser/captcha.js";
+import { pacArg, parseUpstream, proxyDomains, spineSecret, startBrowserProxy } from "./browser/proxy.js";
 import { ensureGatewayToken, gatewayTokenFile, openclawEnv, openclawPassthrough, passthroughCommand } from "./gateway/passthrough.js";
 import { GatewaySupervisor, type SpawnFn } from "./gateway/supervisor.js";
 import { parse as parseToml } from "smol-toml";
@@ -191,6 +193,10 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
   const guardrails = guardrailsIfPresent(join(paths.root, "core", "plugins", "teeny-guardrails"));
   const cortexDir = cortexPluginIfPresent(join(paths.root, "core", "plugins", "teeny-cortexdb"));
   const lanesDir = guardrailsIfPresent(join(paths.root, "core", "plugins", "teeny-lanes"));
+  const captchaDir = guardrailsIfPresent(join(paths.root, "core", "plugins", "teeny-captcha"));
+  /** The PAC flag once the browser proxy listens (browser/proxy.ts); until then, and without it, Chrome goes direct. */
+  let browserProxyArg: string | undefined;
+  let closeBrowserProxy: (() => Promise<void>) | undefined;
   // Every turn traced to the private Langfuse when TEENY_OTEL_URL names its collector (gateway/otel.ts).
   let tracing: OtelSetting = otelFromEnv(env);
   if (tracing.otel === undefined && tracing.why) log("warn", tracing.why);
@@ -257,6 +263,10 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
           }
         : {}),
       ...(cortexDir && cortexConfig ? { cortex: { path: cortexDir, config: cortexConfig } } : {}),
+      ...(captchaDir
+        ? { captcha: { path: captchaDir, config: buildCaptchaPluginConfig({ defs: catalog.definitions(), env, openclawDir: paths.openclawDir, credential: (p) => store.credential(p) }) } }
+        : {}),
+      ...(browserProxyArg ? { browserExtraArgs: [browserProxyArg] } : {}),
       ...(lanesDir && lanes.length > 0 ? { lanes: { path: lanesDir, config: { ...lanesPluginConfig(lanes, PROVIDER_ID, paths.stateDir) } } } : {}),
       ...(findChrome(env) ? { chromePath: findChrome(env) as string } : {}),
       logFile: join(logDir, "openclaw-YYYY-MM-DD.log"),
@@ -441,6 +451,23 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
       log("warn", "model calls are not metered", { why: e instanceof Error ? e.message : String(e) });
     }
   }
+  // The browser's proxy for the hosts that block this box (browser/proxy.ts). Like the meter, it must listen before
+  // the Gateway's config is first written. Without BROWSER_PROXY_URL, a listed host, or a free port, Chrome goes direct.
+  if (supervisor) {
+    const proxyUrl = spineSecret(paths.secretsDir, "BROWSER_PROXY_URL");
+    const domains = proxyDomains(paths.root);
+    if (proxyUrl && domains.length > 0) {
+      try {
+        const proxy = await startBrowserProxy({ upstream: parseUpstream(proxyUrl), domains, log });
+        browserProxyArg = pacArg(domains, proxy.port);
+        closeBrowserProxy = proxy.close;
+        log("info", "the browser routes its listed hosts through the proxy", { hosts: domains.length, port: proxy.port });
+      } catch (e) {
+        // The message only: never the URL, which carries the proxy's user and password.
+        log("warn", "the browser proxy did not start; every page goes direct", { why: e instanceof Error ? e.message : String(e) });
+      }
+    }
+  }
   const server = createHttpServer({ registry: buildRegistry(), token, ctx });
   let bound = 0;
   try {
@@ -456,6 +483,7 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
   } catch (e) {
     // A start that fails after the meter listens must not leave it holding its port (an in-process caller can retry).
     await closeMeter?.().catch(() => undefined);
+    await closeBrowserProxy?.().catch(() => undefined);
     throw e;
   }
 
@@ -470,6 +498,7 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));
       await closeMeter?.();
+      await closeBrowserProxy?.();
     },
   };
 }
