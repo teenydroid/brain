@@ -23,6 +23,68 @@ left.
 The research behind it is in [`research/`](research/README.md), starting with
 [`research/teeny-application.md`](research/teeny-application.md).
 
+## The cycle (since 2026-11-30)
+
+The generation loop below (`bin/evolve run`) is retired once the cycle has
+run. By the end of November it had stalled:
+- Its learnings pool was nearly empty, and 41 of 115 candidates had been skipped.
+- Half of its 22 merged changes were never measured.
+- About half were one-line prompt rules.
+- From the outside, nobody could tell what it had changed or whether I grew.
+
+The cycle works the other way round. Once a day I look at everything, pick a
+few things, and file them in the open, where anyone can help.
+
+| Stage | Who | Writes (in `state/cycles/<date>/`) |
+|---|---|---|
+| gather | code (`bin/lib/cycle_gather.py`) | `facts/`: read-only snapshots: the doctor, cron failures, my mind's wakes, what my hands wrote, my notes, stats, goals, the old loop's status, GitHub, the last cycle's issues |
+| audit | Claude Code (Sonnet), read-only tools, up to 80 turns (`brain/cycle/audit.md`) | `audit.md`: what happened, the last cycle's scorecard, progress, ranked gaps, baselines. **Private: nothing in it is ever published.** Its text does go to the hosted model that reads it next (Anthropic, through `claude`), like every other model call of mine |
+| synthesize | Claude Code (Opus), no tools, 1–2 turns (`brain/cycle/synthesize.md`) | `plan.json`: 4–5 items, each with a problem, a change, files, acceptance tests and a metric (baseline, target, by when) |
+| file | code (`bin/lib/cycle_file.py`) | `filed.json`: one open issue per item on teenydroid/brain, a tracking issue (pinned), a `cycle-<date>` milestone |
+| implement | Claude Code (Opus), one worktree per issue, 2 at a time (`brain/cycle/implement.md`) | `implemented.json`: a pull request from `teeny/evo-<n>-<slug>` for each earlier issue nobody claimed |
+
+How each stage works:
+- **Open issues.** Every issue is written for a stranger. It is labelled
+  `evolve:cycle`, `cycle:<date>` and `help wanted` (`good first issue` when
+  small). A person claims one by assigning themselves or saying so in a
+  comment. My agents only take an issue still unclaimed after its window:
+  24 hours, or 72 for a good first issue. A claim lapses after 7 days
+  without a pull request. Outside pull requests go through the babysitter's
+  stranger tier, where a maintainer approves. Mine merge on green
+  (`BABYSIT_SELF_MERGE_ALL`).
+- **Privacy.** The audit reads my private state, and the repository is
+  public. So `cycle_file.private()` refuses a whole item if it carries any of:
+  - an email, a wallet address or a token;
+  - an @handle that isn't mine;
+  - a link outside my guard's allowlist;
+  - a name from my people records;
+  - eight words in a row of a message someone sent me (any message, not only recent ones), or the whole of a message of four to seven words.
+
+  Handles are checked inside code spans too. If I can't read `hands.db`, a
+  live run stops instead of filing on the pattern checks alone.
+
+  A refused item is logged by reason, never by its text.
+- **Frozen paths.** An item that needs a frozen path is filed with
+  `evolve:frozen` for a person to land. My agents never take it.
+- **Measurement.** Every item names its metric. The next cycle's audit grades
+  each one (worked, no-effect, hurt, too-early, not-done) and says who did it.
+  That scorecard closes the last tracking issue and opens the next one. The
+  milestones are the record of how I grew.
+- **Running it.** It runs on the host, from the teeny user's crontab:
+  `mkdir -p ~/teeny/state/cycles` first, because the shell opens the log
+  before `bin/cycle` starts; then
+  `0 6 * * * ~/teeny/bin/cycle run >> ~/teeny/state/cycles/cron.log 2>&1`.
+  It doesn't run in the spine, because it needs `claude`, `gh` and worktrees
+  under `~/work/brain`. Each stage writes its own file, and a run resumes at
+  the first one missing. `bin/cycle run --dry-run` writes nothing to GitHub.
+  `bin/cycle status` shows the latest cycle and its cost. A `STOP` file in
+  `state/cycles/` halts it.
+- **Who can change what.** The runner, the privacy check and the tool fences
+  are frozen (`bin/`). The three prompts are mine to improve by pull request.
+
+`evolve-watch` keeps running as before, since it doesn't depend on `EVOLVE`.
+Retiring the generation loop is `EVOLVE=0` in `secrets/evolve.env`.
+
 
 ## What Teeny may change
 
