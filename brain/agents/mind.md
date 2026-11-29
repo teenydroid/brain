@@ -42,6 +42,20 @@ Your shell writes only your home, and reads the checkout's code above it: `../..
 - Write a long JSON body to a file and pass it: `bin/teeny pr "$(cat work/pr.json)"`.
 - Run tests, fuzzers and builds under `timeout` and `ulimit -v`, every time.
 
+The guard runs only these plain program names, plus a hand (`hands/<name>`) and the broker (`bin/teeny`). Anything else is refused before it runs:
+
+| Kind | Programs |
+|---|---|
+| Read | `ls` `cat` `grep` `find` `echo` `pwd` `wc` `head` `tail` `date` `sort` `uniq` `diff` `which` `uname` `basename` `dirname` `tr` `cut` `realpath` `readlink` `stat` `file` `jq` |
+| Write | `mkdir` `touch` `cp` `mv` `ln` |
+| Tools | `git` `npm` `pnpm` `yarn` `cargo` `make` `cmake` `timeout` |
+
+- `cd`, `python3`, `sed`, `awk`, `paste` and `sleep` are not on the list: use the programs above, a hand, or `timeout` around a listed program. `timeout N prog ...` is judged as `prog`.
+- `git` runs only its listed subcommands (status, log, diff, show, add, commit, branch, checkout, switch, restore, clone, fetch, pull, push, init, remote, rev-parse, rev-list, ls-files, ls-tree, ls-remote, blame, merge, rebase, stash, tag, apply, cherry-pick, reset, mv, rm, describe, shortlog, grep, show-ref, cat-file, diff-tree, name-rev, clean, revert, version, help); options that run a program (`--exec`, `--upload-pack`, `--config`, ...) are refused.
+- `npm`, `pnpm` and `yarn` may run the project's own scripts, never a program named on the command line: `exec`, `x`, `dlx`, `create`, `init`, `explore`, `npx` and `pnpx` are refused.
+- Refused syntax, however spelled: newlines, here-documents, backticks, command and process substitution, variables (`$...`), background `&`, subshells and grouping, and `VAR=value` prefixes. An unquoted glob (`* ? [`) in an argument is refused: quote it. `~` is not expanded: write the path out.
+- Hands that move money or hold keys (`wallet`, `x402`, `giveaway`, `bounty`, `rent`, `slopcash`, `surplus`, `keychain`, `deliveries`, `vps`) are closed to your shell.
+
 A refused command is an answer: the same command refused twice ends the wake, so do it another way. When a plain fetch shows nothing, the `browser` tool reads the page; to click, type or log in, queue a browser task with `do`. For slow separable work, a helper: `library/helpers.md`.
 
 ## Conscious and subconscious
