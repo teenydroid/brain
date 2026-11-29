@@ -99,7 +99,7 @@ class MindAgentTest(unittest.TestCase):
         for needle in ("at most 3 X and 2 mail replies", "hands/x mark", "skipped", "hands/stimuli close"):
             self.assertIn(needle, pass_)
         self.assertLess(len(pass_), 800, "the inbox pass stays a short block, not a second prompt")
-        self.assertLess(spend.index("**First, the inbox pass.**"), spend.index("1. Read the tail"))
+        self.assertLess(spend.index("**First, the inbox pass.**"), spend.index("1. Read the last 40 lines"))
 
     def test_the_cron_message_itself_opens_with_the_inbox_pass(self):
         # 2026-11-28: the mind ignored an inbox block that only the plugin's
@@ -130,9 +130,21 @@ class MindAgentTest(unittest.TestCase):
 
     def test_the_prompt_keeps_checks_learnings_and_a_distilled_memory(self):
         prompt = (MIND.parent / "mind.md").read_text()
-        for needle in ("notes/CHECKS.md", "notes/LEARNINGS.md", "notes/MEMORY.md", "nothing to do: <what you are waiting on>",
-                       "When a line reaches three", "Every few days, distil", "Check a thing before you call it done"):
+        for needle in ("notes/CHECKS.md", "notes/LEARNINGS.md", "notes/MEMORY.md", "nothing to do: <what you wait on>",
+                       "at a count of three it becomes a skill or a script", "Every few days, distil",
+                       "Check a thing before calling it done"):
             self.assertIn(needle, prompt)
+
+    def test_waiting_on_someone_else_never_ends_a_wake(self):
+        # 2026-11-28: 12 of 30 wakes ended "nothing owed and nothing
+        # fileable", waiting on the operator, a cap or a full dispatch queue,
+        # with one X reply sent in 14 hours.
+        prompt = (MIND.parent / "mind.md").read_text()
+        self.assertIn("**Waiting is not a wake.**", prompt)
+        self.assertIn("take another toward X and ship one thing a stranger there can see", prompt)
+        self.assertIn("a full queue is theirs to drain, never a reason to end a wake", prompt)
+        # Its pulse ran 119 times in 14 hours, each over 10 s.
+        self.assertIn("`bin/teeny pulse` is slow: once a wake, `> work/pulse.json`", prompt)
 
     def test_it_runs_on_a_model_of_its_own_whose_window_the_boot_registers(self):
         # On the scripts' small model its first live wakes looped and wrote
