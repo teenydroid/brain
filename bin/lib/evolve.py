@@ -2072,10 +2072,17 @@ def file_excerpt(rel: str, text: str, terms: Iterable[str], limit: int = MAX_EXC
         while hi > i and used + size > limit:
             size -= len(lines[hi])
             hi -= 1
+        if used + size > limit and hi == i and lo < i:  # the line alone, without its context
+            lo, size = i, len(lines[i])
         if used + size > limit:
-            if hi == i and lo == i and not fragments and len(lines[i]) > limit - used > 0:
-                at = max((lines[i].lower().find(w) for w in words), default=-1)
-                start = max(0, min(at, len(lines[i]) - (limit - used)) if at >= 0 else 0)
+            if hi == i and not fragments and len(lines[i]) > limit - used > 0:
+                low = lines[i].lower()
+                found = [low.find(w) for w in long_words]
+                if outlined[i]:
+                    found += [m.start() for m in (r.search(low) for r in short) if m]
+                found = [f for f in found if f >= 0]
+                at = min(found, default=-1)
+                start = max(0, min(at, len(lines[i]) - (limit - used))) if at >= 0 else 0
                 fragments.append((i, start, start + limit - used))
                 used = limit
             continue

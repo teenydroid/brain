@@ -138,6 +138,17 @@ class OversizedFilesAreExcerpted(unittest.TestCase):
         self.assertIn("needle", got)
         self.assertLess(len(got), evolve.MAX_EXCERPT_CHARS_SHOWN + evolve.MAX_OUTLINE_CHARS + 1000)
 
+    def test_a_nonblank_line_before_a_very_long_line_does_not_hide_its_fragment(self):
+        doc = "prefix\n" + "x" * 31000 + "needle\n"
+        got = evolve.file_excerpt("evals/fixture.txt", doc, ["needle"])
+        self.assertIn("a fragment of one very long line", got)
+        self.assertIn("needle", got)
+
+    def test_the_fragment_is_centred_on_the_earliest_real_match_not_a_substring_of_another_word(self):
+        doc = "ghost " * 10 + "x" * 31000 + " needle" + "y" * 31000 + " ghost\n"
+        got = evolve.file_excerpt("evals/fixture.txt", doc, ["needle", "gh"])
+        self.assertIn("needle", got)
+
     def test_a_small_target_the_context_budget_left_out_is_still_shown_as_an_excerpt(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
