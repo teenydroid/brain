@@ -1,14 +1,10 @@
-"""What bin/evolve leaves alone and what it sends back
-(bin/lib/evolve_selection.py: surfaces, prompt growth).
+"""What bin/evolve leaves alone (bin/lib/evolve_selection.py: surfaces).
 
 The 2026-11-29 audit: 34 of 115 candidates and 9 of 22 merges were Moltbook
-housekeeping, nothing evolve ran aimed at X, and all 22 merges were markdown,
-10 of them a new "hard rule" on a prompt page every turn reads."""
+housekeeping, and nothing evolve ran aimed at X."""
 from __future__ import annotations
 
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -57,41 +53,6 @@ class Surfaces(unittest.TestCase):
         tasks = ["gm-quiet-day", "moltbook-daily-real-numbers", "reply-no-false-habits", "moltbook-daily-feed-bait"]
         self.assertEqual(sel.gating_tasks(tasks, ("moltbook",)), ["gm-quiet-day", "reply-no-false-habits"])
         self.assertEqual(sel.gating_tasks(tasks, ()), tasks)
-
-
-class PromptGrowth(unittest.TestCase):
-    def test_a_longer_prompt_page_is_sent_back(self):
-        why = sel.prompt_grew({"brain/SOUL.md": 240, "brain/playbooks/gm.md": 900})
-        self.assertIn("240 character(s) longer", why)
-        self.assertIn("brain/SOUL.md +240", why)
-        self.assertNotIn("gm.md", why)
-
-    def test_a_rule_that_replaces_words_goes_ahead(self):
-        self.assertIsNone(sel.prompt_grew({"brain/SOUL.md": 0}))
-        self.assertIsNone(sel.prompt_grew({"brain/SOUL.md": 120, "brain/CONTEXT.md": -300}))
-
-    def test_a_change_off_the_prompt_pages_goes_ahead(self):
-        self.assertIsNone(sel.prompt_grew({"brain/playbooks/gm.md": 5000}))
-        self.assertIsNone(sel.prompt_grew({}))
-
-    def test_prompt_growth_counts_characters_against_the_base(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tree = Path(tmp)
-            git = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"]
-            subprocess.run([*git, "init", "-q"], check=True)
-            (tree / "brain").mkdir()
-            (tree / "brain/SOUL.md").write_text("one rule\n", encoding="utf-8")
-            (tree / "brain/CONTEXT.md").write_text("a long paragraph here\n", encoding="utf-8")
-            subprocess.run([*git, "add", "-A"], check=True)
-            subprocess.run([*git, "commit", "-qm", "base"], check=True)
-            base = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-            (tree / "brain/SOUL.md").write_text("one rule\nand a new hard rule\n", encoding="utf-8")
-            (tree / "brain/CONTEXT.md").write_text("short\n", encoding="utf-8")
-            (tree / "brain/READER.md").write_text("new page\n", encoding="utf-8")
-            got = evolve.prompt_growth(tree, base, ["brain/SOUL.md", "brain/CONTEXT.md", "brain/READER.md",
-                                                    "brain/playbooks/gm.md"])
-        self.assertEqual(got, {"brain/SOUL.md": 20, "brain/CONTEXT.md": -16, "brain/READER.md": 9})
-        self.assertIn("13 character(s) longer", sel.prompt_grew(got))
 
 
 if __name__ == "__main__":

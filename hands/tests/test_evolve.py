@@ -221,6 +221,9 @@ class EvolveCase(unittest.TestCase):
         # tests (test_evolve_selection.py); the rest test what comes before
         # and after it, with judged checks, so it is off unless asked for.
         values.setdefault("EVOLVE_PUBLISH_PROOF", 0)
+        # Their fixtures edit Moltbook playbooks and learnings; skipping a
+        # surface has its own tests (test_evolve_surfaces.py).
+        values.setdefault("EVOLVE_SKIP_SURFACES", "none")
         text = "".join(f"{k}={v}\n" for k, v in values.items())
         (self.root / "secrets" / "evolve.env").write_text(text)
 

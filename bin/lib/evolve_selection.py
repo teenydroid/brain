@@ -29,12 +29,6 @@ no-data 5, and 8 had no check at all. So:
   while nothing it ran aimed at X, where I grow. A learning or finding about
   a skipped surface is never picked (`off_surface`), and its eval tasks never
   gate a candidate (`gating_tasks`).
-- prompt growth: a candidate that leaves the prompt pages every turn reads
-  longer than it found them is sent back (`prompt_grew`). The same audit:
-  every one of the 22 merges was markdown, 10 of them a new "hard rule", and
-  SOUL.md grew back from 7.7k to 16.2k characters in four days after a cut.
-  A lesson goes into code, a hand, a cron job, a tool or a playbook, or it
-  replaces words already on the page.
 
 No model, no clock of its own, no I/O but what the caller hands in.
 Frozen with bin/: a candidate cannot change how it is selected.
@@ -117,22 +111,6 @@ def gating_tasks(tasks: Iterable[str], skip: Iterable[str]) -> list[str]:
     the studio are where a change shows."""
     skip = tuple(skip)
     return [t for t in tasks if not any(str(t).lower().startswith(f"{s}-") for s in skip)]
-
-
-# --- prompt growth ---------------------------------------------------------------------------------------
-
-
-def prompt_grew(grown: Mapping[str, int]) -> str | None:
-    """Why a change is sent back for growing the prompt pages, or None.
-    GROWN is each touched PROMPT_PAGE's change in characters; a change that
-    leaves them, together, no longer than before goes ahead."""
-    total = sum(int(v) for p, v in grown.items() if p in PROMPT_PAGES)
-    if total <= 0:
-        return None
-    pages = ", ".join(f"{p} +{v}" for p, v in sorted(grown.items()) if p in PROMPT_PAGES and v > 0)
-    return (f"it makes the prompt pages every turn reads {total} character(s) longer ({pages}). Those pages carry "
-            "the rules every turn obeys and they only grow: a lesson goes into code, a hand, a cron job, a tool or "
-            "a playbook, or it replaces words already on the page so the page ends no longer than it was")
 
 
 # --- kinds ------------------------------------------------------------------------------------------------

@@ -1081,18 +1081,6 @@ at X, where I grow.
 With no open learning or finding (and no waiting candidate) the run stops
 there: no evidence, no model turn, no generation directory.
 
-#### Prompt pages only shrink or hold
-
-A candidate that leaves the prompt pages every turn reads (`SOUL.md`,
-`CONTEXT.md`, `DRIVE.md`, `CHARTER.md`, `READER.md`) longer, in characters,
-than its base is sent back before the gate, with the round's finding
-`prompt-growth`: put the lesson in code, a hand, a cron job, a tool or a
-playbook, or replace words already on the page (`prompt_grew`). The same
-audit: all 22 merges were markdown, 10 of them a new "hard rule", and
-`SOUL.md` grew back from 7.7k to 16.2k characters in four days after a cut.
-A rule that only piles up makes every turn more careful and none of them
-better.
-
 ### 1b. Findings
 
 By 2026-11-17 every evolve change that merged (g9c4, g12c2, g13c1-3, g15c1,

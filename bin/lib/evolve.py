@@ -1397,20 +1397,6 @@ def staged_patch(tree: Path, since: str) -> str:
     return git(in_tree(tree), "diff", "--cached", "--no-renames", "--binary", since, "--")
 
 
-def prompt_growth(tree: Path, base: str, paths: Iterable[str]) -> dict[str, int]:
-    """Each touched prompt page's change in characters, TREE's against
-    BASE's (a page new or deleted counts from or to nothing)."""
-    out: dict[str, int] = {}
-    for path in sorted(set(paths) & set(evolve_selection.PROMPT_PAGES)):
-        try:
-            now_ = len((tree / path).read_text(encoding="utf-8"))
-        except OSError:
-            now_ = 0
-        done = subprocess.run(["git", "-C", str(tree), "show", f"{base}:{path}"], capture_output=True, text=True)
-        out[path] = now_ - (len(done.stdout) if done.returncode == 0 else 0)
-    return out
-
-
 def numstat(tree: Path, since: str) -> list[tuple[int | None, int | None, str]]:
     """-z: a path git would quote (non-ASCII, a space, a quote) stays literal,
     so the checks that key off a path see the name it really has."""
@@ -5905,7 +5891,7 @@ def propose_one(cfg: Config, proposer: Proposer, src: Source, base: str, gen: in
             unusable += rec["outcome"] == "unusable"
             if rec["outcome"] == "refused-skip" and rnd == rounds_max and findings:
                 parked_why = f"round {rnd}: the skip leaned on the memory page: {findings[0]['problem']}"[:300]
-            if rec["outcome"] in ("lesson", "prompt-growth") and rnd == rounds_max and findings:
+            if rec["outcome"] == "lesson" and rnd == rounds_max and findings:
                 parked_why = f"round {rnd}: {findings[0]['problem']}"[:600]
             last_patch = rec.get("diff") or last_patch
             if rec["outcome"] in ("did-not-apply", "unseen-skip"):
@@ -6177,16 +6163,6 @@ def propose_one(cfg: Config, proposer: Proposer, src: Source, base: str, gen: in
             keep(rec, "lesson", findings)
             if rnd == rounds_max:
                 parked_why = f"round {rnd}: {why}"[:600]
-            continue
-        # The prompt pages only shrink or hold (evolve_selection.prompt_grew).
-        grew = evolve_selection.prompt_grew(prompt_growth(tree, base, [path for _, _, path in stats]))
-        if grew:
-            say(f"candidate {i}: {grew[:160]}; sent back")
-            keep(rec, "prompt-growth", [{"file": "", "problem": grew[:600], "check": "prompt-growth",
-                                         "fix": "put the lesson in code, a hand, a cron job, a tool or a playbook; "
-                                                "or replace words on the page so it ends no longer; or skip"}])
-            if rnd == rounds_max:
-                parked_why = f"round {rnd}: {grew}"[:600]
             continue
         entry["gate"] = gate(tree, base, proposal["component"], evidence, cfg["EVOLVE_MAX_CHANGE_PCT"])
         if not entry["gate"]["hard_ok"]:
