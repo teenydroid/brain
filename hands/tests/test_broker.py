@@ -363,7 +363,17 @@ class DoTest(BrokerCase):
         self.start()
         code, out = self.post("/do", {"do": "reply_x", "to": "1"})
         self.assertEqual((code, out["status"]), (403, "refused"))
-        self.assertEqual(out["reason"], "needs text")
+        self.assertTrue(out["reason"].startswith("needs text"), out["reason"])
+        self.assertEqual(self.hand_calls(), [])
+
+    def test_a_missing_field_is_named_with_what_the_intent_carried(self):
+        # 2026-11-28: reply_x sent with "id" came back "needs to"; the mind
+        # took it for X billing and sent the same reply four wakes running.
+        self.start()
+        code, out = self.post("/do", {"do": "reply_x", "id": "1", "text": "cake's in the oven"})
+        self.assertEqual((code, out["status"]), (403, "refused"))
+        self.assertIn('the "to" field is missing or empty', out["reason"])
+        self.assertIn("this intent carried id, text", out["reason"])
         self.assertEqual(self.hand_calls(), [])
 
     def test_the_mind_prompt_holds_the_no_probe_rule_with_the_true_sources(self):
