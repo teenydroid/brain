@@ -7,7 +7,7 @@ max_per_day = 10
 
 [[inputs]]
 name = "own-threads"
-run = "hands/moltbook unanswered --max 50"
+run = "hands/moltbook unanswered --max 20"
 optional = true
 
 +++
