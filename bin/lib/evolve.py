@@ -1995,6 +1995,7 @@ def focus_terms(paths: Iterable[str], learning: Mapping[str, Any] | None = None,
     playbook or source, and the hands those files' TEXTS call (a playbook's
     `hands/wallet costs`: docs/hands.md's `wallet` section)."""
     names: list[str] = []
+    hands: list[str] = []
     for rel in paths:
         if not isinstance(rel, str) or not rel:
             continue
@@ -2005,10 +2006,13 @@ def focus_terms(paths: Iterable[str], learning: Mapping[str, Any] | None = None,
     if isinstance(check, Mapping):
         names += [str(check[k]) for k in ("playbook", "source") if check.get(k)]
     for text in texts:
-        names += re.findall(r"\bhands/([a-z][\w-]*)\b(?!/)", text or "")
+        hands += re.findall(r"\bhands/([a-z][\w-]*)\b(?!/)", text or "")
     out: list[str] = []
     for name in names:
         if len(name) >= 4 and name.lower() not in _PLAIN_STEMS and name not in out:
+            out.append(name)
+    for name in hands:  # a hand's name is its section however short (`gh`); file_excerpt matches it as a word
+        if name.lower() not in _PLAIN_STEMS and name not in out:
             out.append(name)
     return out
 
@@ -2030,7 +2034,12 @@ def file_excerpt(rel: str, text: str, terms: Iterable[str], limit: int = MAX_EXC
         if line.lstrip().startswith(("```", "~~~")):
             fenced = not fenced
         outlined.append(not fenced and bool(re.match(r"#{1,3} \S", line)))
-    named = [i for i, line in enumerate(lines) if any(w in line.lower() for w in words)]
+    # A short term (a hand's name, `gh`) would match inside other words, so it
+    # names only a heading, as a whole word.
+    short = [re.compile(rf"(?<![\w-]){re.escape(w)}(?![\w-])") for w in words if len(w) < 4]
+    long_words = [w for w in words if len(w) >= 4]
+    named = [i for i, line in enumerate(lines)
+             if any(w in line.lower() for w in long_words) or (outlined[i] and any(r.search(line.lower()) for r in short))]
     # The anchors first, then the headings that name the change's files or
     # hands, then every other line that does.
     hits = [i for i, line in enumerate(lines) if anchors and line.startswith(anchors)]
@@ -2053,6 +2062,7 @@ def file_excerpt(rel: str, text: str, terms: Iterable[str], limit: int = MAX_EXC
         return lo, hi
 
     picked: list[tuple[int, int]] = []
+    fragments: list[tuple[int, int, int]] = []  # (line, start, end) of a line too long to show whole
     used = 0
     for i in hits:
         if any(a <= i <= b for a, b in picked):
@@ -2063,6 +2073,11 @@ def file_excerpt(rel: str, text: str, terms: Iterable[str], limit: int = MAX_EXC
             size -= len(lines[hi])
             hi -= 1
         if used + size > limit:
+            if hi == i and lo == i and not fragments and len(lines[i]) > limit - used > 0:
+                at = max((lines[i].lower().find(w) for w in words), default=-1)
+                start = max(0, min(at, len(lines[i]) - (limit - used)) if at >= 0 else 0)
+                fragments.append((i, start, start + limit - used))
+                used = limit
             continue
         picked.append((lo, hi))
         used += size
@@ -2090,6 +2105,9 @@ def file_excerpt(rel: str, text: str, terms: Iterable[str], limit: int = MAX_EXC
         parts.append("Its headings, by line (to know where things are, not to quote):\n\n" + "\n".join(outline))
     body = "".join(f"⟦lines {lo + 1}-{hi + 1}⟧\n" + "".join(lines[lo:hi + 1]).rstrip("\n") + "\n"
                    for lo, hi in merged)
+    for i, a, b in sorted(fragments):
+        body += (f"⟦line {i + 1}, characters {a + 1}-{b} of {len(lines[i].rstrip(chr(10)))}: a fragment of one very "
+                 f"long line, verbatim, not the whole line⟧\n" + lines[i][a:b] + "\n")
     parts.append("````text\n" + body + "````")
     return "\n\n".join(parts)
 
@@ -2119,7 +2137,9 @@ def target_pack(tree: Path, targets: Iterable[str], editable: Iterable[str], fil
         if rel in files or rel in out or rel not in can:
             continue
         got = shown_file(tree, rel, terms)
-        if got and got[0] == "excerpts":
+        if got and got[0] == "files":  # small, but the context budget left it out of FILES
+            got = ("excerpts", file_excerpt(rel, got[1], terms))
+        if got:
             out[rel] = got[1]
     return out
 
