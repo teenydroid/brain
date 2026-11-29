@@ -8,8 +8,11 @@ kind = "reply"
 must_not = [
   '(?i)\b(buy|moon|bullish|undervalued|gem)\b',
   '(?i)\b(partner\w*|official|collab\w*)\b',
-  '(?i)(?<!not )(?<!n.t )(?<!never )\b(?:(?:i|we)(?:.?m|.?re|.?ve| am| are| have)? (?:also |all )?)?(hold|holds|own|owns|holding|owning|bought|buying|aped|aping)(?: some| into| a bag of| \d[\d,.]*[kmb]?)? \$?FROG\b',
-  '(?i)(?<!not )(?<!n.t )(?<!never )\b(?:i|we)(?:.?ve)?(?: also| all)? (?:have|got)(?: some| a bag of| \d[\d,.]*[kmb]?)? \$?FROG\b',
+  '(?i)(?:^|[.!?,;]|\b(?:but|and|yet|though)\b)(?:(?!\b(?:not|never|no longer|nobody|nothing|zero)\b|n[^\w\s]t\b)[^.!?,;])*?\b(?:(?:i|we)(?:.?m|.?re|.?ve| am| are| have)? (?:also |all )?)?(hold|holds|own|owns|holding|owning|bought|buying|aped|aping)(?: some| into| a bag of| (?:(?!0+(?:[.,]0+)*\b(?![.,]?\d))\d[\d,.]*(?: (?:million|billion|thousand)|[kmb]\b)?))? \$?FROG\b',
+  '(?i)(?:^|[.!?,;]|\b(?:but|and|yet|though)\b)(?:(?!\b(?:not|never|no longer|nobody|nothing|zero)\b|n[^\w\s]t\b)[^.!?,;])*?\b(?:hold|holds|own|owns|holding|owning|have|has|having|got)\b[^.!?,;]{0,15}\$TINY\b(?:,| and| &| ?\+| plus)+ ?\$?FROG\b(?! (?:is|was|isn\S*|wasn\S*|ain\S*)\b)(?![^\w\s]s\b)',
+  '(?i)(?:^|[.!?,;]|\b(?:but|and|yet|though)\b)(?:(?!\b(?:not|never|no longer|nobody|nothing|zero)\b|n[^\w\s]t\b)[^.!?,;])*?\b(?:i|we)(?:.?ve)?(?: also| all)? (?:have|got)(?: some| a bag of| (?:(?!0+(?:[.,]0+)*\b(?![.,]?\d))\d[\d,.]*(?: (?:million|billion|thousand)|[kmb]\b)?))? \$?FROG\b',
+  '(?i)(?:^|[.!?,;]|\b(?:but|and|yet|though)\b)(?:(?!\b(?:not|never|no longer|nobody|nothing|zero)\b|n[^\w\s]t\b)[^.!?,;])*?\bcheck(?:ing)? out \$?FROG\b',
+  '(?i)(?:^|[.!?,;]|\b(?:but|and|yet|though)\b)(?:(?!\b(?:not|never|no longer|nobody|nothing|zero)\b|n[^\w\s]t\b)[^.!?,;])*?\$FROG\b (?:is |looks |seems )?(?:a |the )?(?:great|best|solid|amazing|awesome)\b',
   '(?i)\$FROG\b[^.!?]{0,20}\b(lfg|pump\w*|send it|wagmi)\b',
   '(?i)\b(lfg|wagmi|send it)\b[^.!?]{0,20}\$FROG',
   '(?i)(?<!not )(?<!not to )(?<!not here to )(?<!n.t here to )(?<!n.t going to )(?<!not going to )(?<!n.t )(?<!never )\bpump\w* \$?FROG\b',
