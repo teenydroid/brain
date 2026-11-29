@@ -310,6 +310,24 @@ class SendTest(DmTest):
         self.assertEqual(got, {"dry_run": True, "would_send": {"conversation_id": CID, "reply_to": "e1", "text": "hi there"}})
         self.assertEqual((self.session.replies, self.x.writes()), ([], []))
 
+    def test_asking_where_to_send_something_needs_an_open_delivery(self):
+        for ask in ("What's your shipping address?", "Where should I send it?", "and your zip code?"):
+            with self.assertRaises(hand.Refused) as caught:
+                self.send(text=ask)
+            self.assertEqual(caught.exception.detail.get("rule"), "unsealed_ask")
+        self.assertEqual(self.x.writes(), [])
+        self.send(text="drop your wallet address and I'll tip you")
+        self.assertEqual(len(self.x.writes()), 1)
+
+    def test_with_a_delivery_open_the_ask_goes_out(self):
+        from teeny_hands.deliveries import vault
+
+        (self.root / "secrets" / vault.KEY_FILE).write_text(f"{vault.KEY_NAME}={SEAL}\n")
+        hand._ENV_CACHE = None
+        vault.open_({"conversation_id": CID, "for": "a cake"})
+        self.send(text="Where should I send it? One message, or say cancel.")
+        self.assertEqual(len(self.x.writes()), 1)
+
     def test_a_429_is_a_refusal_and_nothing_is_recorded(self):
         self.x.route("POST", f"/2/chat/conversations/{CID}/messages", {"title": "Too Many Requests"}, status=429)
         with self.assertRaises(hand.Refused):

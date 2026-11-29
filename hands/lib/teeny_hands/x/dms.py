@@ -42,6 +42,7 @@ never leave xchat.py.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import sys
 from typing import Any, Iterable, Mapping
@@ -481,6 +482,24 @@ def _guarded(text: str, context: Mapping[str, Any]) -> str:
     raise hand.HandError(f"the guard answered {verdict.kind!r}, which hands/x does not send a DM on")
 
 
+#: A DM asking where to send something. Only the vault may take that answer,
+#: so such a DM goes out only while a delivery is asking in that conversation
+#: (deliveries/vault.py); otherwise the reply would reach the thread unsealed.
+#: Wallet, contract, email and other non-postal addresses are left alone.
+_ADDRESS_ASK = re.compile(
+    r"\b(?:home|postal|mailing|shipping|delivery|street|physical|house)\s+address(?:es)?\b"
+    r"|(?<!wallet )(?<!contract )(?<!token )(?<!email )(?<!e-mail )(?<!ip )(?<!web )(?<!public )(?<!deposit )"
+    r"(?<!sol )(?<!eth )(?<!btc )(?<!evm )\byour\s+address\b"
+    r"|\bwhere\s+(?:should|can|do|would|shall)\s+(?:i|we)\s+(?:send|ship|deliver|mail|post)\b"
+    r"|\bwhere\s+(?:to|it\s+should|should\s+it)\s+(?:send|ship|deliver|go)\b"
+    r"|\b(?:zip|postal|post)\s*code\b",
+    re.IGNORECASE)
+
+
+def asks_for_address(text: str) -> bool:
+    return bool(_ADDRESS_ASK.search(" ".join(text.split())))
+
+
 def send(body: Any, api: XApi | None = None, session: xchat.Session | None = None,
          post: oauth2.Post | None = None) -> Json:
     """One DM, into a conversation the other person started:
@@ -519,6 +538,10 @@ def send(body: Any, api: XApi | None = None, session: xchat.Session | None = Non
         if row["status"] == "held":
             raise hand.Refused("the inbound guard held that message; nothing answers it", rule="held")
         quoted = row["encoded"]
+    if asks_for_address(raw) and _awaiting(cid) is None:
+        raise hand.Refused("this asks where to send something, but no delivery is open in that conversation, so"
+                           " their answer would not be sealed", rule="unsealed_ask",
+                           next='{"do": "open_delivery", "conversation_id": "<id>", "for": "<what>"} first, then ask')
     text = _guarded(raw, {"conversation_id": cid, "reply_to": reply_to})
     with hand.lock("x-dm-send"):
         cap = hand.number("X_DM_MAX_PER_DAY", DEFAULT_MAX_PER_DAY, 0, 500)
