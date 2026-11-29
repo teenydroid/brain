@@ -3323,7 +3323,7 @@ same call. Teeny's own wallet is never touched.
 | `post` | A | `{title, brief, done, price_usd, city, state, country}` (or `remote: true`; optional `proof` [photo, video, text, link], `proof_details`, `hours`, `category`, `skills`). The brief is refused if it asks for a password, a code or a key, identity papers, bank or card details, or where someone lives, or names a street address; then the outbound guard (surface `rentahuman`). RentAHuman's own dry run prices it all in (the worker's pay plus the 18% service fee): over `RENT_MAX_PER_BOUNTY_USD`, or over what is left of `RENT_MAX_PER_DAY_USD`, is refused. Then one post, one spot, with the key `teeny-rent-<job>`. Every description ends by telling the worker that Teeny is an AI and their photos and video may be posted. A short wallet leaves a `draft` and a `rent · draft` stimulus. |
 | `accept` | A | `{job, application}`: hires one applicant from the money already held (`accept_application`, its own key). RentAHuman charges an applicant's own price on accept without asking, so `get_application` is read first and an application naming any amount other than the posted pay is refused, as is one not made to this job's bounty and any accept while renting is off (auto-accept also passes over an application naming any price at all, to the next best; a refused accept that may have hired stops the loop until `poll` has read the state). A hire that still cost more counts the difference against the day (`extra_cents`) and is a `rent · charge` stimulus. |
 | `review` | A | `{job, verdict: approve\|redo\|reject, reason, submission}`: against the bounty's done-criteria. `submission` is the ref the stimulus gave (`<id>:<attempt>`); a decision on work that has since changed is refused. `approve` pays (`pay_hire`), which is final, and counts as paid only when the answer says so (anything else is `in_doubt`). `redo` and `reject` need a reason, which is screened like a brief and passes the guard, and move no money. |
-| `message` | A | `{job, text}`: to the person hired, through the guard, with a key so a retry sends once. |
+| `message` | A | `{job, text}`: to the person hired, through the guard, with a key so a retry sends once. A `{{delivery:N}}` in it is filled with that delivery's sealed address after the guard, for the linked job's hired person only (`deliveries`). |
 | `poll` | J | Every open job, once: a post whose answer was lost is sent again with its own key (RentAHuman answers with the first bounty); applications, submitted work and the worker's messages become `rent` stimuli, each stranger's word through `guard inbound` first (a held one is never shown); evidence files (https to public hosts only, each whole or not kept) are saved under `state/rent/<job>/<submission>/attempt-<n>/`; a bounty nobody picked from in `RENT_AUTO_ACCEPT_HOURS` hires RentAHuman's best match. Never pays. `bin/rent-poll`, the pinned `rent-poll` job (every 15 minutes). Skipped without `RENTAHUMAN_API_KEY`. |
 | `status` | R | The caps, today's spend, open jobs, jobs in doubt, and the RentAHuman wallet (`get_wallet`). |
 | `list [--status S]`, `get ID` | R | The jobs, newest first; one with what `poll` has passed on. |
@@ -3360,6 +3360,63 @@ Set RentAHuman's own wallet controls (`spendingCapPer24h`) to the same day
 cap, as a second fence the hand cannot lift.
 
 Tables: `rent_jobs`, `rent_events`.
+
+## `deliveries`: where to send a thing, sealed
+
+When Teeny has something made for a person (a cake, through `rent`), it
+needs their address, and no model may ever read it: not the mind, not a DM
+thread, not the guard's judge, not memory, the diary or a log.
+`hands/deliveries` (frozen to Teeny) keeps each address in
+`state/deliveries.db` (mode 600), sealed with AES-256-GCM
+(`python3-cryptography`) under `DELIVERIES_KEY` from
+`secrets/deliveries.env` (32 random bytes, base64), with the delivery's
+number as associated data. Without the key no delivery opens.
+
+How an address travels:
+
+1. Someone DMs Teeny on X (`x`, "DMs"). The mind sends `open_delivery`
+   `{conversation_id, for}` for that conversation, then asks them there with
+   `reply_x_dm` to send where it should go in one message, or "cancel".
+2. While the delivery is `asking`, that person's next DM in that
+   conversation goes to the vault before the inbound guard or the thread
+   reads it (`x/dms.py` `ingest`). The DM's row keeps only a mark
+   (`[sealed: … delivery #N …]`) and no ciphertext. The thread reads the mark and
+   can say thanks. The mind gets an `x · dm-delivery` stimulus saying it
+   arrived and how many lines it has. "cancel" closes the delivery instead.
+   An answer that cannot be sealed (no key) is `held` and kept nowhere.
+3. The mind ties it to the rent job with `link_delivery` `{delivery, job}`.
+   The brief itself names a city only, as `rent` requires.
+4. Once someone is hired, the mind writes `{{delivery:N}}` in its
+   `rent_message`. `rent` screens the words and runs the guard with the
+   placeholder still in, so its street-address fence still holds for
+   anything a model writes. Only then, and only when the delivery is linked
+   to that job, the job has someone hired (`hired` or `submitted`) and an
+   address is on file, does it open the address and send it in the
+   placeholder's place. Under `DRY_RUN` the placeholder stays. Nothing
+   records the address: the answer, the ledger and the stimuli name the
+   delivery's number only.
+5. `purge` wipes an address once its job is `paid`, `rejected` or
+   `cancelled`, or `DELIVERY_KEEP_DAYS` after it came, and lets an ask
+   nobody answered in 72 hours go.
+
+| Verb | | Does |
+|---|---|---|
+| `open` | A | `{conversation_id, for}`: only for an X DM someone started with Teeny; one ask at a time in a conversation; `MIND_DELIVERIES_PER_DAY` a UTC day. Sends nothing. |
+| `link` | A | `{delivery, job}`: one delivery per rent job. |
+| `cancel` | A | `{delivery}`: lets it go and wipes any address. |
+| `list [--status S]` | R | Each delivery's number, handle, what it is for, status, linked job and whether an address is on file. Never the address. |
+| `purge` | J | `bin/deliveries-purge`, the pinned `deliveries-purge` job (daily). |
+
+No verb prints an address. The one place one is opened is `rent`'s
+`message` (`deliveries/vault.py` `address_for`).
+
+| Setting | Default | |
+|---|---|---|
+| `DELIVERIES_KEY` | | In `secrets/deliveries.env`: `openssl rand -base64 32`. |
+| `MIND_DELIVERIES_PER_DAY` | 2 | Ceiling 20; `0` is the off switch. |
+| `DELIVERY_KEEP_DAYS` | 30 | Ceiling 90. |
+
+Table: `deliveries` (in `state/deliveries.db`, not `hands.db`).
 
 ## `giveaway`: Tiny Drops, public $TINY rounds paid by code
 

@@ -372,6 +372,13 @@ command = "bin/surplus-sweep"
 schedule = "4-59/15 * * * *"
 command = "bin/rent-poll"
 
+# Wipe the delivery addresses no longer needed (bin/deliveries-purge;
+# docs/hands.md, "deliveries"): once a rent job is paid or over, or 30 days
+# after the address came. Operator-owned: it is how an address stops existing.
+[jobs.deliveries-purge]
+schedule = "17 3 * * *"
+command = "bin/deliveries-purge"
+
 # Runway as a sense (bin/health runway; docs/roadmap.md, S2): the USDC the
 # wallet holds over what running Teeny cost a day this week, as one
 # `health · runway` stimulus, and the tier from evals/runway.toml that cuts

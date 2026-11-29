@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { AgentDef } from "../../src/agents/definitions.js";
 import { blocked, makeFixture, rewritten, write, type Fixture } from "./fixture.js";
 
 const NOON = Date.parse("2026-11-27T12:00:00Z");
@@ -193,6 +194,26 @@ describe("a native run's shell: the acting hand", () => {
     const f = makeFixture({ now: () => NOON });
     expect(rewritten(await exec(f, "pb-moltbook-general", MPOST, "r1"))?.command).toContain(`| TEENY_WRITER=moltbook-general ${join(f.root, "hands/moltbook")} post`);
     expect(String(rewritten(await exec(f, "pb-gm", POST, "r1"))?.command)).not.toContain("TEENY_WRITER");
+  });
+});
+
+describe("a native run's shell: a closed hand it declares as an input", () => {
+  const withInputs = (defs: AgentDef[]) =>
+    defs.map((d) =>
+      d.id === "pb-gm" && d.native ? { ...d, native: { ...d.native, inputs: [...d.native.inputs, ["hands/deliveries", "list"], ["hands/keychain", "list"]] } } : d,
+    );
+
+  it("runs the exact declared input, and still refuses every other verb of that hand", async () => {
+    const f = makeFixture({ now: () => NOON, defs: withInputs });
+    for (const c of ["hands/deliveries list", "hands/keychain list"]) expect(blocked(await exec(f, "pb-gm", c, "r1")), c).toBeUndefined();
+    for (const c of ["hands/deliveries get 1", "hands/deliveries take 1", "hands/deliveries list --all", "hands/keychain secret --host x", "hands/wallet balance"]) {
+      expect(blocked(await exec(f, "pb-gm", c, "r1")), c).toBeTruthy();
+    }
+  });
+
+  it("keeps a hand closed when the playbook does not declare it", async () => {
+    const f = makeFixture({ now: () => NOON });
+    expect(blocked(await exec(f, "pb-gm", "hands/deliveries list", "r1"))).toMatch(/closed to this agent/);
   });
 });
 

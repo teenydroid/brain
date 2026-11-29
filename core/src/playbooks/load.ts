@@ -18,7 +18,7 @@ import { shlexSplit, ShlexError } from "./shlex.js";
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 export const SIMPLE_OUTPUTS = ["post", "reply", "like", "none"] as const;
 /** Hands bin/act never hands a draft to. */
-export const NOT_OUTPUTS = ["guard", "image", "video", "reel", "meme", "keychain", "build"];
+export const NOT_OUTPUTS = ["guard", "image", "video", "reel", "meme", "keychain", "deliveries", "build"];
 /** Hands a draft reaches only through the verbs named here. */
 export const VERB_OUTPUTS: Record<string, string[]> = {
   goals: ["propose"],
@@ -58,7 +58,7 @@ export const NEVER_OUTPUTS: Record<string, string[]> = {
   rent: ["post", "accept", "review", "message", "poll", "cancel"],
 };
 /** Hands that hold secrets: an input runs only these verbs of theirs. */
-export const SECRET_READS: Record<string, string[]> = { keychain: ["list"] };
+export const SECRET_READS: Record<string, string[]> = { keychain: ["list"], deliveries: ["list"] };
 export const MAX_INPUTS = 8;
 export const RUNS = ["act", "native"] as const;
 /** Mirrors playbook.py NATIVE_HANDS: the acting hands a native playbook may use, which guard inside themselves. */

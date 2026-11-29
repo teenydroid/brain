@@ -7,6 +7,7 @@ encryption, the guard is stood in for, and X is the fake on 127.0.0.1.
 from __future__ import annotations
 
 import base64
+import json
 import os
 import sqlite3
 from types import SimpleNamespace
@@ -26,7 +27,7 @@ NOW = 1_800_000_000.0
 
 
 class FakeSession:
-    """Decrypts `enc:<id>:<sender>:<seq>:<text>` and encrypts to a fixed body."""
+    """Decrypts `enc:<id>:<sender>:<seq>:<base64 text>` and encrypts to a fixed body."""
 
     def __init__(self) -> None:
         self.conversation = f"{THEM}:{ME}"
@@ -38,6 +39,7 @@ class FakeSession:
         out = []
         for e in encoded_events:
             _, event_id, sender, seq, text = e.split(":", 4)
+            text = base64.b64decode(text).decode()
             out.append({"id": event_id, "sequence_id": seq, "conversation_id": self.conversation, "sender_id": sender,
                         "created_at_msec": NOW * 1000, "text": text, "encoded": e})
         return out
@@ -63,7 +65,8 @@ def fields_ok(fields, **_):
 
 
 def enc(event_id, text, sender=THEM, seq=1):
-    return f"enc:{event_id}:{sender}:{seq}:{text}"
+    """A stand-in ciphertext: the text is encoded, never there in clear, as with XChat."""
+    return f"enc:{event_id}:{sender}:{seq}:{base64.b64encode(text.encode()).decode()}"
 
 
 def delivery(uuid, encoded, conversation=f"{THEM}:{ME}", key="kce", sender=THEM):
@@ -361,3 +364,114 @@ class XChatTest(DmTest):
 
     def test_path_ids(self):
         self.assertEqual(xchat.path_id("1:2"), "1-2")
+
+
+class DeliveryIngestTest(DmTest):
+    """While a delivery asks this conversation where to send something, the
+    next DM goes to the vault: never to the guard, a row's text or the mind."""
+
+    ADDRESS = "Zanzibarra Quillfeather, 4417 Marmalade Street, Portland OR 97201"
+
+    def setUp(self) -> None:
+        super().setUp()
+        from teeny_hands.deliveries import vault
+
+        self.vault = vault
+        (self.root / "secrets" / vault.KEY_FILE).write_text(f"{vault.KEY_NAME}={SEAL}\n")
+        hand._ENV_CACHE = None
+        self.received(("e1", "can you send me a cake", THEM, 1))
+        self.ingest()
+        self.screened: list[str] = []
+        patcher = mock.patch.object(dms, "_screen", lambda text, context: self.screened.append(text) or allow(text, context))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def stimuli(self):
+        from teeny_hands import stimuli
+
+        return [dict(r) for r in stimuli.db().execute("SELECT * FROM stimuli WHERE kind = 'dm-delivery'")]
+
+    def leaks(self):
+        return [str(p) for p in self.root.rglob("*")
+                if p.is_file() and "secrets" not in p.parts and b"Marmalade" in p.read_bytes()]
+
+    def test_the_answer_is_sealed_and_only_a_mark_is_kept(self):
+        number = self.vault.open_({"conversation_id": CID, "for": "a cake"})["delivery"]
+        self.received(("e2", self.ADDRESS, THEM, 2))
+        self.ingest()
+        (status, text, encoded), = self.rows("SELECT status, text, encoded FROM x_dm_messages WHERE event_id = 'e2'")
+        self.assertEqual(status, "pending")  # its thread can say thanks; it reads only the mark
+        self.assertIn(f"delivery #{number}", text)
+        self.assertNotIn("Marmalade", text)
+        self.assertIsNone(encoded)
+        self.assertEqual(self.screened, [])
+        (told,) = self.stimuli()
+        self.assertIn(f"{{{{delivery:{number}}}}}", told["text"])
+        self.assertNotIn("Marmalade", json.dumps(told))
+        self.assertEqual(self.vault.listing()["deliveries"][0]["status"], "sealed")
+        self.assertEqual(self.leaks(), [])
+
+    def test_only_the_next_dm_is_sealed(self):
+        self.vault.open_({"conversation_id": CID, "for": "a cake"})
+        self.received(("e2", self.ADDRESS, THEM, 2))
+        self.ingest()
+        self.received(("e3", "thanks so much", THEM, 3))
+        self.ingest()
+        self.assertEqual(self.rows("SELECT text FROM x_dm_messages WHERE event_id = 'e3'"), [("thanks so much",)])
+        self.assertEqual(self.screened, ["thanks so much"])
+
+    def test_cancel_closes_the_delivery(self):
+        number = self.vault.open_({"conversation_id": CID, "for": "a cake"})["delivery"]
+        self.received(("e2", "cancel", THEM, 2))
+        self.ingest()
+        self.assertEqual(self.vault.listing()["deliveries"][0]["status"], "cancelled")
+        self.assertIn(f"cancelled delivery #{number}", self.stimuli()[0]["text"])
+
+    def test_an_answer_that_cannot_be_sealed_is_kept_nowhere(self):
+        self.vault.open_({"conversation_id": CID, "for": "a cake"})
+        (self.root / "secrets" / self.vault.KEY_FILE).unlink()
+        self.received(("e2", self.ADDRESS, THEM, 2))
+        self.ingest()
+        (status, text), = self.rows("SELECT status, text FROM x_dm_messages WHERE event_id = 'e2'")
+        self.assertEqual(status, "held")
+        self.assertNotIn("Marmalade", text)
+        (told,) = self.stimuli()  # the mind hears that it failed, never what was said
+        self.assertNotIn("Marmalade", json.dumps(told))
+        self.assertEqual(self.screened, [])
+        self.assertEqual(self.leaks(), [])
+
+    def test_an_answer_too_long_is_refused_whole_and_the_mind_hears_it(self):
+        number = self.vault.open_({"conversation_id": CID, "for": "a cake"})["delivery"]
+        self.received(("e2", "Marmalade " * 200, THEM, 2))
+        self.ingest()
+        (status,), = self.rows("SELECT status FROM x_dm_messages WHERE event_id = 'e2'")
+        self.assertEqual(status, "held")
+        self.assertEqual(self.vault.listing()["deliveries"][0]["status"], "asking")
+        self.assertIn(f"delivery #{number}", self.stimuli()[0]["text"])
+        self.assertEqual(self.leaks(), [])
+
+    def test_the_same_answer_twice_in_one_batch_is_sealed_once_and_never_screened(self):
+        self.vault.open_({"conversation_id": CID, "for": "a cake"})
+        for uuid in ("uA", "uB"):
+            dms.queue_webhook(dms.from_delivery(delivery(uuid, enc("e2", self.ADDRESS, THEM, 2))))
+        self.ingest()
+        self.assertEqual(self.screened, [])
+        self.assertEqual(len(self.rows("SELECT 1 FROM x_dm_messages WHERE event_id = 'e2'")), 1)
+        self.assertEqual(self.leaks(), [])
+
+    def test_an_answer_replayed_after_a_stop_before_its_row_was_written_is_not_kept(self):
+        self.vault.open_({"conversation_id": CID, "for": "a cake"})
+        self.received(("e2", self.ADDRESS, THEM, 2))
+        self.ingest()
+        conn = sqlite3.connect(self.root / "state" / "hands.db")
+        conn.execute("DELETE FROM x_dm_messages WHERE event_id = 'e2'")
+        conn.commit()
+        conn.close()
+        dms.queue_webhook(dms.from_delivery(delivery("uR", enc("e2", self.ADDRESS, THEM, 2))))
+        self.ingest()
+        (status, text, encoded), = self.rows("SELECT status, text, encoded FROM x_dm_messages WHERE event_id = 'e2'")
+        self.assertEqual(status, "skipped")
+        self.assertNotIn("Marmalade", text)
+        self.assertIsNone(encoded)
+        self.assertEqual(self.screened, [])
+        self.assertEqual(self.leaks(), [])

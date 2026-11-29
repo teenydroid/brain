@@ -128,7 +128,7 @@ class TickTest(unittest.TestCase):
         hands = self.scratch / "hands"
         hands.mkdir()
         for name in ("x", "moltbook", "mail", "gh", "guard", "image", "telegram", "wallet", "tasks", "people", "hn", "x402", "lab", "requests",
-                     "reddit"):
+                     "reddit", "rent", "deliveries"):
             _exe(hands / name, FAKE_HAND)
         # The real inbox hand: a pitch for the studio is a stimulus (pitch_x).
         (hands / "stimuli").symlink_to(REPO / "hands" / "stimuli")
@@ -1494,6 +1494,30 @@ class TickTest(unittest.TestCase):
             ("x", ["dm-send"], {"conversation_id": "c1-c2", "reply_to": "e9", "text": "on it", "via": "mind"}),
             ("x", ["dm-send"], {"conversation_id": "c1-c2", "text": "one more thing", "via": "mind"}),
         ])
+
+    def test_deliveries_go_to_their_hand_and_a_rent_message_carries_the_placeholder_as_written(self):
+        stimuli.add("x", "dm-delivery", "delivery:3:e10", "@alice sent where to send it for delivery #3 (sealed)",
+                    who="@alice", payload={"delivery": 3, "conversation_id": "c1-c2", "status": "sealed"})
+        self.answer({"thought": "the cake needs an address", "intents": [
+            {"do": "open_delivery", "conversation_id": "c1-c2", "for": "a tiny cake"},
+            {"do": "link_delivery", "delivery": 3, "job": 1},
+            {"do": "rent_message", "job": 1, "text": "Please take it to {{delivery:3}}"},
+        ]})
+        self.tick()
+        calls = [(c["hand"], c["argv"], c["body"]) for c in self.hand_calls()]
+        self.assertEqual(calls, [
+            ("deliveries", ["open"], {"conversation_id": "c1-c2", "for": "a tiny cake"}),
+            ("deliveries", ["link"], {"delivery": "3", "job": "1"}),
+            ("rent", ["message"], {"job": "1", "text": "Please take it to {{delivery:3}}"}),
+        ])
+
+    def test_the_delivery_lines_come_with_renting(self):
+        tick = _tick_module()
+        self.assertIn("open_delivery", tick.ROUTES)
+        self.assertIn("link_delivery", tick.ROUTES)
+        self.assertIn("{{delivery:N}}", tick.RENT_FOLLOW_SHAPE)
+        self.assertIn('"do": "open_delivery"', tick.RENT_FOLLOW_SHAPE)
+        self.assertIn("never ask if it refused", tick.RENT_FOLLOW_SHAPE)
 
     def test_reply_x_dm_answers_its_handoff_by_ref(self):
         tick = _tick_module()

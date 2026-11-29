@@ -27,7 +27,7 @@ export const CLOSED_TO_FILE_TOOLS = ["secrets", ".git", "state", ".openhuman", "
 export const LAB_EDIT_FORBIDDEN = ["storage.db", "storage.db-wal", "storage.db-shm", "agent", "keyring", "dev-keychain.json", "state"];
 
 /** Hands no agent runs through its shell: they move money or hold keys (agent_check.py NEVER, "no-model-pays"). */
-export const HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent", "slopcash", "surplus", "keychain", "vps"];
+export const HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent", "slopcash", "surplus", "keychain", "deliveries", "vps"];
 const READ_ONLY = [
   "ls", "cat", "grep", "find", "echo", "pwd", "wc", "head", "tail", "date", "sort", "uniq", "diff", "which", "uname",
   "basename", "dirname", "tr", "cut", "realpath", "readlink", "stat", "file", "jq",
@@ -164,7 +164,9 @@ function nativePolicy(def: AgentDef & { native: NonNullable<AgentDef["native"]> 
     execRo: [...codeRoots(root, input.paths.brainDir), input.workspaceOf(def.id)],
     exec: {
       hands: true,
-      handsDeny: HANDS_DENY,
+      // A hand closed to every agent still opens to the exact input a playbook declares (hands/deliveries list):
+      // judgeNative holds the shell to the declared argv, so no other verb of it can run.
+      handsDeny: HANDS_DENY.filter((h) => !n.inputs.some((i) => i[0] === `hands/${h}`)),
       teenyBins: [],
       // printf joins the usual read-only commands: it hands the acting hand its JSON body on stdin.
       readOnly: [...READ_ONLY, "printf"],

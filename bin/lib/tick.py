@@ -570,6 +570,22 @@ def _rent_message(i):
     return "rent", ["message"], {"job": _id(i, "job"), "text": _text(i)}
 
 
+# --- deliveries (hands/deliveries, docs/hands.md "deliveries") -------------------------------
+#
+# Where to send a thing Teeny had made for someone. The mind opens a delivery
+# for an X DM someone started and asks there; their answer is sealed by code
+# and only ever put into the hired person's rent_message as {{delivery:N}}.
+# The vault holds MIND_DELIVERIES_PER_DAY itself.
+
+
+def _open_delivery(i):
+    return "deliveries", ["open"], {"conversation_id": _id(i, "conversation_id"), "for": _text(i, "for")}
+
+
+def _link_delivery(i):
+    return "deliveries", ["link"], {"delivery": _id(i, "delivery"), "job": _id(i, "job")}
+
+
 # --- issues, browser tasks and new mail (docs/roadmap.md, A3) -------------------------------
 #
 # Three reaches the mind did not have: an issue on its own repositories
@@ -936,6 +952,8 @@ ROUTES: dict[str, Callable[[Mapping[str, Any]], tuple[str, list[str], Any]]] = {
     "rent_accept": _rent_accept,
     "rent_review": _rent_review,
     "rent_message": _rent_message,
+    "open_delivery": _open_delivery,
+    "link_delivery": _link_delivery,
     "open_issue": _open_issue,
     "queue_task": _queue_task,
     "queue_signup": _queue_signup,
@@ -1077,7 +1095,12 @@ RENT_FOLLOW_SHAPE = (
     '- {"do": "rent_review", "job": <rent job #>, "submission": "<the submission ref the stimulus gave>", '
     '"verdict": "approve|redo|reject", "reason": "<to the worker>"}: judge the work against its done-criteria '
     'only; approve pays them, once and for good\n'
-    '- {"do": "rent_message", "job": <rent job #>, "text": "..."}: to the person you hired')
+    '- {"do": "rent_message", "job": <rent job #>, "text": "..."}: to the person you hired; write '
+    '{{delivery:N}} where a delivery\'s sealed address goes and code fills it in\n'
+    '- {"do": "open_delivery", "conversation_id": "<id>", "for": "<what is being sent>"}: when you are having '
+    'something made for someone who DMed you; only once it answers with a delivery number, ask them there '
+    '(reply_x_dm) where it goes in one message, or "cancel": never ask if it refused, or the answer is not sealed\n'
+    '- {"do": "link_delivery", "delivery": <N>, "job": <rent job #>}: the rent job that makes it')
 
 
 #: The post_x line of SHAPE, and what stands in its place while the studio is on.
