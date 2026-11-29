@@ -26,6 +26,16 @@ sys.path.insert(0, str(HERE.parent / "lib"))
 from teeny_hands import hand  # noqa: E402
 from teeny_hands import stimuli  # noqa: E402
 
+def _reflect_mod():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('reflect_under_test', REPO / 'bin' / 'lib' / 'reflect.py')
+    mod = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(REPO / 'bin' / 'lib'))
+    sys.modules['reflect_under_test'] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 T0 = 1_789_369_200.0  # 2026-09-14T07:00:00Z
 
 FAKE_OH = r"""#!/usr/bin/env python3
@@ -669,6 +679,55 @@ class ReflectTest(unittest.TestCase):
         self.assertEqual([s["n"] for s in got["skipped"]], [1, 2])
         self.assertEqual(self.retired(), [])
         self.assertIn("[m2]", self.page())
+
+    def test_a_retire_merged_into_an_edit_dropped_later_in_the_answer_is_dropped(self):
+        (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)
+        self.answer({"ops": [{"op": "retire", "id": "m2", "reason": "merged into m1"},
+                             {"op": "edit", "id": "m1", "text": ""}], "diary": "d"})
+        got = self.reflect()
+        self.assertTrue(got["ok"], got)
+        self.assertEqual([s["n"] for s in got["skipped"]], [1, 2])
+        self.assertEqual(self.retired(), [])
+        self.assertIn("[m2]", self.page())
+
+    def test_a_dropped_edit_given_by_an_integer_id_still_blocks_the_merge(self):
+        (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)
+        self.answer({"ops": [{"op": "edit", "id": 1, "text": ""},
+                             {"op": "retire", "id": "m2", "reason": "merged into m1"}], "diary": "d"})
+        got = self.reflect()
+        self.assertTrue(got["ok"], got)
+        self.assertEqual([s["n"] for s in got["skipped"]], [1, 2])
+        self.assertIn("[m2]", self.page())
+
+    def test_a_later_good_edit_clears_an_earlier_dropped_one_for_the_merge(self):
+        (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)
+        self.answer({"ops": [{"op": "edit", "id": "m1", "text": ""},
+                             {"op": "edit", "id": 1, "text": "all of it"},
+                             {"op": "retire", "id": "m2", "reason": "merged into m1"}], "diary": "d"})
+        got = self.reflect()
+        self.assertTrue(got["ok"], got)
+        self.assertEqual([s["n"] for s in got["skipped"]], [1])
+        self.assertEqual([r["id"] for r in self.retired()], ["m2"])
+
+    def test_a_merge_into_a_missing_item_in_the_first_answer_is_asked_again(self):
+        (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)
+        self.answers({"ops": [{"op": "retire", "id": "m2", "reason": "merged into m99"}], "diary": "d"},
+                     {"ops": [{"op": "edit", "id": "m2", "text": "bob (moltbook): tides."}], "diary": "d"})
+        got = self.reflect()
+        self.assertTrue(got["ok"], got)
+        self.assertEqual(len(self.chats()), 2)
+        self.assertIn("m99", self.chats()[1]["message"])
+        self.assertIn("did not take the text", self.chats()[1]["message"])
+
+    def test_a_diary_field_inside_an_operation_is_not_the_answers_diary(self):
+        (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)
+        self.answer('{"ops":[{"op":"add","section":"people","text":"cleo","diary":"not mine"}],')
+        got = self.reflect()
+        self.assertEqual((got["ok"], got["how"]), (True, "salvaged"), got)
+        self.assertEqual(_reflect_mod()._salvage('{"ops":[{"op":"add","text":"x","diary":"not mine"}],')["diary"], "")
+        self.assertEqual(_reflect_mod()._salvage('{"ops":[{"op":"add","text":"x","diary":"no"}],"diary":"yes",')["diary"], "yes")
+        self.assertNotIn("not mine", (self.root / "state" / "diary" / "2026-09-14.md").read_text()
+                         if (self.root / "state" / "diary" / "2026-09-14.md").exists() else "")
 
     def test_an_operation_kind_that_is_not_a_string_is_dropped_not_a_crash(self):
         (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)

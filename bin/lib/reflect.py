@@ -411,36 +411,59 @@ def apply_ops(page: Page, ops: Any, forgettable: dict[str, Json] | None = None,
     if lab is not None:
         counts.update(experiment=0, conclude=0)
     unfilled: set[str] = set()  # ids whose edit was dropped: nothing arrived there
+    # A retire "merged into mN" waits until every other operation has run, so
+    # it sees whether mN's edit landed, wherever in the answer it sits.
+    deferred: list[tuple[int, Any]] = []
     for n, op in enumerate(ops, 1):
-        try:
-            if skipped is not None:
-                _check_merge(n, op, page, unfilled)
-            _apply_op(n, op, page, counts, retired, forgettable, forgets, lab)
-        except TooMany:
-            raise
-        except Unusable as exc:
-            if skipped is None:
-                raise
-            skipped.append({"n": n, "op": op, "why": str(exc)})
-            if isinstance(op, dict) and op.get("op") == "edit" and isinstance(op.get("id"), str):
-                unfilled.add(_id(op["id"]))
+        if _merge_dest(op):
+            deferred.append((n, op))
+            continue
+        _run_op(n, op, page, counts, retired, forgettable, forgets, lab, skipped, unfilled)
+    for n, op in deferred:
+        _run_op(n, op, page, counts, retired, forgettable, forgets, lab, skipped, unfilled)
+    if skipped:
+        skipped.sort(key=lambda dropped: dropped["n"])
     return page, retired, counts
 
 
 _MERGED_INTO = re.compile(r"\bmerged\s+(?:in)?to\s+\[?(m\d+)", re.IGNORECASE)
 
 
+def _merge_dest(op: Any) -> str | None:
+    """The item a retire says it was merged into, if it says so."""
+    if not (isinstance(op, dict) and op.get("op") == "retire" and isinstance(op.get("reason"), str)):
+        return None
+    found = _MERGED_INTO.search(op["reason"])
+    return found.group(1).lower() if found else None
+
+
+def _run_op(n: int, op: Any, page: Page, counts: dict[str, int], retired: list[Json],
+            forgettable: dict[str, Json] | None, forgets: list[Json] | None, lab: list[Json] | None,
+            skipped: list[Json] | None, unfilled: set[str]) -> None:
+    """One operation, merge check first. Without `skipped` an unusable one
+    raises; with it, it is recorded and an edit's id is marked unfilled."""
+    try:
+        _check_merge(n, op, page, unfilled)
+        _apply_op(n, op, page, counts, retired, forgettable, forgets, lab)
+    except TooMany:
+        raise
+    except Unusable as exc:
+        if skipped is None:
+            raise
+        skipped.append({"n": n, "op": op, "why": str(exc)})
+        if isinstance(op, dict) and op.get("op") == "edit" and op.get("id") not in (None, ""):
+            unfilled.add(_id(op["id"]))
+    else:
+        if isinstance(op, dict) and op.get("op") == "edit" and op.get("id") not in (None, ""):
+            unfilled.discard(_id(op["id"]))
+
+
 def _check_merge(n: int, op: Any, page: Page, unfilled: set[str]) -> None:
     """A retire that says it was merged into an item is only carried out
     when that item is on the page and its edit was not dropped: otherwise
     the retired text would go nowhere."""
-    if not (isinstance(op, dict) and op.get("op") == "retire" and isinstance(op.get("reason"), str)):
-        return
-    found = _MERGED_INTO.search(op["reason"])
-    if not found:
-        return
-    dest = found.group(1).lower()
-    if page.find(dest) is None or dest in unfilled:
+    dest = _merge_dest(op)
+    if dest and (page.find(dest) is None or dest in unfilled):
         raise Unusable(f"retire (operation {n}) says it was merged into {dest}, which did not take the text")
 
 
@@ -605,6 +628,7 @@ def _salvage(raw: str) -> Json | None:
     if not start:
         return None
     ops: list[Json] = []
+    spans: list[tuple[int, int]] = []  # where each decoded operation sits
     at = start.end()
     while True:
         while at < len(raw) and raw[at] in " \t\r\n,":
@@ -616,9 +640,12 @@ def _salvage(raw: str) -> Json | None:
         if not isinstance(op, dict):
             break
         ops.append(op)
+        spans.append((at, end))
         at = end
     diary = None
     for key in _DIARY_KEY.finditer(raw):
+        if any(lo <= key.start() < hi for lo, hi in spans):
+            continue  # a diary field inside an operation is not the answer's
         try:
             diary, _ = _DECODER.raw_decode(raw, key.end())
             break
