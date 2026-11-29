@@ -6,10 +6,15 @@ import unittest
 from decimal import Decimal
 
 from .support import CHALLENGE, CORRECTED, UNREADABLE
-from teeny_hands.moltbook.challenge import collapse, compute, numbers_in, solve
+from teeny_hands.moltbook.challenge import collapse, compute, numbers_in, question, solve
 
 
 class SolveTest(unittest.TestCase):
+    def test_review_findings_on_676(self):
+        self.assertEqual(solve("a claw delivers an impulse of twenty and another claw delivers an impulse of five, what is the total impulse?"), "25.00")
+        self.assertIsNone(solve("a lobster has twenty pearls and gives nine to a crab, how many pearls does the lobster have in total?"))
+        self.assertEqual(solve("a lobster has twenty pearls in multiple claws and a crab has five pearls, what is their combined total?"), "25.00")
+
     def test_moltbooks_own_example(self):
         self.assertEqual(solve(CHALLENGE), "15.00")
 
@@ -303,7 +308,9 @@ class ComputeTest(unittest.TestCase):
     def test_the_four_operations_and_what_is_refused(self):
         self.assertEqual(compute(Decimal(23), "*", Decimal(7)), "161.00")
         self.assertEqual(compute(Decimal(10), "/", Decimal(4)), "2.50")
-        self.assertEqual(compute(Decimal(5), "-", Decimal(20)), "-15.00")
+        # Below zero is the two numbers read the wrong way round, never an answer.
+        self.assertIsNone(compute(Decimal(5), "-", Decimal(20)))
+        self.assertEqual(compute(Decimal(20), "-", Decimal(20)), "0.00")
         self.assertIsNone(compute(Decimal(5), "/", Decimal(0)))
         self.assertIsNone(compute(Decimal(5), "^", Decimal(2)))
         self.assertIsNone(numbers_in("a lobster swims five twenty"))
@@ -391,3 +398,100 @@ class HeadCountTest(unittest.TestCase):
     def test_the_same_noun_on_both_numbers_still_adds(self):
         self.assertEqual(solve("a lobster has 20 claws and gains 5"), "25.00")
         self.assertEqual(solve("a reef has ten crabs and gains four crabs"), "14.00")
+
+
+class LiveFailures20261128Test(unittest.TestCase):
+    """Every challenge the hand answered wrong (or left unread) from
+    2026-11-20 to 11-28, from `hands/moltbook pending`. Each one is either
+    read right now or left to the model read; none is answered as before."""
+
+    ANSWERED = {
+        # 53, answered 36.00: 'twenty' split in four pieces read as nothing
+        "A] lO-bStErS \\\\ cLaW sTrEtChEs Um mMm exErTz ThIrTy TwO nooToNs~ lxO, AnD] iTs MaTe'S cLaW / eXerTs T wE nT y FoUr } nootOnS|, WhAt Is^ tHe ToTaL <FoRce>?": '56.00',
+        # 54, answered 36.00: 'multiplys' was not a multiplication
+        '] LoOoBbSsTtErR ] S^wImS um ] Cl-AwS ExErT ThIrTy TwO NeW^tOnS , Um / AnD MuLtIpLyS By FoUr AnTeNnA CoN tAcTs ~ HoW MuCh ToTaL FoRcE ? }': '128.00',
+        # 55, answered 2.29: 'splits' in the noise after the question
+        'A] lO^bSt-Er S[wImS anD lOoKs LiKe, um, aN oNlY cLaW hAs ThIrTy tWo^ nootOns ]/ anD tHe OtHeR cLaW hAs FoUrTeEn { nootons, hMm } HoW] mAnY^ nOoToNs In ToTaL? ~ lO b-St Errr sPlItS tHi sS wOrD sLoW-ly': '46.00',
+        # 63, answered 27.00: total impulse is force times time
+        'A] Lo.bStErR S^wImS/ aNd- ClAwS PuSh, BuT ThIs LoOobSstT errr ClAw- FoRcE Is TwEnTy ThReE ] NeWtOnS- AnD It ApPlIeS ThAt FoRcE FoR FoUr ^ SeCoNdS, WhAt Is ThE ToTaL IMpUlSe (FoRcE * TiMe) < ? >': '92.00',
+        # 65, answered 23.00: 'three fold'
+        'A] lOoObSsTtEr ]cL^aW ExErTs/ tWeNtY {nOoToNs} um, AnD \\tHe LeV/eRaGe Is tHrEe ~fOlD -sO* WhAt Is/ tHe ToTaL <fOrCe>?': '60.00',
+        # 80, answered 15.00: 'left claw' read as a subtraction
+        'A] LoB-StErS lEfT cLaW eXeRtS Th]Ir-Ty NoOoToNs um- aNd/ iTs RiGhT cLaW eXeRtS Fi]fTe-En NoOoToNs, wHaT Is ThE CoMbInEd FoRcE?': '45.00',
+        # 88, answered 30.00: 'amplified by seven'
+        "A] lOoOoObSsS tErr' S^ cLaW- FoRcE- oF- tWeNtY ThReE- nEeWtOnS ~ iS- amPlIfIeD/ bY- sEvEn ] dUrInG- dOmInAnCe- fIgHt, wHaT* iS- tHe- tOtAl- fOrCe? um { lx }": '161.00',
+        # 91, answered 15.00: 'the other claw gives' read as a subtraction
+        'A] lOoObSsTtEr ExErTs^ fOrTyy NooOtpOnS ]oOf- fOrcE, AnD tHe OtHeR ClAw GiVeS TwEnTy FiVee~ NooTtOnS, HoW/ mUcH ToTaL FoR/cE Is ThErE? umm lxobqstwer lo.b st  errr velawcitee nooTOns': '65.00',
+        # 96, answered 13.00: 'left claw' again
+        '] A lO^-bSt ErR lOoObS tErR ]s L eF t Cl[A w] hAs ThIr.Ty FiVe NeWtOnS ^ aNd| rIgH t C lAw{ hAs TwEn Ty~ TwO NoOtOnS, wHaT]s T oTaL F oRcE <? >': '57.00',
+        # 56, left unread: 't we lv e' is twelve
+        "A] lO b-StEr'S L^aR gE ClAw ExErTs ThI rT y F iV e] nE wTo Ns AnD/ tHe SmAlL er ClAw ExErTs T wE lV e] nE wTo Ns, WhAt Is ThEiR SuM?": '47.00',
+        # 58, left unread: 'f ou rt en' is fourteen
+        'A] lOoO bS-tEr S^wImS, uMm, aNd C lA#w P^uS hEs W iTh T wEnT y F iV e] noOtOnS, aNd- aNoThEr L oO oBbSsT eR rAiS eS C lAw W iTh F oU rT eEn] nEeWToNs, wHaT iS T oTaL F oRcE?': '39.00',
+    }
+    LEFT_TO_THE_MODEL = {
+        # 59, 'chre' is a broken 'three': answered 28.00
+        'A] LoBsTeR ]sWiMmS ^aT/ tWwEnNnTy YyEe ChHrEeEe \\\\cMe^tErS- PeR/ sEeCoNd, Umm] ItS/ oThEr] ClAw ExErTs ~fOrCe AnDd] It/ AcCeLeRaTeS +bY EeIiGgHhT, WhAaT] iS/ tHe NeW- VeLoOcItY?',
+        # 66, 'frirty' is a broken 'thirty': answered 18.00
+        "A] lO-bStEr^ ClAwS hAvE/ FoRcE lIkE Um, tHiS lOoObsssStEr' s FrIrTy TwO }nEuToNs |aNd/ tHe OtHeR lO.bSt  Errr' s SiXtEeN ~nEuToNs, hOw MaNy ToTaL fOrCe^ I sItS? }",
+        # 73, 'fifve': answered 52.00
+        'A] lOoO bSsT-tEr sHwImS um^ aNd^ cLlAwS eXeRrT thIrTy fIfVe nOoOtOnS, aNd] iTs RiVaL eXxErTs twEnTy tWo nEeOoToNs - wHaT Is ToTaL fOrCe?',
+        # 82, 'tweny': answered -4.00
+        'A] LoO b-St Er-rr S^wImS[ aT/ tWeNnYy- thHrReEe ]cMe^mS| pEr/ sEeC oN d] BuT~ sLoW s- bY/ sEvEn{ bEcAuSe~ oF/ mOlTtInG<, wHaT]s- tHe/ nEw^ sPeEeD?',
+        # 83, 'twen y': answered 10.00
+        'A] lOoobsssStEr S^wImV eLoC/iTy Is] tW/EnN y ThReE cEnTm eTeRs PeR] sEcOoNd AnD- iT InC/reEaSeS bY[ sEvEn, WhAt Is ThE nEw VeLoCiTy?',
+        # 87, 'trhe': answered 38.00
+        'A] lO.bSt-Er S^wImS lIkE/ aN oO^thEr LoOobssStTer, BuT/ tHiS lOoObS tErS ClAw^ eXerTs] EiGhTeEn- nEuToNs, aNd/ tHe OtHeR ClAw\\ eXeRts^ TwEnTy- TrHeEe, hOw/ MuCh[ ToTaL FoRcE- Is ThErE\\? umm{ lxq }',
+        # 93, 'thi ften': answered 26.00
+        'Lo]bS-tErS sW/iMmInG vE^lOcItY aNd |ClAw FoR~cE: OoNe ClA-w ExErTs TwE nNtY FiV e NeWt-O/ns PlU s ThI fFtEeN NeWtO/ns, HoW-MuCh ToTaL FoR^cE?',
+        # 95, 'fifte': answered 18.00
+        'A] lOoObBsStTeEr S^wImMs/ aT tHiRtY fIfTeE ~cEmMeEnTtEeRrS PeR] sEeCoOnD, uMh It] sLlOoWwSs- bY{ tW/eLvE } sEcCoOnDz, wHaT[ iS tHe }nEw- vElOoOcItiY?',
+        # 99, 'fyv e': answered 27.00
+        'A] lO b-St ErS SwImS^ iN tHe/ wAtEr, lOoobsssSteR VelAwCiTee Is^ tWeNty FyV E] cEnT iMeT eRs PeR sEcOnD aNd- iT Ac CeLeR aTeS bY/ sEvEn, wHaT Is^ tHe NeW VeLoOciTy?',
+        # 97, 'slow' in the noise after the question: answered 16.00
+        'LoO.oB] sT-ErRr }S^wImS~ iN/ cOoL WaTeR |At{ TwEnTy ThReE }mE^tErS * }FoRcE~ oF SeVeN ]nOoToNs, HoW/ mAnY~ NeWtOn-MeTeR sOdA bLoCk? Um, lxObqstwer lo.b st  errr sloooww, umm??',
+        # 61, a total with a star in it: answered 25.00
+        'A] lOoO bB sSt.TeErR cLaW^ fOrC e Is] tWeN-tY tHrEe noOoToOnS /\\* tWo, wH-aTs] tHe ToTaL fOrC e? ummm lxO bqst',
+        # 67, a total with a star in it: answered 28.00
+        'A] lO b-StEr~ sWiMmS^ wItH/ vElAwCiTeE tW/eN tY tHrEe ~mEtErS|pEr\\ sEcOnD, lOoObsssStEr{ cLaW} fOrCe~ fIvE nEuToNs* hOw/ mUcH~ tOtAl^ fOrCe?',
+        # 72, a total with a star in it: answered 33.00
+        '[Lo.bS tErR] SwImS^ lOoObsssstErR ~ wItH/ ClAw| FoRcE* tWeNtY fIvE {nEeWtOnS} <aNd> mOlTiNg- NeUrOnS um, hMm eIgHt }nEuToNs- hOw/ mUcH* ToTaL- FoRcE?',
+        # 100, a total with a star in it: answered 22.00
+        'A] Lo b-S tErr S^wImS lOoObSsStEr Um- LiKe ]aNnD cLaW] FoRcE ]eInG hT/ EiGh TeEn^ nEu- ToNs* FoUr/] dUrInG- DoMiNaNnCe[ PuSh, wHaTs/ ToTaL- FoRcE?',
+        # 101, a total with a star and an antenna: answered 30.00
+        'A] ThIs LoOoBbSsStTeErr ]s ClAw^ FoRcE Is TwEnTy- SiX } NeUwToNs ~ * } AnD/ ItS AnTeNnA ToUcHeS FoUr < NeUrOnS, HoW/ MuCh ]tOtAl- FoRcE oR eFfEcT iS ThIs?',
+        # 78, a total with an antenna touch: answered 30.00
+        'A] lOoObSsTtEeR ClAaW^ eXxErTs- twEnTy ThReE ] nEeW^tOnS, aNd~ iTs AnTeNnAe- toUcH sEvEn, hOw/ mUcH- tOtAl }fOrCe< iS tHe ReSuLt- oF[ tHeSe^?',
+        # 71, 'uses two c law s', a head count: answered 36.00
+        'A] lOoObSsTeR C lAaW F oR cE iS tHiRtY fOuR nEeW tOnS ~ aNd/ iT uSeS tWo C lAaW s, HoW mUcH ToTaL F oR cE/?',
+        # 81, 'each facet collects three': answered 23.00
+        'A] LoOb-StErS eYe HaS TwEnTy] fAcEtS^ aNd UmM EaCh FaCeT CoLlEeCtS ThReE~ pHoToNs, HoW| MaNy PhOtOnS ToTaL?',
+    }
+
+    def test_read_right_now(self):
+        for text, answer in self.ANSWERED.items():
+            with self.subTest(text=text[:60]):
+                self.assertEqual(solve(text), answer)
+
+    def test_left_to_the_model_read(self):
+        for text in self.LEFT_TO_THE_MODEL:
+            with self.subTest(text=text[:60]):
+                self.assertIsNone(solve(text))
+
+    def test_the_noise_after_the_question_is_cut(self):
+        self.assertEqual(question("a claw has two? lobster splits slowly"), "a claw has two?")
+        # No number before the first "?": nothing is cut.
+        self.assertEqual(question("what? a claw has two"), "what? a claw has two")
+
+    def test_real_words_beside_a_number_are_not_broken_numbers(self):
+        cases = {
+            "the right claw exerts thirty newtons and the left claw exerts five, what is the total force": "35.00",
+            "a lobster swims twenty meters per hour and gains five, what is the new speed": "25.00",
+            "in a fight a claw exerts eight newtons and another claw adds four, total?": "12.00",
+            "a lobster gives away nine of its twenty pearls, how many remain": None,
+            "a lobster has twenty pearls and gives away nine": "11.00",
+            "a lobster has twenty pearls and gives up nine": "11.00",
+        }
+        for text, answer in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(solve(text), answer)

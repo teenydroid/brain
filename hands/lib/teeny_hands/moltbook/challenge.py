@@ -64,6 +64,25 @@ How it reads one:
    addition where the second number counts creatures ("two lobsters") and
    the first does not ("twenty five newtons").
 
+8. What Moltbook writes after the question mark is noise ("? lobster
+   splits this word slowly", "? sloooww, umm??"), so only the text up to the
+   first "?" is read, when that much already holds a number. Reading the
+   tail answered 32 / 14 and 23 - 7 for two additions (2026-11-20, 11-27).
+9. A word within three of a number (alone, or joined to the word after
+   it: "fyv e") that is one slip from a number word ("tweny",
+   "fifve", "trhe", "chre") or the front of one ("twen") is a number the
+   noise broke: dropping it answered 3 - 7 for "twenty three ... slows by
+   seven" (2026-11-25). No answer; the model read gets it.
+10. "Left" before a claw ("the left claw exerts") is a side, not a
+   subtraction, and "gives" is one only as "gives away" or "gives up" ("the
+   other claw gives twenty five newtons" is a second force).
+11. "Amplified", "fold", "impulse" and any word that starts "multipl" (the
+   noise spells it "multiplys") multiply.
+12. "Total" with no operation word is not an addition when the text also
+   holds a "*" anywhere (glued or not), an antenna, a touch or a neuron, or
+   when "each", "every" or "apiece" sits beside an addition word: Moltbook
+   marked every one of those sums wrong between 2026-11-20 and 11-28.
+
 Confident means exactly two numbers and exactly one kind of operation, and
 for a division a divisor that is not zero. Anything else is None.
 """
@@ -105,7 +124,7 @@ _OPS_RAW = {
         " reduce reduces reduced drop drops dropped fall falls fell less fewer remain remains remaining left"
         " difference decelerates decelerated spends gives"
     ),
-    "*": "times multiply multiplied multiplies multiplying product",
+    "*": "times multiply multiplied multiplies multiplying product amplify amplified amplifies amplifying fold",
     "/": "divide divided divides dividing split splits share shares shared quotient",
 }
 OPS = {op: {collapse(w) for w in words.split()} for op, words in _OPS_RAW.items()}
@@ -147,6 +166,67 @@ _STANDALONE_STAR = re.compile(r"(?:(?<=\s)|(?<=^))\*(?=\s|$)|(?<=\d)\*(?=\d)")
 _TIMES_TOKENS = {STAR, "x"}
 
 _VOCABULARY = set(UNITS) | set(TENS) | set(SCALES) | {POINT} | set().union(*OPS.values()) | RESULT_WORDS | set(IMPLICIT) | COMPARISON | {NET} | OPPOSING
+
+
+#: Nouns a split is put back together for ("c law s" is "claws"), so the
+#: head-count and side rules below see them.
+_JOINABLE_NOUNS = {collapse(w) for w in "lobster lobsters crab crabs claw claws friend friends shrimp antenna antennae side".split()}
+#: The number words a broken one is compared with (four letters or more).
+_LONG_NUMBER_WORDS = {w for w in (*UNITS, *TENS, *SCALES) if len(w) >= 4}
+#: Real words that sit one slip from a number word.
+_NOT_BROKEN = {collapse(w) for w in (
+    "hour your pour tour flour nice fine line mine wine give live dive hive fire there where tree weight height"
+    " fourth fifth sixth seventh eighth ninth tenth eleventh twelfth third thirds forth fort"
+    " right fight light night sight tight might bright flight slight weighs eights"
+).split()}  # fmt: skip
+#: Words that make a "total" with no operation word more than a sum.
+_NOT_A_SUM = {collapse(w) for w in "antenna antennae antena antenae touch touches touched neuron neurons contact contacts".split()}
+_EACH = {collapse(w) for w in "each every apiece".split()}
+#: Short words that are never a piece of a broken number word.
+_GLUE = {collapse(w) for w in "a an and the of is it its by to in on at as or but so with for from has what how".split()}
+
+
+def _slips(a: str, b: str, most: int) -> bool:
+    """Whether `a` is at most `most` edits from `b` (insert, delete, change,
+    or swap two letters side by side)."""
+    if abs(len(a) - len(b)) > most:
+        return False
+    prev2: list[int] | None = None
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        row = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            row[j] = min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost)
+            if prev2 is not None and i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                row[j] = min(row[j], prev2[j - 2] + 1)
+        prev2, prev = prev, row
+    return prev[-1] <= most
+
+
+def _broken_number(word: str) -> bool:
+    """A word the noise broke out of a number word: one slip from one (two
+    for a word of six letters or more), or its first four letters or more."""
+    if len(word) < 4 or not word.isalpha() or _known(word) or word in _JOINABLE_NOUNS or word in _NOT_BROKEN:
+        return False
+    for number in _LONG_NUMBER_WORDS:
+        if number.startswith(word) or _slips(word, number, 2 if len(number) >= 6 else 1):
+            return True
+    return False
+
+
+def question(text: str) -> str:
+    """The challenge up to its first question mark, when that much holds a
+    number: Moltbook puts noise after the question ("lobster splits this
+    word slowly"), and a word there must not be read as the operation."""
+    cut = text.find("?")
+    if cut < 0:
+        return text
+    head = text[: cut + 1]
+    words = _tokens(head)
+    if any(re.fullmatch(r"\d+(?:\.\d+)?", w) or _is_number_word(w) for w in words):
+        return head
+    return text
 
 
 def _is_number_word(word: str) -> bool:
@@ -192,14 +272,14 @@ def _rejoin(words: list[str]) -> list[str]:
     i = 0
     while i < len(words):
         joined = None
-        for span in (3, 2):
+        for span in (4, 3, 2):
             if i + span > len(words):
                 continue
             parts = words[i : i + span]
             if any(p in _SYMBOLS or p == STAR or any(c.isdigit() for c in p) for p in parts):
                 continue
             candidate = collapse("".join(parts))
-            if _known(candidate) and not all(_known(p) for p in parts):
+            if (_known(candidate) or candidate in _JOINABLE_NOUNS) and not all(_known(p) or p in _JOINABLE_NOUNS for p in parts):
                 joined = (candidate, span)
                 break
         shifted = None if joined else _shifted(out, words, i)
@@ -351,6 +431,15 @@ def _numbers(words: list[str]) -> list[tuple[int, int, Decimal]]:
             flush(i)
         i += 1
     flush(len(words))
+    # A broken number word within three words of a number, alone or with the
+    # word after it ("fyv e", "thi ften"): which number was meant is a guess.
+    near = sorted({k for start, end, _ in numbers for k in range(start - 3, end + 3) if 0 <= k < len(words)})
+    for k in near:
+        pair = ""
+        if k + 1 < len(words) and not ({words[k], words[k + 1]} & _GLUE) and not (_known(words[k]) or _known(words[k + 1])):
+            pair = collapse(words[k] + words[k + 1])
+        if _broken_number(words[k]) or (pair and _broken_number(pair)):
+            raise _Ambiguous
     return numbers
 
 
@@ -450,12 +539,56 @@ def _there_are_count(words: list[str], spans: list[tuple[int, int, Decimal]]) ->
     return any(words[max(0, start - 2) : start] == ["there", "are"] for start, _, _ in spans)
 
 
+_MULTIPL = collapse("multipl")
+_MULTIPLY = collapse("multiply")
+_LEFT = collapse("left")
+_GIVES = collapse("gives")
+_TO = collapse("to")
+_MULTIPLE = collapse("multiple")
+_IMPULSE = collapse("impulse")
+_FORCE = collapse("force")
+_TIME_WORDS = {collapse(w) for w in "second seconds time".split()}
+
+
+def _is_multiplication(word: str) -> bool:
+    """"multiply", "multiplied", "multiplys"; not the adjective "multiple(s)"."""
+    return word.startswith(_MULTIPL) and not word.startswith(_MULTIPLE)
+
+
+def _is_transfer(words: list[str]) -> bool:
+    """"gives nine to a crab": a subtraction the question may hide behind a
+    word like "total"."""
+    return any(w == _GIVES and _TO in words[i + 1 : i + 4] for i, w in enumerate(words))
+
+
+def _operation_words(words: list[str]) -> list[str]:
+    """The words, less the two that only look like a subtraction: "left"
+    before a claw or a side, and "gives" not followed by "away" or "up"."""
+    kept = []
+    # "Impulse" multiplies only as force times time ("total impulse (force *
+    # time)"), not as a name for two numbers to add.
+    impulse_product = _FORCE in words and bool(_TIME_WORDS & set(words))
+    for i, word in enumerate(words):
+        if word == _IMPULSE:
+            if impulse_product:
+                kept.append(_MULTIPLY)
+            continue
+        after = words[i + 1] if i + 1 < len(words) else None
+        if word == _LEFT and after in _JOINABLE_NOUNS:
+            continue
+        if word == _GIVES and after not in ("away", "up"):
+            continue
+        kept.append(word)
+    return kept
+
+
 def solve(challenge: str) -> str | None:
     """The answer with two decimals ("15.00"), or None when the challenge
     cannot be read with confidence."""
     if not isinstance(challenge, str) or not challenge.strip() or len(challenge) > 2000:
         return None
-    words = _tokens(challenge)
+    challenge = question(challenge)
+    words = [_MULTIPLY if _is_multiplication(w) else w for w in _tokens(challenge)]
     try:
         spans = _numbers(words)
     except _Ambiguous:
@@ -470,7 +603,7 @@ def solve(challenge: str) -> str | None:
     numbers = [value for _, _, value in spans]
     if added_pair:
         numbers = [numbers[0], numbers[1] + numbers[2]]
-    present = set(words)
+    present = set(_operation_words(words))
     implicit = {IMPLICIT[w] for w in present if w in IMPLICIT}
     if implicit:
         numbers.append(next(iter(implicit))[1])
@@ -500,7 +633,15 @@ def solve(challenge: str) -> str | None:
     if not ops and not comparison and present & RESULT_WORDS:
         if present & COUNT_WORDS or _there_are_count(words, spans):
             return None
+        # A star anywhere, or an antenna or a neuron, and the sum was wrong
+        # every time it was tried (2026-11-20 .. 11-28): the model read decides.
+        if STAR in challenge or present & _NOT_A_SUM:
+            return None
+        if _is_transfer(words):
+            return None
         ops.add("+")
+    if ops == {"+"} and present & _EACH:
+        return None
     if comparison:
         if ops - {"-"} or added_pair:
             return None
@@ -515,8 +656,8 @@ def solve(challenge: str) -> str | None:
 
 
 def compute(a: Decimal, op: str, b: Decimal) -> str | None:
-    """`a op b` with two decimals, or None for an unknown operation or a
-    division by zero."""
+    """`a op b` with two decimals, or None for an unknown operation, a
+    division by zero or a result below zero."""
     try:
         if op == "+":
             result = a + b
@@ -530,6 +671,12 @@ def compute(a: Decimal, op: str, b: Decimal) -> str | None:
             return None
     except InvalidOperation:  # pragma: no cover - Decimal of two finite numbers
         return None
+    # Moltbook's problems count claws, newtons and meters: a result below
+    # zero means the two numbers were read the wrong way round ("gives away
+    # nine of its twenty"; -4.00 for "twenty three ... slows by seven" was
+    # marked wrong on 2026-11-25).
+    if result < 0:
+        return None
     return _format(result)
 
 
@@ -540,7 +687,7 @@ def numbers_in(challenge: str) -> set[Decimal] | None:
     if not isinstance(challenge, str) or len(challenge) > 2000:
         return None
     try:
-        return {value for _, _, value in _numbers(_tokens(challenge))}
+        return {value for _, _, value in _numbers(_tokens(question(challenge)))}
     except _Ambiguous:
         return None
 
