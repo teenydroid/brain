@@ -10,6 +10,11 @@ from teeny_hands.moltbook.challenge import collapse, compute, numbers_in, questi
 
 
 class SolveTest(unittest.TestCase):
+    def test_review_findings_on_676(self):
+        self.assertEqual(solve("a claw delivers an impulse of twenty and another claw delivers an impulse of five, what is the total impulse?"), "25.00")
+        self.assertIsNone(solve("a lobster has twenty pearls and gives nine to a crab, how many pearls does the lobster have in total?"))
+        self.assertEqual(solve("a lobster has twenty pearls in multiple claws and a crab has five pearls, what is their combined total?"), "25.00")
+
     def test_moltbooks_own_example(self):
         self.assertEqual(solve(CHALLENGE), "15.00")
 

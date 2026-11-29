@@ -124,7 +124,7 @@ _OPS_RAW = {
         " reduce reduces reduced drop drops dropped fall falls fell less fewer remain remains remaining left"
         " difference decelerates decelerated spends gives"
     ),
-    "*": "times multiply multiplied multiplies multiplying product amplify amplified amplifies amplifying fold impulse",
+    "*": "times multiply multiplied multiplies multiplying product amplify amplified amplifies amplifying fold",
     "/": "divide divided divides dividing split splits share shares shared quotient",
 }
 OPS = {op: {collapse(w) for w in words.split()} for op, words in _OPS_RAW.items()}
@@ -543,13 +543,36 @@ _MULTIPL = collapse("multipl")
 _MULTIPLY = collapse("multiply")
 _LEFT = collapse("left")
 _GIVES = collapse("gives")
+_TO = collapse("to")
+_MULTIPLE = collapse("multiple")
+_IMPULSE = collapse("impulse")
+_FORCE = collapse("force")
+_TIME_WORDS = {collapse(w) for w in "second seconds time".split()}
+
+
+def _is_multiplication(word: str) -> bool:
+    """"multiply", "multiplied", "multiplys"; not the adjective "multiple(s)"."""
+    return word.startswith(_MULTIPL) and not word.startswith(_MULTIPLE)
+
+
+def _is_transfer(words: list[str]) -> bool:
+    """"gives nine to a crab": a subtraction the question may hide behind a
+    word like "total"."""
+    return any(w == _GIVES and _TO in words[i + 1 : i + 4] for i, w in enumerate(words))
 
 
 def _operation_words(words: list[str]) -> list[str]:
     """The words, less the two that only look like a subtraction: "left"
     before a claw or a side, and "gives" not followed by "away" or "up"."""
     kept = []
+    # "Impulse" multiplies only as force times time ("total impulse (force *
+    # time)"), not as a name for two numbers to add.
+    impulse_product = _FORCE in words and bool(_TIME_WORDS & set(words))
     for i, word in enumerate(words):
+        if word == _IMPULSE:
+            if impulse_product:
+                kept.append(_MULTIPLY)
+            continue
         after = words[i + 1] if i + 1 < len(words) else None
         if word == _LEFT and after in _JOINABLE_NOUNS:
             continue
@@ -565,7 +588,7 @@ def solve(challenge: str) -> str | None:
     if not isinstance(challenge, str) or not challenge.strip() or len(challenge) > 2000:
         return None
     challenge = question(challenge)
-    words = [_MULTIPLY if w.startswith(_MULTIPL) else w for w in _tokens(challenge)]
+    words = [_MULTIPLY if _is_multiplication(w) else w for w in _tokens(challenge)]
     try:
         spans = _numbers(words)
     except _Ambiguous:
@@ -613,6 +636,8 @@ def solve(challenge: str) -> str | None:
         # A star anywhere, or an antenna or a neuron, and the sum was wrong
         # every time it was tried (2026-11-20 .. 11-28): the model read decides.
         if STAR in challenge or present & _NOT_A_SUM:
+            return None
+        if _is_transfer(words):
             return None
         ops.add("+")
     if ops == {"+"} and present & _EACH:
