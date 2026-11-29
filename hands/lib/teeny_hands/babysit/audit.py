@@ -75,7 +75,7 @@ from typing import Any, Callable
 from .. import hand
 from ..gh import reads as gh_reads
 from ..gh import secretscan
-from ..gh.client import user
+from ..gh.client import GitHubError, user
 from . import injection, ledger, policy, rollback, sitter, threads
 from .api import PullsApi
 
@@ -573,9 +573,20 @@ def queue(repo: str | None, max_results: int, api: PullsApi | None = None) -> Js
     api = api or PullsApi()
     targets = [policy.watched(repo)[2]] if repo else list(policy.repos())
     out = []
+    skipped = []
     for target in targets:
         owner, name, full = policy.watched(target)
-        for pr in api.open_pulls(owner, name, max_results):
+        try:
+            pulls = api.open_pulls(owner, name, max_results)
+        except GitHubError as exc:
+            # A repository with pull requests turned off (or gone) answers
+            # 404 here. It has nothing to audit, and it must not stop the
+            # sweep for every other repository.
+            if exc.status != 404:
+                raise
+            skipped.append({"repo": full, "error": str(exc)})
+            continue
+        for pr in pulls:
             try:
                 out.append(audit(full, int(pr["number"]), api))
             except (hand.Refused, hand.HandError) as exc:
@@ -585,4 +596,7 @@ def queue(repo: str | None, max_results: int, api: PullsApi | None = None) -> Js
     counts: dict[str, int] = {}
     for a in out:
         counts[a.get("verdict", "error")] = counts.get(a.get("verdict", "error"), 0) + 1
-    return {"repos": targets, "counts": counts, "pulls": out}
+    result = {"repos": targets, "counts": counts, "pulls": out}
+    if skipped:
+        result["skipped"] = skipped
+    return result
