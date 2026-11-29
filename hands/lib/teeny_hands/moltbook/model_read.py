@@ -94,6 +94,9 @@ def solve(text: str) -> str | None:
     on one that the text supports."""
     if not enabled() or not isinstance(text, str) or not text.strip() or len(text) > 2000:
         return None
+    # The noise Moltbook writes after the question ("lobster splits this
+    # word slowly") reads as an operation to a model as much as to the parser.
+    text = challenge.question(text)
     written = challenge.numbers_in(text)
     answers = set()
     for prompt in PROMPTS:
