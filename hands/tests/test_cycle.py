@@ -1,0 +1,469 @@
+"""My daily evolve cycle (bin/cycle, bin/lib/cycle*.py; docs/evolve.md,
+"The cycle"): gather, audit, synthesize, file, implement.
+
+Filing is where it matters most: teenydroid/brain is public and the audit
+read my private state, so an item that carries anything private is refused
+whole."""
+
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO / "bin" / "lib"))
+
+import cycle  # noqa: E402
+import cycle_file  # noqa: E402
+import cycle_gather  # noqa: E402
+
+NOW = 1_796_000_000.0
+ALLOW = ("github.com/teenydroid", "x.com")
+
+
+def item(**over):
+    base = {
+        "title": "Reply to people who quote me on X within the hour",
+        "problem": "I answered 3 of 41 quote posts last week.",
+        "change": "Add the quote mentions to the reply queue in `bin/x-replies`.",
+        "files": ["brain/playbooks/x-reply.md"],
+        "frozen": False,
+        "acceptance": ["a test shows a quote mention reaches the reply queue"],
+        "metric": {"name": "quote replies", "how": "hands/stats report", "baseline": "3/41", "target": "20/41",
+                   "by_when": "3 days after merge"},
+        "size": "M",
+    }
+    base.update(over)
+    return base
+
+
+class FakeGh:
+    def __init__(self, answers=None):
+        self.calls = []
+        self.answers = answers or {}
+        self.next_issue = 900
+
+    def __call__(self, args):
+        self.calls.append(args)
+        key = " ".join(args[:2])
+        if key == "issue create":
+            self.next_issue += 1
+            return f"https://github.com/teenydroid/brain/issues/{self.next_issue}\n"
+        if key in self.answers:
+            return self.answers[key]
+        if args[:1] == ["api"]:
+            return "[]"
+        if key in ("issue list", "pr list"):
+            return "[]"
+        return ""
+
+    def made(self, verb):
+        return [c for c in self.calls if " ".join(c[:2]) == verb]
+
+
+class ValidateTest(unittest.TestCase):
+    def test_a_good_plan_passes(self):
+        items, problems = cycle_file.validate({"items": [item(), item(title="Another")]})
+        self.assertEqual(len(items), 2)
+        self.assertEqual(problems, [])
+
+    def test_an_item_with_no_metric_baseline_is_dropped(self):
+        bad = item(metric={"name": "x", "how": "y", "target": "z"})
+        items, problems = cycle_file.validate({"items": [bad, item()]})
+        self.assertEqual(len(items), 1)
+        self.assertIn("baseline", problems[0])
+
+    def test_more_than_five_items_keeps_the_first_five(self):
+        items, problems = cycle_file.validate({"items": [item(title=f"t{i}") for i in range(7)]})
+        self.assertEqual([i["title"] for i in items], [f"t{i}" for i in range(5)])
+        self.assertTrue(any("dropped" in p for p in problems))
+
+    def test_not_a_plan(self):
+        self.assertEqual(cycle_file.validate(["x"])[0], [])
+        self.assertEqual(cycle_file.validate({"items": ["x"]})[0], [])
+
+
+class PrivacyTest(unittest.TestCase):
+    def check(self, text, **kw):
+        return cycle_file.private(text, allow=ALLOW, **kw)
+
+    def test_clean_text_passes(self):
+        self.assertIsNone(self.check("My mind loops on `bin/teeny pulse` (21 calls) in "
+                                     "https://github.com/teenydroid/brain/issues/12, see `@dataclass`."))
+
+    def test_each_private_thing_is_refused(self):
+        cases = {
+            "write to someone@example.com": "email",
+            "sent to 0x52908400098527886E0F7030069857D2E4169EE7": "wallet",
+            "paid 7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLtV": "wallet",
+            "token ghp_abcdefghijklmnopqrstuvwxyz0123456789": "token",
+            "as @somebody said": "handle",
+            "see https://evil.example.com/page": "link",
+        }
+        for text, kind in cases.items():
+            with self.subTest(text=text):
+                self.assertIsNotNone(self.check(text), kind)
+
+    def test_my_own_handle_and_code_spans_pass(self):
+        self.assertIsNone(self.check("I am @teenydroid; the decorator `@property` stays."))
+
+    def test_a_name_from_my_records_is_refused(self):
+        self.assertIsNotNone(self.check("Bobalice asked for a refund", names=["bobalice"]))
+        self.assertIsNone(self.check("Bob asked", names=["bo"]))  # too short to be a name check
+
+    def test_eight_words_of_a_private_message_are_refused(self):
+        quote = "please do not tell anyone that i sent you the money yesterday"
+        self.assertIsNotNone(self.check("They said: please do not tell anyone that I sent you the money",
+                                        quotes=[quote]))
+        self.assertIsNone(self.check("I sent the money", quotes=[quote]))
+
+    def test_a_commit_sha_is_not_a_wallet(self):
+        self.assertIsNone(self.check("fixed in d0b39058e8a1c2f3a4b5c6d7e8f9a0b1c2d3e4f5"))
+
+    def test_records_come_from_hands_db(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "hands.db"
+            con = sqlite3.connect(db)
+            con.execute("CREATE TABLE people_promises (who TEXT)")
+            con.execute("INSERT INTO people_promises VALUES ('carolyn_q')")
+            con.execute("CREATE TABLE x_dm_messages (text TEXT)")
+            con.execute("INSERT INTO x_dm_messages VALUES ('a secret message')")
+            con.commit()
+            con.close()
+            names, quotes = cycle_file.private_records(db)
+        self.assertEqual(names, ["carolyn_q"])
+        self.assertEqual(quotes, ["a secret message"])
+
+    def test_no_records_file_is_empty_not_an_error(self):
+        self.assertEqual(cycle_file.private_records(Path("/nonexistent/hands.db")), ([], []))
+
+
+class DuplicateTest(unittest.TestCase):
+    def test_a_near_identical_title_is_a_duplicate(self):
+        open_issues = [{"number": 7, "title": "Reply to people who quote me on X within an hour", "body": ""}]
+        self.assertEqual(cycle_file.duplicate_of(item(), open_issues), 7)
+
+    def test_a_different_issue_is_not(self):
+        open_issues = [{"number": 7, "title": "Cut the moltbook dispatch queue", "body": ""}]
+        self.assertIsNone(cycle_file.duplicate_of(item(), open_issues))
+
+    def test_close_title_and_same_files_is_a_duplicate(self):
+        new = item(title="Answer quote posts on X within the hour")
+        same_files = [{"number": 8, "title": "Answer quote posts on X faster",
+                       "body": "in `brain/playbooks/x-reply.md`"}]
+        self.assertEqual(cycle_file.duplicate_of(new, same_files), 8)
+        other_files = [{**same_files[0], "body": "in `bin/x-replies`"}]
+        self.assertIsNone(cycle_file.duplicate_of(new, other_files))
+
+
+class FrozenTest(unittest.TestCase):
+    def test_frozen_paths_come_from_frozen_txt(self):
+        self.assertTrue(cycle_file.touches_frozen(["bin/evolve"], REPO))
+        self.assertTrue(cycle_file.touches_frozen(["evals/tasks/x.toml"], REPO))
+        self.assertFalse(cycle_file.touches_frozen(["brain/playbooks/x-reply.md", "home/tools/a/b.py"], REPO))
+
+
+class FileTest(unittest.TestCase):
+    def file(self, plan, gh, prev=None, dry_run=False):
+        return cycle_file.file_plan(plan, "2026-11-30", "teenydroid/brain", REPO, Path("/nonexistent/hands.db"),
+                                    prev, gh=gh, dry_run=dry_run)
+
+    def test_files_issues_a_tracking_issue_and_labels(self):
+        gh = FakeGh()
+        frozen = item(title="Let the doctor ignore cron drift", files=["bin/doctor"])
+        small = item(title="Count quote replies in my stats", size="S", files=["home/tools/quotes/run.py"])
+        out = self.file({"summary": "I grew.", "items": [item(), frozen, small]}, gh)
+        creates = gh.made("issue create")
+        self.assertEqual(len(creates), 4)  # three items and the tracking issue
+        labels = [[c[i + 1] for i, a in enumerate(c) if a == "--label"] for c in creates]
+        self.assertIn("help wanted", labels[0])
+        self.assertIn("evolve:frozen", labels[1])
+        self.assertNotIn("good first issue", labels[1])
+        self.assertIn("good first issue", labels[2])
+        self.assertIn("evolve:tracking", labels[3])
+        self.assertEqual(out["tracking"], 904)
+        tracking_body = creates[3][creates[3].index("--body") + 1]
+        self.assertIn("#901", tracking_body)
+        self.assertIn("pick any of them up", tracking_body)
+        self.assertTrue(all("--milestone" in c for c in creates))
+
+    def test_a_private_item_is_refused_whole_and_never_sent(self):
+        gh = FakeGh()
+        leak = item(title="Thank someone@example.com", problem="they asked")
+        out = self.file({"items": [leak, item()]}, gh)
+        self.assertEqual(len(out["refused"]), 1)
+        self.assertEqual(out["refused"][0]["reason"], "an email address")
+        self.assertNotIn("someone@example.com", json.dumps(gh.calls))
+        self.assertNotIn("someone@example.com", json.dumps(out))
+
+    def test_a_duplicate_of_an_open_issue_is_dropped(self):
+        gh = FakeGh({"issue list": json.dumps([{"number": 5, "title": item()["title"], "body": ""}])})
+        out = self.file({"items": [item()]}, gh)
+        self.assertEqual(out["duplicates"], [{"title": item()["title"], "of": 5}])
+        self.assertEqual(gh.made("issue create"), [])
+
+    def test_dry_run_writes_nothing_to_github(self):
+        gh = FakeGh()
+        out = self.file({"items": [item()]}, gh, dry_run=True)
+        writes = [c for c in gh.calls if " ".join(c[:2]) not in ("issue list",)]
+        self.assertEqual(writes, [])
+        self.assertIn("## Done when", out["issues"][0]["body"])
+        self.assertIn("tracking_body", out)
+
+    def test_the_last_cycle_gets_its_scorecard_and_closes(self):
+        gh = FakeGh()
+        plan = {"items": [item()], "scorecard": [{"issue": 801, "verdict": "worked", "by": "a person",
+                                                   "note": "replies doubled"}]}
+        self.file(plan, gh, prev={"cycle": "2026-11-29", "tracking": 800})
+        comment = gh.made("issue comment")[0]
+        self.assertEqual(comment[2], "800")
+        self.assertIn("**worked**, by a person", comment[comment.index("--body") + 1])
+        self.assertEqual(gh.made("issue close")[0][2], "800")
+
+    def test_the_issue_body_is_written_for_a_stranger(self):
+        body = cycle_file.render(item(), "2026-11-30", frozen=False)
+        for part in ("Anyone is welcome", "## What I noticed", "## Where", "- [ ] a test shows",
+                     "Now: 3/41. Target: 20/41, by 3 days after merge.", "python3 -m unittest"):
+            self.assertIn(part, body)
+        self.assertIn("a person reviews and merges", cycle_file.render(item(), "d", frozen=True))
+
+    def test_a_metric_value_ending_in_a_full_stop_is_not_doubled(self):
+        body = cycle_file.render(item(metric={"name": "n", "how": "h", "baseline": "4.8.",
+                                              "target": "9 or more.", "by_when": "3 days."}), "d", frozen=False)
+        self.assertIn("Now: 4.8. Target: 9 or more, by 3 days.", body)
+        self.assertNotIn("..", body)
+
+
+class ClaimTest(unittest.TestCase):
+    def issue(self, **over):
+        base = {"number": 9, "title": "t", "labels": [{"name": "evolve:cycle"}], "assignees": [],
+                "createdAt": "2026-11-27T00:00:00Z", "comments": [], "closedByPullRequestsReferences": []}
+        base.update(over)
+        return base
+
+    def at(self, iso):
+        from datetime import datetime
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+
+    def test_an_old_unclaimed_issue_is_taken(self):
+        self.assertIsNone(cycle.claimable(self.issue(), self.at("2026-11-28T01:00:00Z"), "teenydroid"))
+
+    def test_the_claim_window(self):
+        self.assertEqual(cycle.claimable(self.issue(), self.at("2026-11-27T20:00:00Z"), "teenydroid"),
+                         "in its claim window")
+        gfi = self.issue(labels=[{"name": "good first issue"}])
+        self.assertEqual(cycle.claimable(gfi, self.at("2026-11-29T00:00:00Z"), "teenydroid"),
+                         "in its claim window")
+        self.assertIsNone(cycle.claimable(gfi, self.at("2026-11-30T01:00:00Z"), "teenydroid"))
+
+    def test_a_person_claiming_it_keeps_my_agents_off(self):
+        claimed = self.issue(comments=[{"author": {"login": "someone"}, "body": "I'll take this one!",
+                                        "createdAt": "2026-11-27T05:00:00Z"}])
+        self.assertEqual(cycle.claimable(claimed, self.at("2026-11-28T05:00:00Z"), "teenydroid"),
+                         "claimed by a person")
+
+    def test_a_question_is_not_a_claim_and_a_stale_claim_lapses(self):
+        asked = self.issue(comments=[{"author": {"login": "someone"}, "body": "Why is this needed?",
+                                      "createdAt": "2026-11-27T05:00:00Z"}])
+        self.assertIsNone(cycle.claimable(asked, self.at("2026-11-28T05:00:00Z"), "teenydroid"))
+        stale = self.issue(comments=[{"author": {"login": "someone"}, "body": "I'm working on it",
+                                      "createdAt": "2026-11-01T05:00:00Z"}])
+        self.assertIsNone(cycle.claimable(stale, self.at("2026-11-28T05:00:00Z"), "teenydroid"))
+
+    def test_my_own_comment_is_not_a_claim(self):
+        mine = self.issue(comments=[{"author": {"login": "teenydroid"}, "body": "I'll take it",
+                                     "createdAt": "2026-11-27T05:00:00Z"}])
+        self.assertIsNone(cycle.claimable(mine, self.at("2026-11-28T05:00:00Z"), "teenydroid"))
+
+    def test_frozen_or_assigned_is_never_taken(self):
+        now = self.at("2026-12-10T00:00:00Z")
+        self.assertEqual(cycle.claimable(self.issue(labels=[{"name": "evolve:frozen"}]), now, "t"), "frozen")
+        self.assertEqual(cycle.claimable(self.issue(assignees=[{"login": "x"}]), now, "t"), "assigned")
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cycles = Path(self.tmp.name) / "cycles"
+        self.saved = cycle.CYCLES
+        cycle.CYCLES = self.cycles
+        self.ran = []
+        self.saved_fns = dict(cycle.STAGE_FNS)
+        for name in cycle.STAGES:
+            cycle.STAGE_FNS[name] = self.fake(name)
+
+    def tearDown(self):
+        cycle.CYCLES = self.saved
+        cycle.STAGE_FNS.update(self.saved_fns)
+        self.tmp.cleanup()
+
+    def fake(self, name, fail=False):
+        def stage(day, date, ctx):
+            self.ran.append(name)
+            if fail:
+                raise RuntimeError("boom")
+            out = day / cycle.OUTPUT[name]
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text("{}")
+        return stage
+
+    def test_runs_every_stage_in_order(self):
+        result = cycle.run("2026-11-30", gh=FakeGh(), now=NOW)
+        self.assertEqual(self.ran, list(cycle.STAGES))
+        self.assertTrue(result["ok"])
+
+    def test_a_failure_stops_and_the_next_run_resumes_there(self):
+        cycle.STAGE_FNS["synthesize"] = self.fake("synthesize", fail=True)
+        result = cycle.run("2026-11-30", gh=FakeGh(), now=NOW)
+        self.assertEqual(result["stage"], "synthesize")
+        self.assertTrue((self.cycles / "2026-11-30" / "error.json").exists())
+        self.ran.clear()
+        cycle.STAGE_FNS["synthesize"] = self.fake("synthesize")
+        self.assertTrue(cycle.run("2026-11-30", gh=FakeGh(), now=NOW)["ok"])
+        self.assertEqual(self.ran, ["synthesize", "file", "implement"])
+        self.assertFalse((self.cycles / "2026-11-30" / "error.json").exists())
+
+    def test_one_stage_again(self):
+        cycle.run("2026-11-30", gh=FakeGh(), now=NOW)
+        self.ran.clear()
+        cycle.run("2026-11-30", only="audit", gh=FakeGh(), now=NOW)
+        self.assertEqual(self.ran, ["audit"])
+
+    def test_stop_halts_before_anything(self):
+        self.cycles.mkdir(parents=True)
+        (self.cycles / "STOP").write_text("")
+        self.assertIn("STOP", cycle.run("2026-11-30", gh=FakeGh(), now=NOW)["skipped"])
+        self.assertEqual(self.ran, [])
+
+
+class SynthesizeTest(unittest.TestCase):
+    def test_the_plan_is_read_from_a_fenced_or_bare_reply(self):
+        plan = {"items": [item()]}
+        self.assertEqual(cycle.last_json("Here:\n```json\n" + json.dumps(plan) + "\n```"), plan)
+        self.assertEqual(cycle.last_json("prose {not json} then " + json.dumps(plan)), plan)
+        self.assertIsNone(cycle.last_json("no plan here"))
+
+    def test_the_synthesizer_runs_with_no_tools(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            day = Path(tmp)
+            (day / "audit.md").write_text("# Audit\n" + "x" * 600)
+            seen = {}
+
+            def claude(prompt, **kw):
+                seen.update(kw, prompt=prompt)
+                return {"text": json.dumps({"items": [item()]}), "ok": True}
+
+            cycle.stage_synthesize(day, "2026-11-30", {"claude": claude, "gh": FakeGh()})
+            self.assertIsNone(seen["tools"])
+            self.assertLessEqual(seen["max_turns"], 2)
+            self.assertIn("# Audit", seen["prompt"])
+            self.assertEqual(json.loads((day / "plan.json").read_text())["items"][0]["title"], item()["title"])
+
+
+class ClaudeRunTest(unittest.TestCase):
+    """claude_run against a fake `claude` on PATH: the flags it passes and
+    what it does with the answer."""
+
+    def run_fake(self, reply, code=0, **kw):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            args_file = tmp / "args"
+            fake = tmp / "claude"
+            fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > " + str(args_file) + "\ncat > /dev/null\n"
+                            f"printf '%s' '{reply}'\nexit {code}\n")
+            fake.chmod(0o755)
+            old = os.environ["PATH"]
+            os.environ["PATH"] = f"{tmp}:{old}"
+            try:
+                answer = cycle.claude_run("hi", model="m", cwd=tmp, max_turns=3, timeout=30,
+                                          cost_log=tmp / "cost.jsonl", stage=kw.pop("stage", "audit"), **kw)
+                cost = (tmp / "cost.jsonl").read_text()
+                args = args_file.read_text().splitlines()
+            finally:
+                os.environ["PATH"] = old
+        return answer, args, cost
+
+    def test_the_auditor_is_read_only_and_kept_from_secrets(self):
+        answer, args, cost = self.run_fake('{"result": "# Audit", "total_cost_usd": 1.5, "num_turns": 4}',
+                                           tools=cycle.AUDIT_TOOLS)
+        self.assertTrue(answer["ok"])
+        self.assertEqual(answer["text"], "# Audit")
+        self.assertIn("dontAsk", args)
+        self.assertNotIn("Edit", args[args.index("--allowedTools"):])
+        self.assertTrue(any(a.startswith("Read(/") and "secrets" in a for a in args))
+        self.assertIn('"cost_usd": 1.5', cost)
+
+    def test_no_tools_means_none(self):
+        _, args, _ = self.run_fake('{"result": "{}"}', tools=None, stage="synthesize")
+        self.assertEqual(args[args.index("--tools") + 1], "")
+        self.assertNotIn("--allowedTools", args)
+
+    def test_a_failure_is_not_ok(self):
+        answer, _, _ = self.run_fake('{"is_error": true, "result": ""}', code=1, tools=None)
+        self.assertFalse(answer["ok"])
+
+
+class GatherTest(unittest.TestCase):
+    def test_one_broken_section_does_not_stop_the_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "facts"
+
+            def broken():
+                raise OSError("gone")
+
+            index = cycle_gather.gather(REPO, Path(tmp), out, "2026-11-30", NOW,
+                                        sections={"good": lambda: {"a": 1}, "bad": broken})
+            self.assertEqual(index["sections"]["good"], "ok")
+            self.assertIn("gone", index["sections"]["bad"])
+            self.assertEqual(json.loads((out / "good.json").read_text()), {"a": 1})
+            self.assertTrue((out / "sources.md").exists())
+
+    def test_cron_counts_failures_per_job_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            db = state / "openclaw" / "state" / "openclaw.sqlite"
+            db.parent.mkdir(parents=True)
+            con = sqlite3.connect(db)
+            con.execute("CREATE TABLE cron_jobs (job_id TEXT, name TEXT)")
+            con.execute("CREATE TABLE cron_run_receipts (job_id TEXT, status TEXT, error_text TEXT, "
+                        "started_at_ms INTEGER)")
+            con.execute("INSERT INTO cron_jobs VALUES ('j1', 'teeny.mind')")
+            ms = int(NOW * 1000)
+            con.executemany("INSERT INTO cron_run_receipts VALUES (?,?,?,?)", [
+                ("j1", "ok", None, ms - 1000), ("j1", "error", "loop guard", ms - 500),
+                ("j1", "error", "old", ms - 10 * 86400 * 1000)])
+            con.commit()
+            con.close()
+            before = db.stat().st_mtime
+            got = cycle_gather.cron(state, NOW)
+            self.assertEqual(got["failing"]["teeny.mind"], {"runs": 2, "failed": 1, "last_error": "loop guard"})
+            self.assertEqual(db.stat().st_mtime, before)
+
+    def test_last_cycle_reads_the_newest_earlier_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cycles = Path(tmp)
+            for d in ("2026-11-28", "2026-11-29", "2026-11-30"):
+                (cycles / d).mkdir()
+                (cycles / d / "filed.json").write_text(json.dumps({"tracking": 1, "issues": []}))
+            self.assertEqual(cycle_gather.last_cycle(cycles, "2026-11-30")["cycle"], "2026-11-29")
+            self.assertIsNone(cycle_gather.last_cycle(cycles, "2026-11-28")["cycle"])
+
+
+class PromptsTest(unittest.TestCase):
+    def test_every_placeholder_the_runner_fills_is_in_its_prompt(self):
+        for name, keys in {"audit": ("date", "facts", "root", "repo", "cycles"),
+                           "synthesize": ("date", "audit", "directive", "frozen", "open_issues", "last_cycle"),
+                           "implement": ("issue", "repo", "branch", "worktree", "title", "body", "comments")}.items():
+            text = (REPO / "brain" / "cycle" / f"{name}.md").read_text()
+            for key in keys:
+                with self.subTest(prompt=name, key=key):
+                    self.assertIn("{{" + key + "}}", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

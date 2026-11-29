@@ -1,0 +1,406 @@
+"""Stage 3 of my evolve cycle (bin/cycle; docs/evolve.md, "The cycle"): the
+synthesizer's plan becomes open issues on teenydroid/brain that anyone may
+pick up.
+
+teenydroid/brain is public, and the audit behind the plan read my private
+state (people's messages, my wallet, my notes). So every item goes through
+`private()` before it is filed, and an item that fails is refused whole, never
+edited: a half-scrubbed issue reads as if it were complete. A refused item is
+logged in filed.json with the reason (never with the text that tripped it).
+
+An item that would only duplicate an open cycle issue is dropped. An item that
+needs a frozen path (evals/frozen.txt) is filed for a person, labelled
+`evolve:frozen`, and my agents never take it."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+Json = dict[str, Any]
+Gh = Callable[[list[str]], str]
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "hands" / "lib"))
+
+SIZES = ("S", "M", "L")
+MIN_ITEMS, MAX_ITEMS = 1, 5
+LABELS = {
+    "evolve:cycle": ("0e8a16", "Filed by my daily evolve cycle"),
+    "evolve:frozen": ("b60205", "Needs a frozen path: a person lands it"),
+    "help wanted": ("008672", "Anyone is welcome to pick this up"),
+    "good first issue": ("7057ff", "Small and self-contained"),
+    "evolve:tracking": ("1d76db", "One evolve cycle's tracking issue"),
+}
+# Logins and handles that are mine or the lab's and may appear in public.
+OWN_HANDLES = {"teenydroid", "teeny", "tinyhumanai", "tinyhumansai", "tinyhumans"}
+
+
+# --- the plan ------------------------------------------------------------------
+
+def validate(plan: Any) -> tuple[list[Json], list[str]]:
+    """The plan's items that are well formed, and a reason for each that is not."""
+    problems: list[str] = []
+    if not isinstance(plan, dict) or not isinstance(plan.get("items"), list):
+        return [], ["the plan is not an object with an `items` list"]
+    good = []
+    for i, item in enumerate(plan["items"][:MAX_ITEMS], 1):
+        if not isinstance(item, dict):
+            problems.append(f"item {i}: not an object")
+            continue
+        missing = [k for k in ("title", "problem", "change", "files", "acceptance", "metric", "size")
+                   if not item.get(k)]
+        if missing:
+            problems.append(f"item {i}: missing {', '.join(missing)}")
+            continue
+        metric = item["metric"]
+        if not isinstance(metric, dict) or not all(metric.get(k) for k in ("name", "how", "baseline", "target")):
+            problems.append(f"item {i}: metric needs name, how, baseline and target")
+            continue
+        if item["size"] not in SIZES:
+            problems.append(f"item {i}: size must be one of {'/'.join(SIZES)}")
+            continue
+        if not isinstance(item["files"], list) or not isinstance(item["acceptance"], list):
+            problems.append(f"item {i}: files and acceptance must be lists")
+            continue
+        if len(item["title"]) > 120:
+            problems.append(f"item {i}: title over 120 characters")
+            continue
+        good.append(item)
+    if len(plan["items"]) > MAX_ITEMS:
+        problems.append(f"{len(plan['items']) - MAX_ITEMS} items past the first {MAX_ITEMS} dropped")
+    return good, problems
+
+
+# --- privacy -------------------------------------------------------------------
+
+_EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+_EVM = re.compile(r"\b0x[0-9a-fA-F]{40}\b")
+_BASE58 = re.compile(r"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b")
+_TOKEN = re.compile(r"\b(?:sk-[\w-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abpr]-[\w-]{10,}|"
+                    r"AKIA[0-9A-Z]{16}|eyJ[\w-]{10,}\.[\w-]{10,})")
+_HANDLE = re.compile(r"(?<![\w.@/])@([A-Za-z0-9_]{2,30})\b")
+_URL = re.compile(r"https?://[^\s)>\]\"'`]+")
+_CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
+_WORDS = re.compile(r"[a-z0-9']+")
+
+
+def _allowlist() -> tuple[str, ...]:
+    try:
+        from teeny_hands.guard.links import DEFAULT_LINK_ALLOWLIST
+        return tuple(DEFAULT_LINK_ALLOWLIST)
+    except Exception:  # noqa: BLE001 - without the guard, only my own repos
+        return ("github.com/teenydroid",)
+
+
+def _url_allowed(url: str, allow: Iterable[str]) -> bool:
+    rest = re.sub(r"^https?://", "", url).lower().rstrip("/.,;:")
+    host = rest.split("/", 1)[0]
+    for entry in allow:
+        entry = entry.lower().rstrip("/")
+        if "/" in entry:
+            if rest == entry or rest.startswith(entry + "/"):
+                return True
+        elif host == entry or host.endswith("." + entry):
+            return True
+    return False
+
+
+def _shingles(text: str, n: int = 8) -> set[str]:
+    words = _WORDS.findall(text.lower())
+    return {" ".join(words[i:i + n]) for i in range(len(words) - n + 1)}
+
+
+def private(text: str, names: Iterable[str] = (), quotes: Iterable[str] = (),
+            allow: Iterable[str] | None = None) -> str | None:
+    """Why `text` may not go public, or None. `names` are people's handles and
+    names from my private records; `quotes` are messages people sent me, of
+    which no eight words in a row may reappear."""
+    if _EMAIL.search(text):
+        return "an email address"
+    if _EVM.search(text):
+        return "a wallet address"
+    for m in _BASE58.finditer(text):
+        s = m.group(0)
+        if any(c.isupper() for c in s) and any(c.islower() for c in s) and any(c.isdigit() for c in s):
+            return "a wallet address or key"
+    if _TOKEN.search(text):
+        return "something shaped like a token"
+    prose = _CODE.sub(" ", text)
+    for m in _HANDLE.finditer(prose):
+        if m.group(1).lower() not in OWN_HANDLES:
+            return "an @handle that is not mine"
+    allow = _allowlist() if allow is None else tuple(allow)
+    for url in _URL.findall(text):
+        if not _url_allowed(url, allow):
+            return "a link outside my guard's allowlist"
+    low = f" {text.lower()} "
+    for name in names:
+        name = name.strip().lstrip("@").lower()
+        if len(name) >= 3 and name not in OWN_HANDLES and re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", low):
+            return "the name of someone in my private records"
+    mine = _shingles(text)
+    if mine:
+        for quote in quotes:
+            if mine & _shingles(quote):
+                return "words from a private message"
+    return None
+
+
+def private_records(hands_db: Path) -> tuple[list[str], list[str]]:
+    """People's handles and names, and the last messages people sent me, from
+    hands.db (read-only). Empty when it cannot be read: then only the pattern
+    checks hold, which the caller logs."""
+    import sqlite3
+    names: set[str] = set()
+    quotes: list[str] = []
+    try:
+        con = sqlite3.connect(f"file:{hands_db}?mode=ro", uri=True, timeout=10)
+    except sqlite3.Error:
+        return [], []
+    with con:
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for table, cols in (("people_promises", ("who",)), ("x_dm_conversations", ("handle", "username", "name")),
+                            ("contacts", ("email",))):
+            if table not in tables:
+                continue
+            have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+            for col in cols:
+                if col in have:
+                    names.update(str(r[0]) for r in con.execute(f"SELECT DISTINCT {col} FROM {table}") if r[0])
+        if "x_dm_messages" in tables:
+            quotes.extend(str(r[0]) for r in con.execute(
+                "SELECT text FROM x_dm_messages WHERE text IS NOT NULL ORDER BY rowid DESC LIMIT 1000"))
+    return sorted(names), quotes
+
+
+# --- duplicates -----------------------------------------------------------------
+
+def _tokens(text: str) -> set[str]:
+    return {w for w in _WORDS.findall(text.lower()) if len(w) > 2}
+
+
+def duplicate_of(item: Json, open_issues: list[Json]) -> int | None:
+    """The open cycle issue `item` would only repeat, by title words (and the
+    files it names, when the titles are close)."""
+    mine = _tokens(item["title"])
+    files = set(item.get("files") or [])
+    for issue in open_issues:
+        theirs = _tokens(issue.get("title", ""))
+        if not mine or not theirs:
+            continue
+        overlap = len(mine & theirs) / len(mine | theirs)
+        same_files = bool(files) and any(f in (issue.get("body") or "") for f in files)
+        if overlap >= 0.6 or (overlap >= 0.35 and same_files):
+            return issue.get("number")
+    return None
+
+
+# --- frozen -----------------------------------------------------------------------
+
+def touches_frozen(files: Iterable[str], root: Path) -> bool:
+    """Whether any of `files` is frozen, by bin/lib/frozen.py and
+    evals/frozen.txt: the same check CI's `frozen` job runs."""
+    sys.path.insert(0, str(root / "bin" / "lib"))
+    import frozen
+    patterns = frozen.parse_patterns((root / "evals" / "frozen.txt").read_text())
+    return any(frozen.frozen_pattern(f, patterns) for f in files)
+
+
+# --- the issue ---------------------------------------------------------------------
+
+def _clause(value: Any) -> str:
+    """A metric value as a clause: its own closing full stop dropped, so the
+    sentence it sits in does not end ".." (the synthesizer often ends one)."""
+    return str(value).strip().rstrip(".").rstrip()
+
+
+def render(item: Json, cycle: str, frozen: bool) -> str:
+    metric = item["metric"]
+    lines = [
+        f"_Filed by my daily evolve cycle, {cycle}. Anyone is welcome to pick this up: "
+        "comment that you are taking it, or open a pull request that says `Closes` this issue._",
+        "",
+        "## What I noticed",
+        item["problem"].strip(),
+        "",
+        "## What I would change",
+        item["change"].strip(),
+        "",
+        "## Where",
+        *[f"- `{f}`" for f in item["files"]],
+        "",
+        "## Done when",
+        *[f"- [ ] {a}" for a in item["acceptance"]],
+        "",
+        "## How I will know it worked",
+        f"- **{metric['name']}**: {metric['how']}",
+        f"- Now: {_clause(metric['baseline'])}. Target: {_clause(metric['target'])}"
+        + (f", by {_clause(metric['by_when'])}" if metric.get("by_when") else "") + ".",
+        "",
+        "## Working on it",
+        "- `python3 -m unittest discover -s hands/tests -t hands/tests` runs my Python tests; "
+        "`bin/test/<name>_test.sh` the scripts. [AGENTS.md](https://github.com/teenydroid/brain/blob/main/AGENTS.md) "
+        "is the map of the repository.",
+        "- Every fix comes with a regression test beside the existing ones.",
+    ]
+    if frozen:
+        lines += ["- This needs a frozen path (`evals/frozen.txt`), so a person reviews and merges it. "
+                  "My own agents leave it alone."]
+    else:
+        lines += ["- If nobody claims it, one of my agents will start on it after the claim window."]
+    return "\n".join(lines) + "\n"
+
+
+def tracking_body(cycle: str, filed: list[Json], refused: list[Json], scorecard: list[Json],
+                  summary: str, prev: Json | None) -> str:
+    lines = [
+        f"Today's evolve cycle ({cycle}). I looked back over the last two days and picked what I most "
+        "want to get better at. Each one is an open issue: pick any of them up and I will review your "
+        "pull request. Whatever nobody claims, my own agents start on after the claim window.",
+        "",
+    ]
+    if summary:
+        lines += ["## Where I am", summary.strip(), ""]
+    lines += ["## This cycle", *[f"- [ ] #{i['number']} {i['title']}" + (" (needs a person: frozen path)"
+                                                                        if i.get("frozen") else "")
+                                 for i in filed]]
+    if refused:
+        lines += ["", f"{len(refused)} more item(s) stayed private: they could not be written up without "
+                      "private details."]
+    if scorecard and prev:
+        lines += ["", f"## How the last cycle went ({prev.get('cycle')})", *[_score_line(s) for s in scorecard]]
+    return "\n".join(lines) + "\n"
+
+
+VERDICTS = ("worked", "no-effect", "hurt", "too-early", "not-done")
+
+
+def _score_line(s: Json) -> str:
+    who = f", by {s['by']}" if s.get("by") else ""
+    return f"- #{s.get('issue')}: **{s.get('verdict', '?')}**{who}. {s.get('note', '').strip()}"
+
+
+# --- GitHub -------------------------------------------------------------------------
+
+def gh_cli(args: list[str]) -> str:
+    out = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=120)
+    if out.returncode != 0:
+        raise RuntimeError(f"gh {' '.join(args[:2])}: {out.stderr.strip()[:300]}")
+    return out.stdout
+
+
+def ensure_labels(gh: Gh, repo: str, extra: Iterable[str]) -> None:
+    for name, (color, desc) in {**LABELS, **{e: ("c5def5", "One evolve cycle") for e in extra}}.items():
+        gh(["label", "create", name, "--repo", repo, "--color", color, "--description", desc, "--force"])
+
+
+def ensure_milestone(gh: Gh, repo: str, title: str) -> str:
+    existing = json.loads(gh(["api", f"repos/{repo}/milestones?state=all&per_page=100"]) or "[]")
+    if not any(m.get("title") == title for m in existing):
+        gh(["api", f"repos/{repo}/milestones", "-f", f"title={title}",
+            "-f", "description=One day of my evolve cycle (docs/evolve.md, \"The cycle\")"])
+    return title
+
+
+def _issue_number(url: str) -> int:
+    m = re.search(r"/issues/(\d+)", url)
+    if not m:
+        raise RuntimeError(f"gh issue create answered no issue url: {url[:200]}")
+    return int(m.group(1))
+
+
+def create_issue(gh: Gh, repo: str, title: str, body: str, labels: list[str], milestone: str | None) -> int:
+    args = ["issue", "create", "--repo", repo, "--title", title, "--body", body]
+    for label in labels:
+        args += ["--label", label]
+    if milestone:
+        args += ["--milestone", milestone]
+    return _issue_number(gh(args).strip())
+
+
+def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev: Json | None,
+              gh: Gh = gh_cli, dry_run: bool = False) -> Json:
+    """Files the plan; answers what filed.json records."""
+    items, problems = validate(plan)
+    names, quotes = private_records(hands_db)
+    # A dry run still reads (it only never writes), so it shows the same
+    # duplicates a real run would drop.
+    open_issues = json.loads(gh([
+        "issue", "list", "--repo", repo, "--state", "open", "--label", "evolve:cycle", "--limit", "100",
+        "--json", "number,title,body"]) or "[]")
+    out: Json = {"cycle": cycle, "dry_run": dry_run, "problems": problems, "issues": [], "refused": [],
+                 "duplicates": [], "privacy_records": {"names": len(names), "quotes": len(quotes)}}
+    keep = []
+    for item in items:
+        text = "\n".join([item["title"], item["problem"], item["change"], *item["files"], *item["acceptance"],
+                          *(str(v) for v in item["metric"].values())])
+        why = private(text, names, quotes)
+        if why:
+            out["refused"].append({"title_words": len(item["title"].split()), "reason": why})
+            continue
+        dup = duplicate_of(item, open_issues)
+        if dup:
+            out["duplicates"].append({"title": item["title"], "of": dup})
+            continue
+        keep.append(item)
+    scorecard = [s for s in (plan.get("scorecard") or []) if isinstance(s, dict)] if isinstance(plan, dict) else []
+    summary = str(plan.get("summary") or "") if isinstance(plan, dict) else ""
+    if summary and private(summary, names, quotes):
+        summary = ""
+    scorecard = [s for s in scorecard if not private(json.dumps(s), names, quotes)]
+    label_cycle = f"cycle:{cycle}"
+    if not dry_run and keep:
+        ensure_labels(gh, repo, [label_cycle])
+        ensure_milestone(gh, repo, f"cycle-{cycle}")
+    for item in keep:
+        frozen = bool(item.get("frozen")) or touches_frozen(item["files"], root)
+        labels = ["evolve:cycle", label_cycle, "help wanted"]
+        if frozen:
+            labels.append("evolve:frozen")
+        elif item["size"] == "S":
+            labels.append("good first issue")
+        body = render(item, cycle, frozen)
+        record = {"title": item["title"], "size": item["size"], "frozen": frozen, "labels": labels,
+                  "metric": item["metric"], "files": item["files"]}
+        if dry_run:
+            record["body"] = body
+        else:
+            record["number"] = create_issue(gh, repo, item["title"], body, labels, f"cycle-{cycle}")
+        out["issues"].append(record)
+    if keep or scorecard:
+        body = tracking_body(cycle, [i for i in out["issues"] if i.get("number")] if not dry_run
+                             else [{**i, "number": 0} for i in out["issues"]],
+                             out["refused"], scorecard, summary, prev)
+        if dry_run:
+            out["tracking_body"] = body
+        else:
+            n = create_issue(gh, repo, f"Evolve cycle {cycle}", body, ["evolve:tracking", label_cycle],
+                             f"cycle-{cycle}")
+            out["tracking"] = n
+            try:
+                gh(["issue", "pin", str(n), "--repo", repo])
+            except RuntimeError:
+                pass
+            if prev and prev.get("tracking"):
+                close_previous(gh, repo, int(prev["tracking"]), n, scorecard)
+    out["scorecard"] = scorecard
+    return out
+
+
+def close_previous(gh: Gh, repo: str, prev_tracking: int, new_tracking: int, scorecard: list[Json]) -> None:
+    lines = [f"The next cycle is #{new_tracking}."]
+    if scorecard:
+        lines += ["", "How this cycle went:", *[_score_line(s) for s in scorecard]]
+    lines += ["", "Issues from this cycle that are still open stay open: anyone may still pick them up."]
+    gh(["issue", "comment", str(prev_tracking), "--repo", repo, "--body", "\n".join(lines)])
+    for args in (["issue", "unpin", str(prev_tracking), "--repo", repo],
+                 ["issue", "close", str(prev_tracking), "--repo", repo, "--reason", "completed"]):
+        try:
+            gh(args)
+        except RuntimeError:
+            pass

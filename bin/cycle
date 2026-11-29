@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# My evolve cycle (docs/evolve.md, "The cycle"): once a day, from the host
+# (the teeny user's crontab, not the spine), I look back over everything
+# that happened, pick the four or five things most worth improving, and file
+# each one as an open issue on teenydroid/brain that anyone may pick up.
+# Issues nobody claims are implemented by my own agents. The work is
+# bin/lib/cycle.py.
+#
+#   bin/cycle run [--dry-run] [--stage S] [--date YYYY-MM-DD]
+#       One cycle in state/cycles/<date>/, stage by stage, each written to a
+#       file of its own so a restart resumes at the first stage with no output:
+#         gather     facts/*.json: read-only snapshots of my state (code)
+#         audit      audit.md: a read-only agent reviews what happened (private)
+#         synthesize plan.json: one short Opus turn names 4-5 improvements
+#         file       filed.json: the issues, privacy-checked, under a milestone
+#         implement  implemented.json: unclaimed issues from earlier cycles,
+#                    each a pull request from teeny/evo-<n>-<slug>
+#       --dry-run stops before anything is written to GitHub (file prints the
+#       issues it would open; implement lists the issues it would take).
+#       --stage runs that one stage again (its output is replaced).
+#   bin/cycle status    the latest cycle: which stages are done, what each cost
+#
+# A STOP file in state/cycles/ halts every run before it starts. One run at a
+# time (state/cycles/.lock).
+set -euo pipefail
+# shellcheck source=bin/lib/teeny.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"
+need git python3 gh
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec python3 "$here/lib/cycle.py" "$@"
