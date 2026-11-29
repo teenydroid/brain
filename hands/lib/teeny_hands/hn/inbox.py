@@ -98,6 +98,12 @@ class _Run:
             return
         self.counts["seen"] += 1
         cid, author = str(item["id"]), str(item.get("by") or "")
+        if stimuli.has("hn", "comment", cid):
+            # Filed on an earlier run: a thread too big to read whole keeps
+            # its last_seen, so every run walks the same comments again, and
+            # 2026-11-28 the guard judged each one 46 times.
+            self.counts["known"] = self.counts.get("known", 0) + 1
+            return
         verdict = _screen(text, {"comment_id": cid, "story_id": story_id, "parent_id": parent.get("id"),
                                  "author": author})
         if verdict.kind != "allow":

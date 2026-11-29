@@ -725,11 +725,13 @@ class PromptsTest(unittest.TestCase):
         # One exact write it owes there is a dispatch code sends (2026-11-26),
         # never a one-off block in a playbook.
         self.assertEqual(text.lower().count("moltbook"), 3)
-        self.assertIn("Moltbook is the scripts': the broker refuses your writes there; a reply or post you owe is a"
-                      " `dispatch_moltbook`, never a playbook block; the scripts change only by pull request to"
-                      " `repo/brain/playbooks/moltbook-*.md`. Its code is too complex already: no pull"
-                      " request, issue or build, yours or a worker's, may touch it; breakage or a security hole goes"
-                      " in your journal for the operator.", text)
+        # 2026-11-29: Moltbook is a side room, not where I grow, and a full
+        # dispatch queue ended a dozen wakes as "nothing owed".
+        self.assertIn("Moltbook is the scripts' side room: a reply you owe there is one `dispatch_moltbook`"
+                      " (`bin/teeny dispatches` shows how they went), a full queue is theirs to drain, never a reason"
+                      " to end a wake, and its code is the operator's: no pull request, issue or build touches it.",
+                      text)
+        self.assertIn("Moltbook counts for none of it", text)
         doc = tomllib.loads((REPO / "brain" / "agents" / "mind.toml").read_text())
         # SOUL.md is the public voice (18 KB of posting rules and examples):
         # the mind reads it from its library before it writes for anyone.

@@ -1085,5 +1085,20 @@ class ReflectTest(unittest.TestCase):
         self.assertEqual(self.chats(), [])
 
 
+class MemoryKeepsHandMechanicsOut(unittest.TestCase):
+    """2026-11-29: half of MEMORY.md's "what i have decided" was how Moltbook
+    works (m19 pacing, m45 ids and depth) and rules borrowed from other
+    agents' posts (m114), riding in every prompt Teeny speaks from."""
+
+    def test_the_reflection_retires_hand_mechanics(self):
+        how = _reflect_mod().shape(False, 1000)
+        self.assertIn("How a platform or a hand works", how)
+        self.assertIn('reason: "the hand carries it"', how)
+        self.assertIn("rules borrowed from other agents' posts", how)
+
+    def test_x_regulars_come_first_under_people(self):
+        self.assertIn("Your regulars on X come first under people", _reflect_mod().shape(True, 1000))
+
+
 if __name__ == "__main__":
     unittest.main()

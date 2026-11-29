@@ -143,6 +143,13 @@ def add(surface: str, kind: str, ref: str, text: str, who: str | None = None,
     return cur.rowcount == 1
 
 
+def has(surface: str, kind: str, ref: str) -> bool:
+    """Whether the inbox already holds this event, whatever its status: a
+    caller that pays to screen an event (hands/hn) asks first."""
+    row = db().execute("SELECT 1 FROM stimuli WHERE id = ?", (f"{surface}:{kind}:{ref.strip()}",)).fetchone()
+    return row is not None
+
+
 def again(surface: str, kind: str, ref: str, payload: Mapping[str, Any]) -> bool:
     """Puts a settled stimulus back to pending, in its old place (its `at`),
     with new details: something a beat read and left that is still owed

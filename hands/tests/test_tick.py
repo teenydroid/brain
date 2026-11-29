@@ -2970,7 +2970,8 @@ class TickTest(unittest.TestCase):
         self.answer({"thought": "", "intents": []})
         self.tick()
         [chat] = self.chats()
-        for bit in ("Comments on your own Moltbook posts come first", "never only thanks or agreement",
+        for bit in ("Comments on your own Moltbook posts:", "after anything on X in this batch",
+                    "never only thanks or agreement",
                     "Still unanswered, 47 min after it came (offered 3 times)", "no one-comment-per-beat rule",
                     '"do": "decline_moltbook"'):
             self.assertIn(bit, chat["message"])
@@ -2980,7 +2981,26 @@ class TickTest(unittest.TestCase):
         self.answer({"thought": "", "intents": []})
         self.tick()
         [chat] = self.chats()
-        self.assertNotIn("Comments on your own Moltbook posts come first", chat["message"])
+        self.assertNotIn("Comments on your own Moltbook posts:", chat["message"])
+
+    def test_the_shape_lets_a_quiet_beat_answer_nothing_and_points_at_x(self):
+        # 2026-11-29 audit: "end every beat with at least one intent" made 53
+        # filler journal, remember and feel intents in 38 beats, and the
+        # beat sent no X intent at all while it sent 26 Moltbook writes.
+        tick = _tick_module()
+        self.assertNotIn("at least one intent", tick.SHAPE)
+        self.assertIn("An empty `intents` is a full answer", tick.SHAPE)
+        self.assertIn("You grow on X", tick.SHAPE)
+
+    def test_the_shape_offers_no_like_x(self):
+        # SOUL.md says no likes on X, ever; the shape offered like_x anyway.
+        tick = _tick_module()
+        self.assertNotIn('"do": "like_x"', tick.SHAPE)
+
+    def test_x_threads_come_ahead_of_moltbook_threads(self):
+        tick = _tick_module()
+        self.assertIn("ahead of anything on Moltbook", tick.X_OWN_THREAD)
+        self.assertNotIn("come first", tick.OWN_THREAD)
 
     def gap(self, wait: float) -> dict:
         return {"refused": f"one post per 30 min; wait {wait:.0f}s", "rule": "rate_limit", "wait_seconds": wait}

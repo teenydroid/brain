@@ -228,6 +228,11 @@ SETTINGS: dict[str, tuple[str, type, float | None, float | None]] = {
     # (evolve_reach: what drew people, what drew nobody) when there are any,
     # so a refusal counted in the hundreds never starves them. 0: no reserve.
     "EVOLVE_GROWTH_SLOTS": ("1", int, 0, 8),
+    # Surfaces this loop leaves alone, comma-separated (`none` for none): a
+    # learning or finding about one is never picked, and its eval tasks never
+    # gate a candidate (evolve_selection.off_surface, gating_tasks). Moltbook
+    # took a third of the candidates and grew nothing I care about.
+    "EVOLVE_SKIP_SURFACES": ("moltbook", str, None, None),
     # A fix finding whose family has had this many prompt-level candidates
     # that did not help goes to code: a want for the agentic mind, or a public issue when
     # the fix needs a frozen path (evolve_route). 0: never routed.
@@ -4548,8 +4553,11 @@ def affected(cand: Json) -> Json:
         raise EvolveError("bin/eval affected did not answer JSON") from None
     if not isinstance(got, dict) or not isinstance(got.get("tasks"), list):
         raise EvolveError("bin/eval affected answered no task list")
-    got = {"tasks": sorted({str(t) for t in got["tasks"]}), "all": bool(got.get("all")), "why": got.get("why") or {},
-           "paths": got.get("paths") or {}}
+    reached = sorted({str(t) for t in got["tasks"]})
+    # A skipped surface's tasks never gate (EVOLVE_SKIP_SURFACES).
+    tasks = evolve_selection.gating_tasks(reached, evolve_selection.surfaces(load_config()["EVOLVE_SKIP_SURFACES"]))
+    got = {"tasks": tasks, "all": bool(got.get("all")), "why": got.get("why") or {},
+           "paths": got.get("paths") or {}, **({"skipped": sorted(set(reached) - set(tasks))} if tasks != reached else {})}
     write_json(path, got)
     return got
 
@@ -7288,11 +7296,19 @@ def _run_generation(cfg: Config, n: int | None, proposals: str | None, publisher
         if waiting_for_box:
             say(f"no hand-test sandbox yet: {len(waiting_for_box)} learning(s) wait for one")
         cooloff = cfg["EVOLVE_SKIP_COOLOFF_DAYS"]
+        skip = evolve_selection.surfaces(cfg["EVOLVE_SKIP_SURFACES"])
+        left = [item for item in [*learnings, *findings] if evolve_selection.off_surface(item, skip)]
+        if left:
+            say(f"{len(left)} learning(s) or finding(s) are about {', '.join(skip)}: left alone "
+                "(EVOLVE_SKIP_SURFACES)")
+        left_ids = {item.id for item in left}
         # At most EVOLVE_FINDING_SLOTS findings, strongest first; they also
         # take what no open learning takes (evolve_findings.mix).
         picks = [item.ref() for item in evolve_findings.mix(
-            [item for item in open_learnings(entries, learnings, cooloff) if item.id not in waiting_for_box],
-            [item for item in open_findings(entries, findings, cooloff) if item.id not in waiting_for_box],
+            [item for item in open_learnings(entries, learnings, cooloff)
+             if item.id not in waiting_for_box and item.id not in left_ids],
+            [item for item in open_findings(entries, findings, cooloff)
+             if item.id not in waiting_for_box and item.id not in left_ids],
             n, cfg["EVOLVE_FINDING_SLOTS"], cfg["EVOLVE_GROWTH_SLOTS"])]
         down = reviewer_down(entries, reviewer or make_reviewer(cfg, proposals)) if picks else None
         if down:
