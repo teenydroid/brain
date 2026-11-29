@@ -660,6 +660,33 @@ class ReflectTest(unittest.TestCase):
         self.assertEqual(self.retired(), [])
         self.assertTrue((self.root / "state" / "reflect" / "last.at").exists())
 
+    def test_a_retire_merged_into_a_dropped_edit_is_dropped_too(self):
+        (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)
+        self.answer({"ops": [{"op": "edit", "id": "m99", "text": "all of it"},
+                             {"op": "retire", "id": "m2", "reason": "merged into m99"}], "diary": "d"})
+        got = self.reflect()
+        self.assertTrue(got["ok"], got)
+        self.assertEqual([s["n"] for s in got["skipped"]], [1, 2])
+        self.assertEqual(self.retired(), [])
+        self.assertIn("[m2]", self.page())
+
+    def test_an_operation_kind_that_is_not_a_string_is_dropped_not_a_crash(self):
+        (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)
+        self.answer({"ops": [{"op": []}, {"op": {}},
+                             {"op": "add", "section": "people", "text": "cleo"}], "diary": "d"})
+        got = self.reflect()
+        self.assertTrue(got["ok"], got)
+        self.assertEqual([s["n"] for s in got["skipped"]], [1, 2])
+        self.assertIn("] cleo\n", self.page())
+
+    def test_a_broken_last_answer_with_the_diary_first_is_still_salvaged(self):
+        (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)
+        self.answer('{"diary":"a day","ops":[{"op":"add","section":"people","text":"cleo"}],}')
+        got = self.reflect()
+        self.assertEqual((got["ok"], got["how"]), (True, "salvaged"), got)
+        self.assertIn("] cleo\n", self.page())
+        self.assertIn("a day", (self.root / "state" / "diary" / "2026-09-14.md").read_text())
+
     def test_a_raw_line_break_inside_a_string_is_read_the_first_time(self):
         (self.brain / "MEMORY.md").write_text(MIGRATED_PAGE)
         self.answer('{"ops": [{"op": "add", "section": "people", "text": "cleo"}], "diary": "cleo came.\n\nthen rain."}')
