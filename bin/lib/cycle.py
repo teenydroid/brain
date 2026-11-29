@@ -203,8 +203,10 @@ def stage_synthesize(day: Path, date: str, ctx: Json) -> None:
 
 def stage_file(day: Path, date: str, ctx: Json) -> None:
     prev = read_json(day / "facts" / "last_cycle.json", {}) or {}
+    partial_path = day / "filed.partial.json"
     filed = cycle_file.file_plan(read_json(day / "plan.json"), date, REPO, ROOT, STATE / "hands.db",
-                                 prev if prev.get("cycle") else None, gh=ctx["gh"], dry_run=ctx["dry_run"])
+                                 prev if prev.get("cycle") else None, gh=ctx["gh"], dry_run=ctx["dry_run"],
+                                 partial=read_json(partial_path), save=lambda part: write_json(partial_path, part))
     if ctx["dry_run"]:
         write_json(day / "filed.dry.json", filed)
         say(f"file (dry run): {len(filed['issues'])} issue(s) in filed.dry.json, "
@@ -263,6 +265,13 @@ def slug(title: str) -> str:
 
 def implement_one(issue: Json, day: Path, ctx: Json) -> Json:
     n = issue["number"]
+    # The issue waited in the queue: a person may have claimed it since stage_implement chose it.
+    fresh = json.loads(ctx["gh"](["issue", "view", str(n), "--repo", REPO, "--json",
+                                  "title,body,comments,labels,assignees,createdAt,closedByPullRequestsReferences"]))
+    why = claimable({**fresh, "number": n}, ctx["now"], os.environ.get("GITHUB_USER", "teenydroid")) or (
+        "a pull request is open" if linked_prs(ctx["gh"], n) else None)
+    if why:
+        return {"issue": n, "outcome": "no_pr", "why": why}
     branch = f"teeny/evo-{n}-{slug(issue['title'])}"
     wt = WORK.parent / f"brain-evo-{n}"
     git = lambda *a, cwd=WORK: subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True,  # noqa: E731
@@ -275,7 +284,7 @@ def implement_one(issue: Json, day: Path, ctx: Json) -> Json:
     if made.returncode != 0:
         return {"issue": n, "outcome": "error", "error": made.stderr[:300]}
     git("submodule", "update", "--init", "--recursive", "-q", cwd=wt)
-    full = json.loads(ctx["gh"](["issue", "view", str(n), "--repo", REPO, "--json", "title,body,comments"]))
+    full = fresh
     prompt = prompt_file("implement", issue=str(n), repo=REPO, branch=branch, worktree=str(wt),
                          title=full.get("title", ""), body=(full.get("body") or "")[:12000],
                          comments=json.dumps([{"author": (c.get("author") or {}).get("login"),

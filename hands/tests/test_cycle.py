@@ -139,8 +139,25 @@ class PrivacyTest(unittest.TestCase):
         self.assertEqual(names, ["carolyn_q"])
         self.assertEqual(quotes, ["a secret message"])
 
-    def test_no_records_file_is_empty_not_an_error(self):
-        self.assertEqual(cycle_file.private_records(Path("/nonexistent/hands.db")), ([], []))
+    def test_no_records_file_is_an_error_not_an_empty_answer(self):
+        with self.assertRaises(cycle_file.RecordsUnavailable):
+            cycle_file.private_records(Path("/nonexistent/hands.db"))
+
+    def test_a_handle_in_a_code_span_or_fence_is_still_refused(self):
+        self.assertIsNotNone(self.check("ask `@somebody` about it"))
+        self.assertIsNotNone(self.check("```\n@somebody\n```"))
+
+    def test_old_private_messages_are_all_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "hands.db"
+            con = sqlite3.connect(db)
+            con.execute("CREATE TABLE x_dm_messages (text TEXT)")
+            con.executemany("INSERT INTO x_dm_messages VALUES (?)", [("old words " * 4,)] +
+                            [(f"message {i}",) for i in range(1500)])
+            con.commit()
+            con.close()
+            _, quotes = cycle_file.private_records(db)
+        self.assertEqual(len(quotes), 1501)
 
 
 class DuplicateTest(unittest.TestCase):
@@ -169,9 +186,64 @@ class FrozenTest(unittest.TestCase):
 
 
 class FileTest(unittest.TestCase):
-    def file(self, plan, gh, prev=None, dry_run=False):
-        return cycle_file.file_plan(plan, "2026-11-30", "teenydroid/brain", REPO, Path("/nonexistent/hands.db"),
-                                    prev, gh=gh, dry_run=dry_run)
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "hands.db"
+        sqlite3.connect(self.db).close()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def file(self, plan, gh, prev=None, dry_run=False, **kw):
+        return cycle_file.file_plan(plan, "2026-11-30", "teenydroid/brain", REPO, self.db,
+                                    prev, gh=gh, dry_run=dry_run, **kw)
+
+    def test_a_live_run_stops_when_the_records_cannot_be_read(self):
+        self.db = Path("/nonexistent/hands.db")
+        gh = FakeGh()
+        with self.assertRaises(cycle_file.RecordsUnavailable):
+            self.file({"items": [item()]}, gh)
+        self.assertEqual(gh.made("issue create"), [])
+        self.assertTrue(self.file({"items": [item()]}, FakeGh(), dry_run=True)["privacy_records"]["unavailable"])
+
+    def test_a_scorecard_alone_still_sets_up_the_label_and_milestone(self):
+        dup = json.dumps([{"number": 5, "title": item()["title"], "body": ""}])
+        gh = FakeGh({"issue list": dup})
+        plan = {"items": [item()], "scorecard": [{"issue": 801, "verdict": "worked"}]}
+        self.file(plan, gh)
+        setup = [c for c in gh.calls if c[:2] in (["label", "create"], ["api", "repos/teenydroid/brain/milestones"])]
+        self.assertTrue(setup)
+        self.assertLess(gh.calls.index(setup[0]), gh.calls.index(gh.made("issue create")[0]))
+
+    def test_a_scorecard_name_with_an_accent_is_still_caught(self):
+        gh = FakeGh()
+        plan = {"items": [item()], "scorecard": [{"issue": 801, "verdict": "worked", "note": "thanks Bobalic\u00e9"}]}
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE people_promises (who TEXT)")
+        con.execute("INSERT INTO people_promises VALUES ('Bobalic\u00e9')")
+        con.commit()
+        con.close()
+        out = self.file(plan, gh)
+        self.assertEqual(out["scorecard"], [])
+        self.assertNotIn("Bobalic", json.dumps(gh.calls, ensure_ascii=False))
+
+    def test_a_retry_adopts_the_issues_an_interrupted_run_created(self):
+        class Boom(FakeGh):
+            def __call__(self, args):
+                if " ".join(args[:2]) == "issue create" and self.next_issue == 901:
+                    raise RuntimeError("github fell over")
+                return super().__call__(args)
+        saved = []
+        two = {"items": [item(), item(title="Count quote replies in my stats", files=["home/tools/q/run.py"])]}
+        with self.assertRaises(RuntimeError):
+            self.file(two, Boom(), save=saved.append)
+        self.assertEqual([r["number"] for r in saved[-1]["issues"]], [901])
+        gh = FakeGh({"issue list": json.dumps([{"number": 901, "title": item()["title"], "body": ""}])})
+        gh.next_issue = 901
+        out = self.file(two, gh, partial=saved[-1], save=saved.append)
+        self.assertEqual([i["number"] for i in out["issues"]], [901, 902])
+        self.assertEqual(len(gh.made("issue create")), 2)  # the second item and the tracking issue
+        self.assertEqual(out["duplicates"], [])
 
     def test_files_issues_a_tracking_issue_and_labels(self):
         gh = FakeGh()
@@ -279,6 +351,19 @@ class ClaimTest(unittest.TestCase):
         mine = self.issue(comments=[{"author": {"login": "teenydroid"}, "body": "I'll take it",
                                      "createdAt": "2026-11-27T05:00:00Z"}])
         self.assertIsNone(cycle.claimable(mine, self.at("2026-11-28T05:00:00Z"), "teenydroid"))
+
+    def test_a_claim_made_while_it_queued_stops_the_agent(self):
+        calls = []
+
+        def gh(args):
+            calls.append(args)
+            return json.dumps(self.issue(assignees=[{"login": "someone"}]))
+
+        ran = []
+        ctx = {"gh": gh, "now": self.at("2026-12-10T00:00:00Z"), "claude": lambda *a, **k: ran.append(1)}
+        out = cycle.implement_one({"number": 9, "title": "t"}, Path("/nonexistent"), ctx)
+        self.assertEqual(out, {"issue": 9, "outcome": "no_pr", "why": "assigned"})
+        self.assertEqual(ran, [])
 
     def test_frozen_or_assigned_is_never_taken(self):
         now = self.at("2026-12-10T00:00:00Z")

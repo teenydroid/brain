@@ -38,7 +38,7 @@ few things, and file them in the open, where anyone can help.
 | Stage | Who | Writes (in `state/cycles/<date>/`) |
 |---|---|---|
 | gather | code (`bin/lib/cycle_gather.py`) | `facts/`: read-only snapshots: the doctor, cron failures, my mind's wakes, what my hands wrote, my notes, stats, goals, the old loop's status, GitHub, the last cycle's issues |
-| audit | Claude Code (Sonnet), read-only tools, up to 80 turns (`brain/cycle/audit.md`) | `audit.md`: what happened, the last cycle's scorecard, progress, ranked gaps, baselines. **Private: it never leaves the box** |
+| audit | Claude Code (Sonnet), read-only tools, up to 80 turns (`brain/cycle/audit.md`) | `audit.md`: what happened, the last cycle's scorecard, progress, ranked gaps, baselines. **Private: nothing in it is ever published.** Its text does go to the hosted model that reads it next (Anthropic, through `claude`), like every other model call of mine |
 | synthesize | Claude Code (Opus), no tools, 1–2 turns (`brain/cycle/synthesize.md`) | `plan.json`: 4–5 items, each with a problem, a change, files, acceptance tests and a metric (baseline, target, by when) |
 | file | code (`bin/lib/cycle_file.py`) | `filed.json`: one open issue per item on teenydroid/brain, a tracking issue (pinned), a `cycle-<date>` milestone |
 | implement | Claude Code (Opus), one worktree per issue, 2 at a time (`brain/cycle/implement.md`) | `implemented.json`: a pull request from `teeny/evo-<n>-<slug>` for each earlier issue nobody claimed |
@@ -58,7 +58,10 @@ How each stage works:
   - an @handle that isn't mine;
   - a link outside my guard's allowlist;
   - a name from my people records;
-  - eight words in a row of a message someone sent me.
+  - eight words in a row of a message someone sent me (any message, not only recent ones).
+
+  Handles are checked inside code spans too. If I can't read `hands.db`, a
+  live run stops instead of filing on the pattern checks alone.
 
   A refused item is logged by reason, never by its text.
 - **Frozen paths.** An item that needs a frozen path is filed with
@@ -68,6 +71,8 @@ How each stage works:
   That scorecard closes the last tracking issue and opens the next one. The
   milestones are the record of how I grew.
 - **Running it.** It runs on the host, from the teeny user's crontab:
+  `mkdir -p ~/teeny/state/cycles` first, because the shell opens the log
+  before `bin/cycle` starts; then
   `0 6 * * * ~/teeny/bin/cycle run >> ~/teeny/state/cycles/cron.log 2>&1`.
   It doesn't run in the spine, because it needs `claude`, `gh` and worktrees
   under `~/work/brain`. Each stage writes its own file, and a run resumes at

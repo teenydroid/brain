@@ -37,6 +37,10 @@ LABELS = {
     "evolve:tracking": ("1d76db", "One evolve cycle's tracking issue"),
 }
 # Logins and handles that are mine or the lab's and may appear in public.
+# Names after an @ that are code, not people.
+CODE_HANDLES = {"property", "staticmethod", "classmethod", "dataclass", "abstractmethod", "cached_property",
+                "override", "overload", "wraps", "contextmanager", "lru_cache", "cache", "fixture", "mark",
+                "patch", "types", "param", "returns", "return", "see", "since", "deprecated"}
 OWN_HANDLES = {"teenydroid", "teeny", "tinyhumanai", "tinyhumansai", "tinyhumans"}
 
 
@@ -130,9 +134,10 @@ def private(text: str, names: Iterable[str] = (), quotes: Iterable[str] = (),
             return "a wallet address or key"
     if _TOKEN.search(text):
         return "something shaped like a token"
-    prose = _CODE.sub(" ", text)
-    for m in _HANDLE.finditer(prose):
-        if m.group(1).lower() not in OWN_HANDLES:
+    # Look in code spans too: a handle in backticks is still public. Only the
+    # decorators and tags code really uses are let through.
+    for m in _HANDLE.finditer(text):
+        if m.group(1).lower() not in OWN_HANDLES | CODE_HANDLES:
             return "an @handle that is not mine"
     allow = _allowlist() if allow is None else tuple(allow)
     for url in _URL.findall(text):
@@ -151,17 +156,22 @@ def private(text: str, names: Iterable[str] = (), quotes: Iterable[str] = (),
     return None
 
 
+class RecordsUnavailable(RuntimeError):
+    """hands.db could not be read, so the name and quotation checks cannot run."""
+
+
 def private_records(hands_db: Path) -> tuple[list[str], list[str]]:
-    """People's handles and names, and the last messages people sent me, from
-    hands.db (read-only). Empty when it cannot be read: then only the pattern
-    checks hold, which the caller logs."""
+    """People's handles and names, and every message people sent me, from
+    hands.db (read-only). Raises RecordsUnavailable when it cannot be read:
+    without it only the pattern checks would hold, and a live run must not
+    publish on those alone."""
     import sqlite3
     names: set[str] = set()
     quotes: list[str] = []
     try:
         con = sqlite3.connect(f"file:{hands_db}?mode=ro", uri=True, timeout=10)
-    except sqlite3.Error:
-        return [], []
+    except sqlite3.Error as e:
+        raise RecordsUnavailable(f"hands.db cannot be opened: {e}") from e
     with con:
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for table, cols in (("people_promises", ("who",)), ("x_dm_conversations", ("handle", "username", "name")),
@@ -174,7 +184,7 @@ def private_records(hands_db: Path) -> tuple[list[str], list[str]]:
                     names.update(str(r[0]) for r in con.execute(f"SELECT DISTINCT {col} FROM {table}") if r[0])
         if "x_dm_messages" in tables:
             quotes.extend(str(r[0]) for r in con.execute(
-                "SELECT text FROM x_dm_messages WHERE text IS NOT NULL ORDER BY rowid DESC LIMIT 1000"))
+                "SELECT text FROM x_dm_messages WHERE text IS NOT NULL"))
     return sorted(names), quotes
 
 
@@ -324,17 +334,28 @@ def create_issue(gh: Gh, repo: str, title: str, body: str, labels: list[str], mi
 
 
 def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev: Json | None,
-              gh: Gh = gh_cli, dry_run: bool = False) -> Json:
-    """Files the plan; answers what filed.json records."""
+              gh: Gh = gh_cli, dry_run: bool = False, partial: Json | None = None,
+              save: Callable[[Json], None] | None = None) -> Json:
+    """Files the plan; answers what filed.json records. `save` is called with
+    what is filed so far after each issue is created, and `partial` is what an
+    earlier, interrupted run saved: its issues are adopted, not filed twice."""
     items, problems = validate(plan)
-    names, quotes = private_records(hands_db)
+    try:
+        names, quotes = private_records(hands_db)
+        unavailable = False
+    except RecordsUnavailable:
+        if not dry_run:
+            raise
+        names, quotes, unavailable = [], [], True  # a dry run writes nothing, so it may go on and say so
     # A dry run still reads (it only never writes), so it shows the same
     # duplicates a real run would drop.
     open_issues = json.loads(gh([
         "issue", "list", "--repo", repo, "--state", "open", "--label", "evolve:cycle", "--limit", "100",
         "--json", "number,title,body"]) or "[]")
     out: Json = {"cycle": cycle, "dry_run": dry_run, "problems": problems, "issues": [], "refused": [],
-                 "duplicates": [], "privacy_records": {"names": len(names), "quotes": len(quotes)}}
+                 "duplicates": [], "privacy_records": {"names": len(names), "quotes": len(quotes),
+                                     "unavailable": unavailable}}
+    adopted = {r["title"]: r for r in (partial or {}).get("issues", []) if r.get("number")}
     keep = []
     for item in items:
         text = "\n".join([item["title"], item["problem"], item["change"], *item["files"], *item["acceptance"],
@@ -342,6 +363,9 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
         why = private(text, names, quotes)
         if why:
             out["refused"].append({"title_words": len(item["title"].split()), "reason": why})
+            continue
+        if item["title"] in adopted:
+            keep.append(item)
             continue
         dup = duplicate_of(item, open_issues)
         if dup:
@@ -352,9 +376,9 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
     summary = str(plan.get("summary") or "") if isinstance(plan, dict) else ""
     if summary and private(summary, names, quotes):
         summary = ""
-    scorecard = [s for s in scorecard if not private(json.dumps(s), names, quotes)]
+    scorecard = [s for s in scorecard if not private(json.dumps(s, ensure_ascii=False), names, quotes)]
     label_cycle = f"cycle:{cycle}"
-    if not dry_run and keep:
+    if not dry_run and (keep or scorecard):
         ensure_labels(gh, repo, [label_cycle])
         ensure_milestone(gh, repo, f"cycle-{cycle}")
     for item in keep:
@@ -369,8 +393,12 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
                   "metric": item["metric"], "files": item["files"]}
         if dry_run:
             record["body"] = body
+        elif item["title"] in adopted:
+            record = adopted[item["title"]]
         else:
             record["number"] = create_issue(gh, repo, item["title"], body, labels, f"cycle-{cycle}")
+            if save:
+                save({"issues": [*out["issues"], record]})
         out["issues"].append(record)
     if keep or scorecard:
         body = tracking_body(cycle, [i for i in out["issues"] if i.get("number")] if not dry_run
@@ -379,8 +407,12 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
         if dry_run:
             out["tracking_body"] = body
         else:
-            n = create_issue(gh, repo, f"Evolve cycle {cycle}", body, ["evolve:tracking", label_cycle],
-                             f"cycle-{cycle}")
+            n = (partial or {}).get("tracking")
+            if not n:
+                n = create_issue(gh, repo, f"Evolve cycle {cycle}", body, ["evolve:tracking", label_cycle],
+                                 f"cycle-{cycle}")
+                if save:
+                    save({"issues": out["issues"], "tracking": n})
             out["tracking"] = n
             try:
                 gh(["issue", "pin", str(n), "--repo", repo])
