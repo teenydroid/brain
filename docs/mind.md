@@ -63,6 +63,12 @@ reply` (the guard, the voice check, the posting rules, DRY_RUN); a refusal
 that asks for a rewrite gets one more turn in the same session, told why.
 Run records: `state/x-replies/runs.jsonl`.
 
+Since 2026-11-29 a run answers only mentions under a day old (`MAX_AGE_HOURS`;
+older ones are marked skipped, "too old to answer"), at most three replies to
+one author a UTC day (`PER_AUTHOR_PER_DAY`), and nothing once the day's
+replies reach the hand's `X_REPLIES_MAX_PER_DAY` (50). A two-week backlog had
+gone out at 129 replies before 10:00Z that day, 27 of them to one account.
+
 Before this the wake answered mentions from a 90-character excerpt in its
 inbox-pass block, between grepping its notes, and three paths could answer
 the same mention. OpenClaw's own X channel plugin was looked at and left off:

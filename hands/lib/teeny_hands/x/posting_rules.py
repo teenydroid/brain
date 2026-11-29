@@ -13,6 +13,11 @@ guard and before DRY_RUN; nothing else in the hand posts.
   their own lane (below), so a quote never shuts a studio slot.
 - At most `X_POSTS_MAX_PER_DAY` original posts a UTC day (3 by default).
   Quotes and replies to mentions are not counted.
+- At most `X_REPLIES_MAX_PER_DAY` replies a UTC day (50 by default; 0
+  stops replying), every reply path counted (`check_reply_cap`, rule
+  `reply_cap`). On 2026-11-29 a two-week backlog of mentions went out at
+  129 replies before 10:00Z, against 17-50 a day the week before, and that
+  many replies reads as a bot.
 - The quote lane (`check_gap` and `check_daily_cap` with kind `quote`): a
   quote of a post goes out at least `QUOTE_MIN_GAP_HOURS` (3) after the
   previous quote, less the same tolerance, at least
@@ -99,6 +104,7 @@ DEFAULT_POST_MIN_GAP_HOURS = 5.0
 #: one quote to the next (QUOTE_MIN_GAP_HOURS), and the minutes a quote waits
 #: after the newest original post (QUOTE_AFTER_POST_MINUTES).
 DEFAULT_QUOTES_MAX_PER_DAY = 2
+DEFAULT_REPLIES_MAX_PER_DAY = 50
 DEFAULT_QUOTE_MIN_GAP_HOURS = 3.0
 DEFAULT_QUOTE_AFTER_POST_MINUTES = 45.0
 #: The ledger kinds of each lane: a thread's head is kind `post`; its
@@ -506,6 +512,32 @@ def quotes_today(conn: sqlite3.Connection) -> int:
     now = hand.now()
     return int(conn.execute(f"SELECT count(*) FROM x_posts WHERE {LANE_ROWS['quote']} AND created_at >= ?",
                             (now - (now % 86400.0),)).fetchone()[0])
+
+
+def replies_today(conn: sqlite3.Connection) -> int:
+    """Replies in the own-post ledger this UTC day."""
+    now = hand.now()
+    return int(conn.execute("SELECT count(*) FROM x_posts WHERE kind = 'reply' AND created_at >= ?",
+                            (now - (now % 86400.0),)).fetchone()[0])
+
+
+def reply_cap() -> int:
+    """`X_REPLIES_MAX_PER_DAY`: replies a UTC day, 50 unless it says otherwise."""
+    return int(number_setting("X_REPLIES_MAX_PER_DAY", DEFAULT_REPLIES_MAX_PER_DAY, 0, 1000))
+
+
+def check_reply_cap(conn: sqlite3.Connection) -> None:
+    """Refuses a reply once today's (UTC) are at `reply_cap()`. Run under the
+    replying lock with the pacing, before DRY_RUN, like every rule."""
+    cap, sent = reply_cap(), replies_today(conn)
+    if sent >= cap:
+        raise hand.Refused(
+            f"{sent} repl{'y' if sent == 1 else 'ies'} went out today (UTC) and the cap is {cap}. Nothing was "
+            "published; replies start again tomorrow.",
+            rule="reply_cap",
+            sent_today=sent,
+            cap=cap,
+        )
 
 
 def quote_cap() -> int:
