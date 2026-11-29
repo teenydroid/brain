@@ -354,11 +354,11 @@ def _land(conn, job: Mapping[str, Any], reply: Any) -> Json:
     status = "posted" if funded else "draft"
     extra = max(0, (found["total"] or 0) - job["total_cents"])
     with hand.transaction(conn):
-        # A post sent again on a later day spends on that day: it is counted from now.
-        moved = {"at": hand.now()} if job["at"] < hand.day_start() else {}
+        # A post spends when it lands, so the day and the 30-day window count it from now (a post sent
+        # again on a later day lands on that day).
         store.update(conn, job["id"], status=status, bounty_id=str(found["id"]), url=found["url"],
                      pay_url=found["pay_url"], posted_at=hand.now() if funded else None,
-                     extra_cents=job["extra_cents"] + extra, **moved)
+                     extra_cents=job["extra_cents"] + extra, at=hand.now())
         if extra:
             store.charge(conn, job["id"], "post", extra)
     if extra:
@@ -944,7 +944,9 @@ def _follow(conn, job: Mapping[str, Any], rules: settings.Rent) -> Json:
         found = _bounty(api.tool("get_bounty", {"bountyId": job["bounty_id"]}))
         if found["status"] == "open" and found["funding"] in (None, "funded"):
             with hand.transaction(conn):
-                store.update(conn, job["id"], status="posted", posted_at=hand.now())
+                # A draft spends when it is funded: counted from now, so one funded after its 30 days
+                # still counts against this month.
+                store.update(conn, job["id"], status="posted", posted_at=hand.now(), at=hand.now())
             return {"funded": True}
         if found["status"] in BOUNTY_OVER:
             with hand.transaction(conn):

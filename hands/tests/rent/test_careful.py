@@ -81,6 +81,23 @@ class MonthTest(Scratch):
         self.assertIn("budget is spent", caught.exception.reason)
         self.assertEqual(len(self.rah.calls), calls)
 
+    def test_a_draft_counts_from_when_it_is_funded(self) -> None:
+        self.rah.on("create_bounty", lambda a: create_bounty(2360)(a) if a.get("dryRun") else
+                    {"id": "b2", "status": "draft", "funding": {"status": "unfunded"}})
+        actions.post(dict(GOOD))
+        # Funded 31 days later: the money left then, so this month counts it.
+        self.at(T0 + 31 * DAY)
+        self.rah.on("get_bounty", {"id": "b2", "status": "open", "funding": {"status": "funded"}})
+        self.rah.on("list_applications", {"data": []})
+        actions.poll()
+        self.assertEqual(self.jobs()[0]["status"], "posted")
+        self.assertEqual(actions.status()["spent_month_cents"], 2360)
+
+    def test_a_post_counts_from_when_it_lands(self) -> None:
+        actions.post(dict(GOOD))
+        [job] = self.jobs()
+        self.assertEqual(job["at"], job["posted_at"])
+
     def test_status_shows_the_month(self) -> None:
         actions.post(dict(GOOD))
         out = actions.status()
