@@ -15,7 +15,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
-import { maskSecrets, picturePaths, savePicture } from "./browser.js";
+import { keepPagePicture, maskSecrets, PICTURED_ACTIONS, picturePaths, savePicture } from "./browser.js";
 import { Guardrails } from "./guard.js";
 import { parsePolicy } from "./policy.js";
 import { threadContext, wakeContext } from "./wake.js";
@@ -72,10 +72,24 @@ export default definePluginEntry({
           return;
         }
         const policy = guard?.policy;
-        if (!policy?.picturesDir || tool !== "browser") return;
-        if ((event.params as { action?: unknown } | undefined)?.action !== "screenshot") return;
+        if (!policy?.picturesDir || tool !== "browser" || !guard) return;
+        const params = (event.params ?? {}) as { action?: unknown; targetId?: unknown; request?: { targetId?: unknown } };
+        // The operator's browser: a picture of the page after each open and each act, taken here, as OpenHuman's
+        // browser did. Detached, so the agent's next step never waits for it; never of a page a password was typed into.
+        const profile = ctx.agentId ? policy.agents[ctx.agentId]?.browser?.profile : undefined;
+        const cdpUrl = profile ? policy.pictureCdp?.[profile] : undefined;
+        if (cdpUrl) {
+          if (typeof params.action !== "string" || !PICTURED_ACTIONS.includes(params.action)) return;
+          const target = typeof params.targetId === "string" ? params.targetId : typeof params.request?.targetId === "string" ? params.request.targetId : undefined;
+          const tabs = policy.openclaw && profile ? { ...policy.openclaw, profile } : undefined;
+          void keepPagePicture({ cdpUrl, targetId: target, dir: policy.picturesDir, keep: policy.picturesKeep, state: guard.browserState, denyFile: policy.browserDenyFile, ...(tabs ? { tabs } : {}) }).catch((e: unknown) => {
+            api.logger.debug?.(`teeny-guardrails: no picture of the page: ${e instanceof Error ? e.message : String(e)}`);
+          });
+          return;
+        }
+        if (params.action !== "screenshot") return;
         // Never keep a picture of a page a password was just typed into.
-        if (guard && guard.browserState.secrets.size > 0) return;
+        if (guard.browserState.secrets.size > 0) return;
         for (const path of picturePaths(event.result)) {
           try {
             savePicture(policy.picturesDir, path, policy.picturesKeep);

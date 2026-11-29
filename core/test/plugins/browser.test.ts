@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { hostOnList, judgeAllowedFetch, judgeUrl, maskSecrets, openclawLiveUrl, pickTab, pictureName, picturePaths, prunePictures, readHostList, savePicture } from "../../plugins/teeny-guardrails/browser.js";
+import { hostOnList, judgeAllowedFetch, judgeUrl, keepPagePicture, maskSecrets, openclawLiveUrl, pickTab, pictureName, picturePaths, prunePictures, readHostList, savePicture, savePictureBytes } from "../../plugins/teeny-guardrails/browser.js";
 import { blocked, makeFixture, rewritten, write } from "./fixture.js";
 
 const call = (f: ReturnType<typeof makeFixture>, agent: string, params: Record<string, unknown>, session = "s1") =>
@@ -307,5 +307,63 @@ describe("review findings: the browser", () => {
       expect(judgeUrl(u, join(f.root, "deploy/browser-deny.txt")).reason, u).toMatch(/not a public address/);
     }
     void deny;
+  });
+});
+
+describe("pictures of the operator's pages", () => {
+  const PNG = Buffer.from("\x89PNG picture").toString("base64");
+  const tabAt = (url: string) => async () => ({ url, png: async () => PNG, close: () => undefined });
+  const now = async () => undefined;
+
+  it("keeps a picture of the page after an action, whole, in the sink", async () => {
+    const f = makeFixture();
+    const dir = join(f.root, "pics");
+    const path = await keepPagePicture(
+      { cdpUrl: "http://127.0.0.1:18800", targetId: "t1", dir, keep: 24, state: f.guard.browserState, denyFile: join(f.root, "deploy/browser-deny.txt") },
+      { open: tabAt("https://huggingface.co/join"), sleep: now },
+    );
+    expect(path && readFileSync(path).toString()).toBe("\x89PNG picture");
+    expect(readdirSync(dir).some((n) => n.endsWith(".part"))).toBe(false);
+    expect(savePictureBytes(dir, PNG, 1)).toMatch(/\.png$/);
+    expect(readdirSync(dir)).toHaveLength(1);
+  });
+
+  it("never of a page a password was typed into, nor of a denied page; other pages still are", async () => {
+    const f = makeFixture({ fill: async () => "pw", liveUrl: async () => "https://example.org/login#top" });
+    const typed = { action: "act", targetId: "t1", request: { kind: "type", ref: "e1", text: "{{keychain:example.org}}" } };
+    expect(blocked(await call(f, "operator", typed, "pw"))).toBeUndefined();
+    const o = { cdpUrl: "http://127.0.0.1:18800", targetId: "t1", dir: join(f.root, "pics"), keep: 24, state: f.guard.browserState, denyFile: join(f.root, "deploy/browser-deny.txt") };
+    expect(await keepPagePicture(o, { open: tabAt("https://example.org/login"), sleep: now })).toBeUndefined();
+    expect(await keepPagePicture(o, { open: tabAt("https://x.com/home"), sleep: now })).toBeUndefined();
+    // the password page is only that page: once the site moves on, its pages are pictured again
+    expect(await keepPagePicture(o, { open: tabAt("https://example.org/welcome"), sleep: now })).toBeDefined();
+  });
+
+  it("only the operator's profile has a CDP endpoint to picture", () => {
+    const f = makeFixture();
+    expect(f.policy.pictureCdp).toEqual({ teeny: "http://127.0.0.1:18800" });
+    expect(f.agent("operator").browser?.profile).toBe("teeny");
+    expect(f.agent("mind").browser?.profile).toBe("view");
+  });
+});
+
+describe("the captcha tool's fence", () => {
+  const solve = (f: ReturnType<typeof makeFixture>, agent: string, params: Record<string, unknown> = {}) =>
+    f.guard.beforeToolCall({ toolName: "captcha", params }, { agentId: agent, sessionKey: "c", runId: `c-${Math.random()}` });
+
+  it("only the operator, and only on a page the browser may be on", async () => {
+    let live = "https://huggingface.co/join";
+    const f = makeFixture({ liveUrl: async () => live });
+    expect(blocked(await solve(f, "operator", { targetId: "t1" }))).toBeUndefined();
+    for (const agent of ["mind", "worker", "babysitter", "evolver"]) expect(blocked(await solve(f, agent)), agent).toMatch(/no captcha tool|holds no tools/);
+    live = "https://x.com/i/flow/login";
+    expect(blocked(await solve(f, "operator", { targetId: "t1" }))).toMatch(/may not be on/);
+    const g = makeFixture({ liveUrl: async () => { throw new Error("no answer"); } });
+    expect(blocked(await solve(g, "operator"))).toMatch(/could not confirm which page/);
+  });
+
+  it("refuses an agent that holds captcha without the operator's browser", async () => {
+    const f = makeFixture({ defs: (defs) => defs.map((d) => (d.id === "worker" ? { ...d, tools: [...d.tools, "captcha"] } : d)) });
+    expect(blocked(await solve(f, "worker"))).toMatch(/only the browser operator/);
   });
 });
