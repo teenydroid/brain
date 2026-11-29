@@ -53,7 +53,7 @@ class CliTest(Scratch):
         self.assertEqual(self.run_gh()[0], 1)
         self.gh.route("GET", "/user", {"message": "Bad credentials"}, status=401)
         code, out = self.run_gh("whoami")
-        self.assertEqual((code, out["error"]), (1, "GitHub answered 401: Bad credentials"))
+        self.assertEqual((code, out["error"]), (1, "GitHub GET /user answered 401: Bad credentials"))
 
     def test_the_issue_verbs(self):
         self.configure(DRY_RUN="1")

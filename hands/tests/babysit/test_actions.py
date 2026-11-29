@@ -224,6 +224,22 @@ class SweepTest(WriteScratch):
         self.assertEqual(len(out["triaged"]), 1)
         self.assertTrue(out["merged"][0]["merged"])
 
+    def test_a_pull_request_the_token_cannot_label_is_skipped_and_recorded(self):
+        self.configure(BABYSIT="1")
+        self.pull_request()
+        self.gh.route("GET", f"/repos/{DIARY}/pulls", [])
+        self.gh.route("POST", f"/repos/{REPO}/issues/7/labels", {"message": "Resource not accessible"}, status=403)
+        out = actions.sweep()
+        self.assertEqual(out["errors"][0]["skipped"], f"POST /repos/{REPO}/issues/7/labels")
+        conn = ledger.connect()
+        try:
+            rows = [(r["verb"], r["number"], json.loads(r["detail"])) for r in conn.execute(
+                "SELECT verb, number, detail FROM babysit_actions")]
+        finally:
+            conn.close()
+        self.assertEqual(rows, [("skipped", 7, {"method": "POST", "path": f"/repos/{REPO}/issues/7/labels",
+                                                "status": 403})])
+
 
 class CliTest(BabysitScratch):
     def run_babysit(self, *argv, body=None):

@@ -1,9 +1,12 @@
 """The GitHub REST client: the transport and the handful of calls Teeny uses.
 
 Nothing that leaves this module names a URL, a header or the token. An error
-says which status GitHub answered and GitHub's own short message for it,
-because a URL can carry a query the model wrote and a header carries the
-token. urllib's exceptions are not chained either: their repr names the URL.
+says the method and path it asked (`GET /repos/o/r/pulls/12/files`), which
+status GitHub answered and GitHub's own short message for it, never the host
+or the query, because a query can carry what the model wrote and a header
+carries the token; under `contents/` the file's path is cut too (a pull
+request names it). urllib's exceptions are not chained either: their repr
+names the URL.
 
 The raw writes here run no rule. The only way to one is
 `teeny_hands.gh.actions`, which runs the guard, the rules and DRY_RUN first.
@@ -59,11 +62,23 @@ def is_own(owner: str) -> bool:
 
 class GitHubError(hand.HandError):
     """A failed GitHub call. `status` is GitHub's HTTP status, or None when it
-    was not reached or answered something unreadable."""
+    was not reached or answered something unreadable. `method` and `path`
+    are the request's (`where`), when one was sent."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, method: str | None = None,
+                 path: str | None = None) -> None:
         super().__init__(message)
         self.status = status
+        self.method = method
+        self.path = path
+
+
+def where(path: str) -> str:
+    """A request's path as an error may name it: no query or fragment, and
+    nothing after `contents/`."""
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    head, cut, _ = path.partition("/contents/")
+    return head + "/contents/…" if cut else path
 
 
 def _message(body: bytes) -> str | None:
@@ -130,6 +145,7 @@ class GitHubApi:
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
         failure: GitHubError | None = None
         text = b""
+        asked = where(path)
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                 text = response.read()
@@ -139,11 +155,12 @@ class GitHubApi:
             except OSError:
                 error_body = b""
             message = _message(error_body)
-            failure = GitHubError(
-                f"GitHub answered {exc.code}: {message}" if message else f"GitHub answered {exc.code}", exc.code
-            )
+            said = f"GitHub {method} {asked} answered {exc.code}"
+            failure = GitHubError(f"{said}: {message}" if message else said, exc.code, method, asked)
         except (urllib.error.URLError, OSError, ValueError) as exc:
-            failure = GitHubError(f"could not reach GitHub ({type(getattr(exc, 'reason', exc)).__name__})")
+            failure = GitHubError(
+                f"could not reach GitHub for {method} {asked} ({type(getattr(exc, 'reason', exc)).__name__})",
+                None, method, asked)
         if failure is not None:
             raise failure
         if not text:
@@ -151,7 +168,7 @@ class GitHubApi:
         try:
             return json.loads(text)
         except (ValueError, UnicodeDecodeError):
-            raise GitHubError("GitHub sent something unreadable") from None
+            raise GitHubError(f"GitHub sent something unreadable for {method} {asked}", None, method, asked) from None
 
     def _path(self, *parts: str) -> str:
         return "/" + "/".join(urllib.parse.quote(part, safe="") for part in parts)

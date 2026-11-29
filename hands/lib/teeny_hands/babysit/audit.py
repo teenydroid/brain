@@ -70,6 +70,7 @@ pushed one cannot be reworded; bidi and tag characters block). Nothing is
 
 from __future__ import annotations
 
+import sys
 from typing import Any, Callable
 
 from .. import hand
@@ -568,12 +569,36 @@ def audit(repo: str, number: int, api: PullsApi | None = None) -> Json:
     return _Audit(repo, number, api or PullsApi()).run()
 
 
+#: What a call about one pull request may answer and only that pull request
+#: is skipped for: gone, or out of the token's reach.
+SKIP_STATUSES = (403, 404)
+
+
+def skip(repo: str, number: Any, exc: Exception, api: PullsApi) -> Json | None:
+    """One pull request's 403 or 404, logged and recorded (`skipped`, with
+    the request that answered it), as its entry in the queue; None for any
+    other error."""
+    if isinstance(exc, GitHubError) and exc.status in SKIP_STATUSES:
+        method, path, status = exc.method, exc.path, exc.status
+    elif isinstance(exc, hand.Refused) and exc.detail.get("rule") == "not_found":
+        # `pull` takes its 404 for no pull request.
+        owner, name, _ = policy.watched(repo)
+        method, path, status = "GET", api._p(owner, name, "pulls", str(number)), 404
+    else:
+        return None
+    print(f"hands/babysit: skipped {repo}#{number}: {exc}", file=sys.stderr)
+    ledger.record_action("skipped", repo, int(number), None, method=method, path=path, status=status)
+    return {"repo": repo, "number": number, "error": str(exc), "skipped": f"{method} {path}"}
+
+
 def queue(repo: str | None, max_results: int, api: PullsApi | None = None) -> Json:
-    """The watched repositories' open pull requests, each audited."""
+    """The watched repositories' open pull requests, each audited. One pull
+    request's error is its entry; the run fails only when every one failed."""
     api = api or PullsApi()
     targets = [policy.watched(repo)[2]] if repo else list(policy.repos())
     out = []
     skipped = []
+    first: Exception | None = None
     for target in targets:
         owner, name, full = policy.watched(target)
         try:
@@ -590,7 +615,14 @@ def queue(repo: str | None, max_results: int, api: PullsApi | None = None) -> Js
             try:
                 out.append(audit(full, int(pr["number"]), api))
             except (hand.Refused, hand.HandError) as exc:
-                out.append({"repo": full, "number": pr.get("number"), "error": str(exc)})
+                first = first or exc
+                out.append(skip(full, pr.get("number"), exc, api)
+                           or {"repo": full, "number": pr.get("number"), "error": str(exc)})
+    if out and all("error" in a for a in out):
+        said = f"every pull request failed ({len(out)}); the first: {first}"
+        if isinstance(first, GitHubError):
+            raise GitHubError(said, first.status, first.method, first.path)
+        raise hand.HandError(said)
     order = {v: i for i, v in enumerate(VERDICTS)}
     out.sort(key=lambda a: (order.get(a.get("verdict"), len(order)), a.get("repo"), a.get("number") or 0))
     counts: dict[str, int] = {}

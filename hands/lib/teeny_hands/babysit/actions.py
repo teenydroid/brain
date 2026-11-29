@@ -296,7 +296,8 @@ def sweep(max_results: int = 20, api: PullsApi | None = None) -> Json:
             errors.append({"repo": result["repo"], "number": result["number"], "refused": refused.reason,
                            **{k: v for k, v in refused.detail.items() if k in ("rule", "verdict")}})
         except hand.HandError as exc:
-            errors.append({"repo": result["repo"], "number": result["number"], "error": str(exc)})
+            errors.append(auditing.skip(result["repo"], result["number"], exc, api)
+                          or {"repo": result["repo"], "number": result["number"], "error": str(exc)})
     out: Json = {"counts": listed["counts"], "audited": len(listed["pulls"]), "triaged": triaged, "merged": merged,
                  "errors": errors}
     if judged is not None:

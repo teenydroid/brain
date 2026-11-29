@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from .support import TOKEN, Scratch
 from teeny_hands.gh import contributing, reads
-from teeny_hands.gh.client import GitHubApi, GitHubError, split_repo
+from teeny_hands.gh.client import GitHubApi, GitHubError, split_repo, where
 
 
 class ClientTest(Scratch):
@@ -19,10 +19,26 @@ class ClientTest(Scratch):
         with self.assertRaises(GitHubError) as caught:
             GitHubApi.from_settings().whoami()
         message = str(caught.exception)
-        self.assertEqual(message, "GitHub answered 401: Bad credentials")
+        self.assertEqual(message, "GitHub GET /user answered 401: Bad credentials")
         self.assertNotIn(TOKEN, message)
         self.assertNotIn("127.0.0.1", message)
         self.assertIsNone(caught.exception.__cause__)
+
+    def test_an_error_names_its_method_path_and_status_and_never_the_token(self):
+        self.gh.route("GET", "/repos/o/r/pulls/12/files", {"message": "Not Found"}, status=404)
+        with self.assertRaises(GitHubError) as caught:
+            GitHubApi.from_settings().call("GET", "/repos/o/r/pulls/12/files", [("page", "1"), ("token", TOKEN)])
+        error = caught.exception
+        self.assertEqual(str(error), "GitHub GET /repos/o/r/pulls/12/files answered 404: Not Found")
+        self.assertEqual((error.method, error.path, error.status), ("GET", "/repos/o/r/pulls/12/files", 404))
+        for leak in (TOKEN, "Bearer", "uthorization", "page=", "127.0.0.1"):
+            self.assertNotIn(leak, str(error))
+        self.assertIsNone(error.__cause__)
+
+    def test_the_path_an_error_names_has_no_query_and_no_file(self):
+        self.assertEqual(where(f"/search/issues?q={TOKEN}"), "/search/issues")
+        self.assertEqual(where("/repos/o/r/contents/a/ignore%20me.md"), "/repos/o/r/contents/…")
+        self.assertEqual(where("/repos/o/r/pulls/12"), "/repos/o/r/pulls/12")
 
     def test_needs_the_token(self):
         self.configure(GITHUB_TOKEN=None)
