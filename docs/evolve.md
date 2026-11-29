@@ -1069,8 +1069,29 @@ runway tier when the wallet is low) open learnings, in this order:
    new;
 5. the higher id (ids only grow), then page order (`pick_key`).
 
+A learning or finding about a surface in `EVOLVE_SKIP_SURFACES` (default
+`moltbook`) is never picked: its name in the item's id, kind, subject, text
+or files leaves it alone, and the run log says how many (`off_surface` in
+`bin/lib/evolve_selection.py`). The eval tasks drafting for that surface
+(`moltbook-*`) never gate a candidate either (`gating_tasks`; `affected`
+keeps them under `skipped`). The 2026-11-29 audit found 34 of 115 candidates
+and 9 of 22 merges were Moltbook housekeeping while nothing evolve ran aimed
+at X, where I grow.
+
 With no open learning or finding (and no waiting candidate) the run stops
 there: no evidence, no model turn, no generation directory.
+
+#### Prompt pages only shrink or hold
+
+A candidate that leaves the prompt pages every turn reads (`SOUL.md`,
+`CONTEXT.md`, `DRIVE.md`, `CHARTER.md`, `READER.md`) longer, in characters,
+than its base is sent back before the gate, with the round's finding
+`prompt-growth`: put the lesson in code, a hand, a cron job, a tool or a
+playbook, or replace words already on the page (`prompt_grew`). The same
+audit: all 22 merges were markdown, 10 of them a new "hard rule", and
+`SOUL.md` grew back from 7.7k to 16.2k characters in four days after a cut.
+A rule that only piles up makes every turn more careful and none of them
+better.
 
 ### 1b. Findings
 
@@ -2508,6 +2529,7 @@ the run. Settings that no longer exist (`EVOLVE_MAX_WINRATE_JUMP`,
 | `EVOLVE_CANDIDATES` | `4` | open learnings a generation takes, 1 to 8 |
 | `EVOLVE_FINDING_SLOTS` | `2` | of those, at most this many findings (1b), strongest first; findings also take what no open learning takes; 0 turns findings off, 0 to 8 |
 | `EVOLVE_GROWTH_SLOTS` | `1` | of the finding slots, at least this many go to growth findings (1b) when there are any, 0 to 8 |
+| `EVOLVE_SKIP_SURFACES` | `moltbook` | surfaces left alone, comma-separated: no learning or finding about one is picked, and its eval tasks never gate; `none` for none |
 | `EVOLVE_ROUTE_AFTER` | `2` | prompt-level candidates on a fix finding's family that did not help before it is routed to code (1b; one no playbook's words are behind needs none), 0 (never routed) to 10 |
 | `EVOLVE_SKIP_COOLOFF_DAYS` | `7` | days a learning skipped as `already` or `not-worth` is not asked again unless its text materially changes, doubled for each earlier such skip, 1 to 365 |
 | `EVOLVE_GENERATIONS_PER_DAY` | `2` | scheduled generations (`run --scheduled`, the `evolve` job) a day; one more skips that run (`generations`), quietly: no issue. Crashed and cut-off ones don't count |

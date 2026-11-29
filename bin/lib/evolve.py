@@ -228,6 +228,11 @@ SETTINGS: dict[str, tuple[str, type, float | None, float | None]] = {
     # (evolve_reach: what drew people, what drew nobody) when there are any,
     # so a refusal counted in the hundreds never starves them. 0: no reserve.
     "EVOLVE_GROWTH_SLOTS": ("1", int, 0, 8),
+    # Surfaces this loop leaves alone, comma-separated (`none` for none): a
+    # learning or finding about one is never picked, and its eval tasks never
+    # gate a candidate (evolve_selection.off_surface, gating_tasks). Moltbook
+    # took a third of the candidates and grew nothing I care about.
+    "EVOLVE_SKIP_SURFACES": ("moltbook", str, None, None),
     # A fix finding whose family has had this many prompt-level candidates
     # that did not help goes to code: a want for the agentic mind, or a public issue when
     # the fix needs a frozen path (evolve_route). 0: never routed.
@@ -1390,6 +1395,20 @@ def stage(tree: Path) -> None:
 def staged_patch(tree: Path, since: str) -> str:
     stage(tree)
     return git(in_tree(tree), "diff", "--cached", "--no-renames", "--binary", since, "--")
+
+
+def prompt_growth(tree: Path, base: str, paths: Iterable[str]) -> dict[str, int]:
+    """Each touched prompt page's change in characters, TREE's against
+    BASE's (a page new or deleted counts from or to nothing)."""
+    out: dict[str, int] = {}
+    for path in sorted(set(paths) & set(evolve_selection.PROMPT_PAGES)):
+        try:
+            now_ = len((tree / path).read_text(encoding="utf-8"))
+        except OSError:
+            now_ = 0
+        done = subprocess.run(["git", "-C", str(tree), "show", f"{base}:{path}"], capture_output=True, text=True)
+        out[path] = now_ - (len(done.stdout) if done.returncode == 0 else 0)
+    return out
 
 
 def numstat(tree: Path, since: str) -> list[tuple[int | None, int | None, str]]:
@@ -4548,8 +4567,11 @@ def affected(cand: Json) -> Json:
         raise EvolveError("bin/eval affected did not answer JSON") from None
     if not isinstance(got, dict) or not isinstance(got.get("tasks"), list):
         raise EvolveError("bin/eval affected answered no task list")
-    got = {"tasks": sorted({str(t) for t in got["tasks"]}), "all": bool(got.get("all")), "why": got.get("why") or {},
-           "paths": got.get("paths") or {}}
+    reached = sorted({str(t) for t in got["tasks"]})
+    # A skipped surface's tasks never gate (EVOLVE_SKIP_SURFACES).
+    tasks = evolve_selection.gating_tasks(reached, evolve_selection.surfaces(load_config()["EVOLVE_SKIP_SURFACES"]))
+    got = {"tasks": tasks, "all": bool(got.get("all")), "why": got.get("why") or {},
+           "paths": got.get("paths") or {}, **({"skipped": sorted(set(reached) - set(tasks))} if tasks != reached else {})}
     write_json(path, got)
     return got
 
@@ -5883,7 +5905,7 @@ def propose_one(cfg: Config, proposer: Proposer, src: Source, base: str, gen: in
             unusable += rec["outcome"] == "unusable"
             if rec["outcome"] == "refused-skip" and rnd == rounds_max and findings:
                 parked_why = f"round {rnd}: the skip leaned on the memory page: {findings[0]['problem']}"[:300]
-            if rec["outcome"] == "lesson" and rnd == rounds_max and findings:
+            if rec["outcome"] in ("lesson", "prompt-growth") and rnd == rounds_max and findings:
                 parked_why = f"round {rnd}: {findings[0]['problem']}"[:600]
             last_patch = rec.get("diff") or last_patch
             if rec["outcome"] in ("did-not-apply", "unseen-skip"):
@@ -6155,6 +6177,16 @@ def propose_one(cfg: Config, proposer: Proposer, src: Source, base: str, gen: in
             keep(rec, "lesson", findings)
             if rnd == rounds_max:
                 parked_why = f"round {rnd}: {why}"[:600]
+            continue
+        # The prompt pages only shrink or hold (evolve_selection.prompt_grew).
+        grew = evolve_selection.prompt_grew(prompt_growth(tree, base, [path for _, _, path in stats]))
+        if grew:
+            say(f"candidate {i}: {grew[:160]}; sent back")
+            keep(rec, "prompt-growth", [{"file": "", "problem": grew[:600], "check": "prompt-growth",
+                                         "fix": "put the lesson in code, a hand, a cron job, a tool or a playbook; "
+                                                "or replace words on the page so it ends no longer; or skip"}])
+            if rnd == rounds_max:
+                parked_why = f"round {rnd}: {grew}"[:600]
             continue
         entry["gate"] = gate(tree, base, proposal["component"], evidence, cfg["EVOLVE_MAX_CHANGE_PCT"])
         if not entry["gate"]["hard_ok"]:
@@ -7288,11 +7320,19 @@ def _run_generation(cfg: Config, n: int | None, proposals: str | None, publisher
         if waiting_for_box:
             say(f"no hand-test sandbox yet: {len(waiting_for_box)} learning(s) wait for one")
         cooloff = cfg["EVOLVE_SKIP_COOLOFF_DAYS"]
+        skip = evolve_selection.surfaces(cfg["EVOLVE_SKIP_SURFACES"])
+        left = [item for item in [*learnings, *findings] if evolve_selection.off_surface(item, skip)]
+        if left:
+            say(f"{len(left)} learning(s) or finding(s) are about {', '.join(skip)}: left alone "
+                "(EVOLVE_SKIP_SURFACES)")
+        left_ids = {item.id for item in left}
         # At most EVOLVE_FINDING_SLOTS findings, strongest first; they also
         # take what no open learning takes (evolve_findings.mix).
         picks = [item.ref() for item in evolve_findings.mix(
-            [item for item in open_learnings(entries, learnings, cooloff) if item.id not in waiting_for_box],
-            [item for item in open_findings(entries, findings, cooloff) if item.id not in waiting_for_box],
+            [item for item in open_learnings(entries, learnings, cooloff)
+             if item.id not in waiting_for_box and item.id not in left_ids],
+            [item for item in open_findings(entries, findings, cooloff)
+             if item.id not in waiting_for_box and item.id not in left_ids],
             n, cfg["EVOLVE_FINDING_SLOTS"], cfg["EVOLVE_GROWTH_SLOTS"])]
         down = reviewer_down(entries, reviewer or make_reviewer(cfg, proposals)) if picks else None
         if down:
