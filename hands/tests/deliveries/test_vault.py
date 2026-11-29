@@ -12,6 +12,7 @@ import io
 import json
 import os
 import sys
+from unittest import mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -94,6 +95,12 @@ class OpenTest(VaultTest):
             vault.open_({"conversation_id": CID, "for": "a cake"})
         self.assertFalse(vault.path().exists() and vault.listing()["deliveries"])
 
+    def test_no_sealing_backend_no_ask(self):
+        with mock.patch.object(vault, "_aead", side_effect=hand.HandError("python3-cryptography is not installed")):
+            with self.assertRaises(hand.HandError):
+                vault.open_({"conversation_id": CID, "for": "a cake"})
+        self.assertEqual(vault.listing()["deliveries"], [])
+
     def test_an_ask_nobody_answers_is_let_go(self):
         number = vault.open_({"conversation_id": CID, "for": "a cake"})["delivery"]
         self.at(T0 + (vault.ASK_HOURS + 1) * HOUR)
@@ -117,6 +124,21 @@ class SealTest(VaultTest):
         self.assertNotIn("Marmalade", out.getvalue() + json.dumps(listed))
         self.assertEqual(self.leaks(), [])
         self.assertEqual(os.stat(vault.path()).st_mode & 0o777, 0o600)
+
+    def test_an_address_too_long_is_refused_not_cut_short(self):
+        number = vault.open_({"conversation_id": CID, "for": "a cake"})["delivery"]
+        with self.assertRaises(hand.Refused) as got:
+            vault.take(number, "x" * (vault.MAX_ADDRESS_CHARS + 1))
+        self.assertEqual(got.exception.detail.get("rule"), "too_long")
+        self.assertEqual(vault.listing()["deliveries"][0]["status"], "asking")
+        self.assertEqual(vault.take(number, "y" * vault.MAX_ADDRESS_CHARS)["status"], "sealed")
+
+    def test_an_event_handed_to_the_vault_is_remembered(self):
+        number = vault.open_({"conversation_id": CID, "for": "a cake"})["delivery"]
+        self.assertFalse(vault.taken("e2"))
+        vault.take(number, ADDRESS, "e2")
+        self.assertTrue(vault.taken("e2"))
+        self.assertFalse(vault.taken("e3"))
 
     def test_cancel_closes_it_and_keeps_nothing(self):
         number = vault.open_({"conversation_id": CID, "for": "a cake"})["delivery"]
@@ -170,6 +192,24 @@ class RentMessageTest(VaultTest):
             store.update(conn, job, status="paid")
         with self.assertRaises(hand.Refused):
             actions.message({"job": job, "text": f"Send it to {{{{delivery:{number}}}}}"})
+        self.assertEqual(self.rah.made("send_message"), [])
+
+    def test_a_job_paid_while_the_guard_ran_gets_no_address(self):
+        number = self.sealed()
+        job = self.job(status="submitted")
+        vault.link({"delivery": number, "job": job})
+        real = actions._guard
+
+        def slow_guard(*args, **kwargs):
+            out = real(*args, **kwargs)
+            conn = store.db()
+            with hand.transaction(conn):
+                store.update(conn, job, status="paid")
+            return out
+
+        with mock.patch.object(actions, "_guard", slow_guard):
+            with self.assertRaises(hand.Refused):
+                actions.message({"job": job, "text": f"Send it to {{{{delivery:{number}}}}}"})
         self.assertEqual(self.rah.made("send_message"), [])
 
     def test_dry_run_keeps_the_placeholder(self):

@@ -144,6 +144,12 @@ def _awaiting(conversation_id: str) -> int | None:
     return vault.awaiting(conversation_id)
 
 
+def _taken(event_id: str) -> bool:
+    from ..deliveries import vault
+
+    return vault.taken(event_id)
+
+
 def _seal(delivery: int, text: str, handle: str | None, cid: str, event_id: str) -> tuple[str, None, Json | None]:
     """Hands an answer to the vault. Returns the text the row keeps (a mark,
     never the answer), no ciphertext, and the stimulus for the mind, or None
@@ -152,12 +158,16 @@ def _seal(delivery: int, text: str, handle: str | None, cid: str, event_id: str)
 
     who = handle or "they"
     try:
-        took = vault.take(delivery, text)
+        took = vault.take(delivery, text, event_id)
     except Exception as exc:  # noqa: BLE001 - whatever went wrong, the answer is kept nowhere
         why = exc.reason if isinstance(exc, hand.Refused) else (str(exc) if isinstance(exc, hand.HandError)
                                                                else type(exc).__name__)
         print(f"x dms: delivery #{delivery} could not be sealed: {why}", file=sys.stderr)
-        return f"[withheld: an answer for delivery #{delivery} that could not be sealed]", None, None
+        return (f"[withheld: an answer for delivery #{delivery} that could not be sealed]", None,
+                {"ref": f"delivery:{delivery}:{event_id}", "failed": True,
+                 "text": f"{who}'s answer for delivery #{delivery} could not be sealed ({why}); nothing of it was kept."
+                         " The ask is still open: if it was too long, ask them to send it shorter",
+                 "payload": {"delivery": delivery, "conversation_id": cid, "status": "failed"}})
     if took["status"] == "cancelled":
         mark = f"[they said cancel: delivery #{delivery} is closed, nothing kept]"
         said = f"{who} cancelled delivery #{delivery} in the DM; nothing was kept"
@@ -334,12 +344,16 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
                              " ON CONFLICT(name) DO UPDATE SET at = excluded.at", (hand.now(),))
         counts = {s: 0 for s in STATUSES}
         fresh: list[tuple[str, Json]] = []
+        seen_events: set[str] = set()
         for cid, events in batches.items():
             for message in session.decrypt(key_events(conn, cid), events):
                 if message["sender_id"] == me:
                     continue
                 if conn.execute("SELECT 1 FROM x_dm_messages WHERE event_id = ?", (message["id"],)).fetchone():
                     continue
+                if message["id"] in seen_events:  # the inbox and the poll can both carry it
+                    continue
+                seen_events.add(message["id"])
                 fresh.append((_conversation_id(message["conversation_id"]) or cid, message))
         handles = _handles(api, sorted({m["sender_id"] for _, m in fresh}))
         for cid, message in fresh:
@@ -348,11 +362,15 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
             text, encoded, told = message["text"], message.get("encoded"), None
             if participant is None:
                 status, note = "skipped", "a group conversation"
+            elif _taken(message["id"]):
+                # A replay of an answer the vault already holds: never screened or kept as a message.
+                text, encoded = "[a replay of an answer already sealed in the vault]", None
+                status, note = "skipped", "already sealed"
             elif (delivery := _awaiting(cid)) is not None:
                 # An answer to "where should it go": sealed before the guard
                 # or the thread could read it, and the row keeps only a mark.
                 text, encoded, told = _seal(delivery, message["text"], handles.get(participant), cid, message["id"])
-                if told is None:
+                if told.get("failed"):
                     status, note = "held", f"delivery #{delivery} could not be sealed"
             else:
                 verdict = _screen(message["text"], {"conversation_id": cid, "event_id": message["id"]})

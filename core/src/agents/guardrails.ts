@@ -164,7 +164,9 @@ function nativePolicy(def: AgentDef & { native: NonNullable<AgentDef["native"]> 
     execRo: [...codeRoots(root, input.paths.brainDir), input.workspaceOf(def.id)],
     exec: {
       hands: true,
-      handsDeny: HANDS_DENY,
+      // A hand closed to every agent still opens to the exact input a playbook declares (hands/deliveries list):
+      // judgeNative holds the shell to the declared argv, so no other verb of it can run.
+      handsDeny: HANDS_DENY.filter((h) => !n.inputs.some((i) => i[0] === `hands/${h}`)),
       teenyBins: [],
       // printf joins the usual read-only commands: it hands the acting hand its JSON body on stdin.
       readOnly: [...READ_ONLY, "printf"],

@@ -1098,8 +1098,8 @@ RENT_FOLLOW_SHAPE = (
     '- {"do": "rent_message", "job": <rent job #>, "text": "..."}: to the person you hired; write '
     '{{delivery:N}} where a delivery\'s sealed address goes and code fills it in\n'
     '- {"do": "open_delivery", "conversation_id": "<id>", "for": "<what is being sent>"}: when you are having '
-    'something made for someone who DMed you; then ask them there (reply_x_dm) to send where it goes in one '
-    'message, or "cancel". Their answer is sealed: you never see it\n'
+    'something made for someone who DMed you; only once it answers with a delivery number, ask them there '
+    '(reply_x_dm) where it goes in one message, or "cancel": never ask if it refused, or the answer is not sealed\n'
     '- {"do": "link_delivery", "delivery": <N>, "job": <rent job #>}: the rent job that makes it')
 
 

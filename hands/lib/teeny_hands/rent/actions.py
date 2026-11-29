@@ -637,29 +637,37 @@ def message(body: Any) -> Json:
     deliveries = sorted({int(n) for n in _DELIVERY.findall(text)})
     if len(deliveries) > 1:
         raise hand.Refused("one {{delivery:N}} per message")
-    content = text
-    if deliveries:
-        # The address goes in only now, after both screens read the words
-        # around it, and only for this job's hired person (deliveries/vault.py).
-        from ..deliveries import vault
+    with contextlib.ExitStack() as held:
+        if deliveries:
+            # The job is read again under the rent lock, and the lock is held through the send: a job paid,
+            # rejected or reposted while the guard ran must not get the address, or a stale hire's conversation.
+            held.enter_context(_money())
+            job = store.need(conn, job["id"])
+            if not job.get("conversation_id"):
+                raise hand.Refused(f"rent job #{job['id']} has nobody to write to yet (no hire)")
+        content = text
+        if deliveries:
+            # The address goes in only now, after both screens read the words
+            # around it, and only for this job's hired person (deliveries/vault.py).
+            from ..deliveries import vault
 
-        address = vault.address_for(deliveries[0], job)
-        content = _DELIVERY.sub(lambda _: address, text)
-    if hand.dry_run():
-        return {"dry_run": True, "job": job["id"], "would_send": text, "delivery": deliveries[0] if deliveries else None}
-    key = _idem(job["id"], "msg", hashlib.sha256(text.encode()).hexdigest()[:16])
-    try:
-        reply = api.tool("send_message", {"conversationId": job["conversation_id"], "content": content,
-                                          "idempotencyKey": key}, write=True)
-    except api.ToolError as exc:
-        raise hand.Refused(str(exc), code=exc.code) from None
-    sent = reply.get("message") if isinstance(reply, Mapping) else None
-    if isinstance(sent, Mapping) and sent.get("id"):
-        with hand.transaction(conn):
-            store.seen(conn, job["id"], "message", str(sent["id"]), {"mine": True})
-    if deliveries:
-        vault.sent(deliveries[0])
-    return {"job": job["id"], "sent": True, "delivery": deliveries[0] if deliveries else None}
+            address = vault.address_for(deliveries[0], job)
+            content = _DELIVERY.sub(lambda _: address, text)
+        if hand.dry_run():
+            return {"dry_run": True, "job": job["id"], "would_send": text, "delivery": deliveries[0] if deliveries else None}
+        key = _idem(job["id"], "msg", hashlib.sha256(text.encode()).hexdigest()[:16])
+        try:
+            reply = api.tool("send_message", {"conversationId": job["conversation_id"], "content": content,
+                                              "idempotencyKey": key}, write=True)
+        except api.ToolError as exc:
+            raise hand.Refused(str(exc), code=exc.code) from None
+        sent = reply.get("message") if isinstance(reply, Mapping) else None
+        if isinstance(sent, Mapping) and sent.get("id"):
+            with hand.transaction(conn):
+                store.seen(conn, job["id"], "message", str(sent["id"]), {"mine": True})
+        if deliveries:
+            vault.sent(deliveries[0])
+        return {"job": job["id"], "sent": True, "delivery": deliveries[0] if deliveries else None}
 
 
 # --- poll ------------------------------------------------------------------------------------------------

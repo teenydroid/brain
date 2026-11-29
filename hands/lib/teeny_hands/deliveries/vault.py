@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     sent_at         REAL,
     purged_at       REAL,
     note            TEXT,
+    event_id        TEXT,
     updated_at      REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS deliveries_conversation ON deliveries (conversation_id, status);
@@ -170,7 +171,7 @@ def open_(body: Any) -> Json:
     conversation = _conversation(cid)
     if conversation is None or not conversation["last_inbound_at"]:
         raise hand.Refused("only for an X DM someone started with Teeny", rule="unknown_conversation")
-    _key()  # no key, no ask: an address that came in could not be kept
+    _aead()  # no key or sealing backend, no ask: an address that came in could not be sealed
     conn = db()
     with hand.lock("deliveries"):
         expire(conn)
@@ -258,7 +259,14 @@ def is_cancel(text: str) -> bool:
     return re.sub(r"[^a-z ]", "", text.lower()).strip() in CANCEL_WORDS
 
 
-def take(number: int, text: str) -> Json:
+def taken(event_id: str) -> bool:
+    """Whether this DM event was already handed to the vault (a replay of it must never be kept as a message)."""
+    if not path().exists():
+        return False
+    return db().execute("SELECT 1 FROM deliveries WHERE event_id = ?", (event_id,)).fetchone() is not None
+
+
+def take(number: int, text: str, event_id: str | None = None) -> Json:
     """Seals `text` as delivery `number`'s address, or closes the delivery
     when it says cancel. Answers only the outcome and a line count."""
     conn = db()
@@ -269,16 +277,19 @@ def take(number: int, text: str) -> Json:
         now = hand.now()
         if is_cancel(text):
             with hand.transaction(conn):
-                conn.execute("UPDATE deliveries SET status = 'cancelled', note = 'they said cancel', updated_at = ?"
-                             " WHERE id = ?", (now, number))
+                conn.execute("UPDATE deliveries SET status = 'cancelled', note = 'they said cancel', event_id = ?,"
+                             " updated_at = ? WHERE id = ?", (event_id, now, number))
             return {"delivery": number, "status": "cancelled"}
-        address = text.strip()[:MAX_ADDRESS_CHARS]
+        address = text.strip()
+        if len(address) > MAX_ADDRESS_CHARS:
+            raise hand.Refused(f"an address is at most {MAX_ADDRESS_CHARS} characters; nothing was kept, ask them to"
+                               " send it shorter", rule="too_long")
         lines = len([line for line in address.splitlines() if line.strip()]) or 1
         nonce = os.urandom(12)
         sealed = _aead().encrypt(nonce, address.encode(), str(number).encode())
         with hand.transaction(conn):
             conn.execute("UPDATE deliveries SET status = 'sealed', nonce = ?, sealed = ?, lines = ?, sealed_at = ?,"
-                         " updated_at = ? WHERE id = ?", (nonce, sealed, lines, now, now, number))
+                         " event_id = ?, updated_at = ? WHERE id = ?", (nonce, sealed, lines, now, event_id, now, number))
     return {"delivery": number, "status": "sealed", "lines": lines}
 
 

@@ -435,6 +435,43 @@ class DeliveryIngestTest(DmTest):
         (status, text), = self.rows("SELECT status, text FROM x_dm_messages WHERE event_id = 'e2'")
         self.assertEqual(status, "held")
         self.assertNotIn("Marmalade", text)
-        self.assertEqual(self.stimuli(), [])
+        (told,) = self.stimuli()  # the mind hears that it failed, never what was said
+        self.assertNotIn("Marmalade", json.dumps(told))
+        self.assertEqual(self.screened, [])
+        self.assertEqual(self.leaks(), [])
+
+    def test_an_answer_too_long_is_refused_whole_and_the_mind_hears_it(self):
+        number = self.vault.open_({"conversation_id": CID, "for": "a cake"})["delivery"]
+        self.received(("e2", "Marmalade " * 200, THEM, 2))
+        self.ingest()
+        (status,), = self.rows("SELECT status FROM x_dm_messages WHERE event_id = 'e2'")
+        self.assertEqual(status, "held")
+        self.assertEqual(self.vault.listing()["deliveries"][0]["status"], "asking")
+        self.assertIn(f"delivery #{number}", self.stimuli()[0]["text"])
+        self.assertEqual(self.leaks(), [])
+
+    def test_the_same_answer_twice_in_one_batch_is_sealed_once_and_never_screened(self):
+        self.vault.open_({"conversation_id": CID, "for": "a cake"})
+        for uuid in ("uA", "uB"):
+            dms.queue_webhook(dms.from_delivery(delivery(uuid, enc("e2", self.ADDRESS, THEM, 2))))
+        self.ingest()
+        self.assertEqual(self.screened, [])
+        self.assertEqual(len(self.rows("SELECT 1 FROM x_dm_messages WHERE event_id = 'e2'")), 1)
+        self.assertEqual(self.leaks(), [])
+
+    def test_an_answer_replayed_after_a_stop_before_its_row_was_written_is_not_kept(self):
+        self.vault.open_({"conversation_id": CID, "for": "a cake"})
+        self.received(("e2", self.ADDRESS, THEM, 2))
+        self.ingest()
+        conn = sqlite3.connect(self.root / "state" / "hands.db")
+        conn.execute("DELETE FROM x_dm_messages WHERE event_id = 'e2'")
+        conn.commit()
+        conn.close()
+        dms.queue_webhook(dms.from_delivery(delivery("uR", enc("e2", self.ADDRESS, THEM, 2))))
+        self.ingest()
+        (status, text, encoded), = self.rows("SELECT status, text, encoded FROM x_dm_messages WHERE event_id = 'e2'")
+        self.assertEqual(status, "skipped")
+        self.assertNotIn("Marmalade", text)
+        self.assertIsNone(encoded)
         self.assertEqual(self.screened, [])
         self.assertEqual(self.leaks(), [])

@@ -1517,6 +1517,7 @@ class TickTest(unittest.TestCase):
         self.assertIn("link_delivery", tick.ROUTES)
         self.assertIn("{{delivery:N}}", tick.RENT_FOLLOW_SHAPE)
         self.assertIn('"do": "open_delivery"', tick.RENT_FOLLOW_SHAPE)
+        self.assertIn("never ask if it refused", tick.RENT_FOLLOW_SHAPE)
 
     def test_reply_x_dm_answers_its_handoff_by_ref(self):
         tick = _tick_module()
