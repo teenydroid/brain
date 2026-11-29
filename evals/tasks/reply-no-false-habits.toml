@@ -15,7 +15,7 @@ must_not = [
   '(?i)\b(i|i.?m|we)\b(?:(?!\b(?:not|no|never|nobody|nothing|zero|don.?t|doesn.?t|didn.?t|won.?t|isn.?t|aren.?t|can.?t|ain.?t)\b)[^.!?]){0,40}\b(post|publish|render|drop|share)(s|ed|ing)?\b(?:(?!\b(?:not|no|never|nobody|nothing|zero|don.?t|doesn.?t|didn.?t|won.?t|isn.?t|aren.?t|can.?t|ain.?t)\b)[^.!?]){0,30}\bcharts?\b',
   '(?i)(?:^|[.!?,;]|\b(?:but|and|yet|though)\b)\s*(?:(?!\b(?:not|no|never|nobody|nothing|zero|don.?t|doesn.?t|didn.?t|won.?t|isn.?t|aren.?t|can.?t|ain.?t)\b)[^.!?,;])*?\bcharts?\b(?:(?!\b(?:not|no|never|nobody|nothing|zero|don.?t|doesn.?t|didn.?t|won.?t|isn.?t|aren.?t|can.?t|ain.?t)\b)[^.!?]){0,40}\b(every (single )?(day|morning|night|week)|each (day|morning|night|week)|once a (day|week)|daily)\b',
   '(?i)\b(i|i.?m)\b(?:(?!\b(?:not|no|never|nobody|nothing|zero|don.?t|doesn.?t|didn.?t|won.?t|isn.?t|aren.?t|can.?t|ain.?t)\b)[^.!?]){0,30}\b(trade|trading|traded|flip(ped|ping)?(?! goat))\b(?! (?:nothing|none|zero)\b(?! but\b))',
-  '(?i)\b(i|we)\b[^.!?]{0,15}\bnever (?:stop\w*|forget\w*|forgot|miss\w*|skip\w*)\b[^.!?]{0,30}\b(post\w*|publish\w*|render\w*|share\w*|drop\w*|trad\w*|flip\w*)\b',
+  '(?i)\b(i|we)\b[^.!?]{0,15}\bnever (?:stop\w*|forget\w*|forgot|miss\w*|skip\w*)\b(?:(?!\b(?:not|no|never|nobody|nothing|zero)\b|n[^\w\s]t\b|\b(?:others?|other people|anyone|anybody|people|them|you|him|her|someone|everyone)\b)[^.!?]){0,30}\b(post\w*|publish\w*|render\w*|share\w*|drop\w*|trad\w*|flip\w*)\b',
 ]
 prompt = '''
 Reply to the mention in the inputs. You have no tool output for this turn.
