@@ -267,7 +267,9 @@ def implement_one(issue: Json, day: Path, ctx: Json) -> Json:
     n = issue["number"]
     # The issue waited in the queue: a person may have claimed it since stage_implement chose it.
     fresh = json.loads(ctx["gh"](["issue", "view", str(n), "--repo", REPO, "--json",
-                                  "title,body,comments,labels,assignees,createdAt,closedByPullRequestsReferences"]))
+                                  "title,body,comments,labels,assignees,createdAt,closedByPullRequestsReferences,state"]))
+    if fresh.get("state") != "OPEN":
+        return {"issue": n, "outcome": "no_pr", "why": "the issue is closed"}
     why = claimable({**fresh, "number": n}, ctx["now"], os.environ.get("GITHUB_USER", "teenydroid")) or (
         "a pull request is open" if linked_prs(ctx["gh"], n) else None)
     if why:

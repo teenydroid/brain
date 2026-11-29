@@ -58,7 +58,7 @@ How each stage works:
   - an @handle that isn't mine;
   - a link outside my guard's allowlist;
   - a name from my people records;
-  - eight words in a row of a message someone sent me (any message, not only recent ones).
+  - eight words in a row of a message someone sent me (any message, not only recent ones), or the whole of a message of four to seven words.
 
   Handles are checked inside code spans too. If I can't read `hands.db`, a
   live run stops instead of filing on the pattern checks alone.

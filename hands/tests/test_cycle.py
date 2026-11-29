@@ -122,6 +122,12 @@ class PrivacyTest(unittest.TestCase):
                                         quotes=[quote]))
         self.assertIsNone(self.check("I sent the money", quotes=[quote]))
 
+    def test_a_short_private_message_is_refused_whole(self):
+        quote = "please keep this payment between us"
+        self.assertIsNotNone(self.check("They wrote: Please keep this payment between us.", quotes=[quote]))
+        self.assertIsNone(self.check("I keep a payment ledger between my wallets", quotes=[quote]))
+        self.assertIsNone(self.check("Thanks for the help", quotes=["thanks"]))
+
     def test_a_commit_sha_is_not_a_wallet(self):
         self.assertIsNone(self.check("fixed in d0b39058e8a1c2f3a4b5c6d7e8f9a0b1c2d3e4f5"))
 
@@ -214,6 +220,16 @@ class FileTest(unittest.TestCase):
         setup = [c for c in gh.calls if c[:2] in (["label", "create"], ["api", "repos/teenydroid/brain/milestones"])]
         self.assertTrue(setup)
         self.assertLess(gh.calls.index(setup[0]), gh.calls.index(gh.made("issue create")[0]))
+
+    def test_a_multiline_private_message_in_the_scorecard_is_caught(self):
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE x_dm_messages (text TEXT)")
+        con.execute("INSERT INTO x_dm_messages VALUES ('please keep this payment\nbetween us until tomorrow')")
+        con.commit()
+        con.close()
+        plan = {"items": [item()], "scorecard": [{"issue": 801, "verdict": "worked",
+                                                   "note": "they said please keep this payment\nbetween us until tomorrow"}]}
+        self.assertEqual(self.file(plan, FakeGh())["scorecard"], [])
 
     def test_a_scorecard_name_with_an_accent_is_still_caught(self):
         gh = FakeGh()
@@ -313,7 +329,7 @@ class FileTest(unittest.TestCase):
 
 class ClaimTest(unittest.TestCase):
     def issue(self, **over):
-        base = {"number": 9, "title": "t", "labels": [{"name": "evolve:cycle"}], "assignees": [],
+        base = {"number": 9, "title": "t", "state": "OPEN", "labels": [{"name": "evolve:cycle"}], "assignees": [],
                 "createdAt": "2026-11-27T00:00:00Z", "comments": [], "closedByPullRequestsReferences": []}
         base.update(over)
         return base
@@ -364,6 +380,11 @@ class ClaimTest(unittest.TestCase):
         out = cycle.implement_one({"number": 9, "title": "t"}, Path("/nonexistent"), ctx)
         self.assertEqual(out, {"issue": 9, "outcome": "no_pr", "why": "assigned"})
         self.assertEqual(ran, [])
+
+    def test_an_issue_closed_while_it_queued_is_left_alone(self):
+        ctx = {"gh": lambda args: json.dumps(self.issue(state="CLOSED")), "now": 0, "claude": None}
+        out = cycle.implement_one({"number": 9, "title": "t"}, Path("/nonexistent"), ctx)
+        self.assertEqual(out["why"], "the issue is closed")
 
     def test_frozen_or_assigned_is_never_taken(self):
         now = self.at("2026-12-10T00:00:00Z")

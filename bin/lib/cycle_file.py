@@ -149,10 +149,15 @@ def private(text: str, names: Iterable[str] = (), quotes: Iterable[str] = (),
         if len(name) >= 3 and name not in OWN_HANDLES and re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", low):
             return "the name of someone in my private records"
     mine = _shingles(text)
-    if mine:
-        for quote in quotes:
-            if mine & _shingles(quote):
-                return "words from a private message"
+    flat = " " + " ".join(_WORDS.findall(text.lower())) + " "
+    for quote in quotes:
+        if mine & _shingles(quote):
+            return "words from a private message"
+        # A short message has no eight-word run: refuse it whole when it is
+        # four words or more (shorter ones, like "thanks", are ordinary words).
+        words = _WORDS.findall(quote.lower())
+        if 4 <= len(words) < 8 and f" {' '.join(words)} " in flat:
+            return "words from a private message"
     return None
 
 
@@ -376,7 +381,7 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
     summary = str(plan.get("summary") or "") if isinstance(plan, dict) else ""
     if summary and private(summary, names, quotes):
         summary = ""
-    scorecard = [s for s in scorecard if not private(json.dumps(s, ensure_ascii=False), names, quotes)]
+    scorecard = [s for s in scorecard if not private(_score_line(s), names, quotes)]
     label_cycle = f"cycle:{cycle}"
     if not dry_run and (keep or scorecard):
         ensure_labels(gh, repo, [label_cycle])
