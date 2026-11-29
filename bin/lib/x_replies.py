@@ -57,6 +57,16 @@ TURN_SECS = 240
 #: How long a draft the reply pacing held back is kept to be sent as it is
 #: (`_held`): past this the thread has moved on, and a fresh turn writes anew.
 HELD_SECS = 6 * 3600
+#: A mention older than this when its turn comes is not answered: it is
+#: marked skipped ("too old to answer"). On 2026-11-29, 157 of 192 replies
+#: since the evening before answered mentions over a day old, a two-week
+#: backlog replayed at about 12 an hour; they drew fewer views and read as a
+#: bot catching up.
+MAX_AGE_HOURS = 24
+#: Replies to one author a UTC day. One account got 27 replies in 27
+#: conversations on 2026-11-29. Over this, that author's mentions wait (and
+#: age out) instead of being answered.
+PER_AUTHOR_PER_DAY = 3
 #: A conversation id or a mention id: X's ids are digits.
 _ID = re.compile(r"^\d{1,25}$")
 
@@ -174,11 +184,45 @@ def retry_message(reason: str) -> str:
             'JSON only: {"reply": "..."} or {"skip": "..."}.')
 
 
+def _iso_ago(hours: float) -> str:
+    """The instant `hours` ago as X writes `created_at` (2026-11-29T10:44:28.000Z),
+    so the two compare as strings."""
+    import time
+
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(hand.now() - hours * 3600))
+
+
+def expire_stale(conn: Any, hours: float = MAX_AGE_HOURS) -> int:
+    """Marks every offered mention older than `hours` skipped, too old to
+    answer, and closes it in the stimuli inbox. A mention with no
+    `created_at` is left alone. How many it marked."""
+    cutoff = _iso_ago(hours)
+    rows = conn.execute("SELECT id FROM x_mentions WHERE status = 'offered' AND created_at IS NOT NULL"
+                        " AND created_at < ?", (cutoff,)).fetchall()
+    for row in rows:
+        conn.execute("UPDATE x_mentions SET status = 'skipped', note = 'too old to answer', updated_at = ?"
+                     " WHERE id = ? AND status = 'offered'", (hand.now(), row["id"]))
+        stimuli.close("x", row["id"])
+    return len(rows)
+
+
+def replied_by_author(conn: Any) -> dict[str, int]:
+    """Replies sent this UTC day, by the author of the mention answered."""
+    now = hand.now()
+    rows = conn.execute(
+        "SELECT lower(m.author_username) AS who, count(*) AS n FROM x_replies r JOIN x_mentions m ON m.id = r.in_reply_to"
+        " WHERE r.reply_id IS NOT NULL AND r.replied_at >= ? AND m.author_username IS NOT NULL GROUP BY who",
+        (now - (now % 86400.0),)).fetchall()
+    return {r["who"]: int(r["n"]) for r in rows}
+
+
 def waiting(limit: int = PER_RUN) -> list[Json]:
-    """The mentions to answer this run: offered, unanswered, replyable, the
-    ones most worth an answer first (reply_pass.worth), one per conversation."""
+    """The mentions to answer this run: offered, unanswered, replyable, under
+    a day old, from an author not yet answered PER_AUTHOR_PER_DAY times today,
+    the ones most worth an answer first (reply_pass.worth), one per
+    conversation. None once today's replies are at the hand's cap."""
     import reply_pass
-    from teeny_hands.x import mentions
+    from teeny_hands.x import mentions, posting_rules
 
     stimuli.db()
     conn = mentions._db()
@@ -186,17 +230,30 @@ def waiting(limit: int = PER_RUN) -> list[Json]:
         reply_pass._reconcile_x(conn)
     except Exception:  # noqa: BLE001 - a table not there yet
         pass
-    offered = reply_pass._offered(conn)
+    expire_stale(conn)
+    try:
+        posting_rules.ensure_schema(conn)
+        if posting_rules.replies_today(conn) >= posting_rules.reply_cap():
+            return []
+        by_author = replied_by_author(conn)
+    except Exception:  # noqa: BLE001 - the hand refuses at the cap anyway
+        by_author = {}
+    offered = [m for m in reply_pass._offered(conn)
+               if by_author.get(str(m.get("author_username") or "").lower(), 0) < PER_AUTHOR_PER_DAY]
     ids = [m["id"] for m in offered]
     convs = {r["id"]: r["conversation_id"] for r in conn.execute(
         f"SELECT id, conversation_id FROM x_mentions WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
     out: list[Json] = []
     seen: set[str] = set()
+    taken: dict[str, int] = {}
     for m in reply_pass.candidates(offered, shown=len(offered)):
         conv = str(convs.get(m["id"]) or m["id"])
-        if conv in seen:
+        who = str(m.get("author_username") or "").lower()
+        if conv in seen or (who and by_author.get(who, 0) + taken.get(who, 0) >= PER_AUTHOR_PER_DAY):
             continue
         seen.add(conv)
+        if who:
+            taken[who] = taken.get(who, 0) + 1
         out.append({**m, "conversation_id": conv})
         if len(out) >= limit:
             break
@@ -275,6 +332,11 @@ def answer(mention: Mapping[str, Any], turn=ask, send=None) -> Json:
             _hold(mid, got["reply"])
             out.update(outcome="paced", why=reason)
             return out
+        if code == 2 and sent.get("rule") == "reply_cap":
+            # Today's replies are done. The mention is not refused: it stays
+            # offered, and ages out if tomorrow is too late for it.
+            out.update(outcome="capped", why=reason)
+            return out
         if code == 2 and sent.get("rewrite") and attempt == 1:
             out.setdefault("refusals", []).append(reason[:300])
             message = retry_message(reason)
@@ -299,7 +361,7 @@ def run() -> Json:
     for mention in waiting():
         got = answer(mention)
         results.append(got)
-        if got["outcome"] in ("paced", "error", "held"):
+        if got["outcome"] in ("paced", "error", "held", "capped"):
             break
     record = {"at": hand.now(), "answered": results}
     path = hand.state_dir() / "x-replies" / "runs.jsonl"

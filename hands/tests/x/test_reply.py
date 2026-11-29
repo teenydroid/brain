@@ -178,6 +178,37 @@ class PacingTest(Replying):
         self.assertEqual(len(self.posted()), 2)
 
 
+class ReplyCapTest(Replying):
+    """2026-11-29: a two-week backlog went out at 129 replies before 10:00Z.
+    Replies are capped at X_REPLIES_MAX_PER_DAY (50) a UTC day."""
+
+    settings = {"REPLY_MIN_INTERVAL_MS": "0", "REPLY_MAX_INTERVAL_MS": "0", "X_REPLIES_MAX_PER_DAY": "2"}
+
+    def test_the_reply_past_the_cap_is_refused_and_nothing_is_published(self):
+        publish.reply("5", {"text": "one"})
+        self.created.body = {"data": {"id": "98"}}
+        publish.reply("6", {"text": "two"})
+        with self.assertRaises(hand.Refused) as refused:
+            publish.reply("7", {"text": "three"})
+        self.assertEqual(refused.exception.detail["rule"], "reply_cap")
+        self.assertEqual(refused.exception.detail["cap"], 2)
+        self.assertEqual(len(self.posted()), 2)
+        self.assertNotIn("7", [r["in_reply_to"] for r in self.table("x_replies")], "the refused post is not claimed")
+
+    def test_the_cap_starts_again_the_next_utc_day(self):
+        publish.reply("5", {"text": "one"})
+        self.created.body = {"data": {"id": "98"}}
+        publish.reply("6", {"text": "two"})
+        self.at(T0 - (T0 % 86400) + 86400 + 60)
+        self.created.body = {"data": {"id": "97"}}
+        publish.reply("7", {"text": "three"})
+        self.assertEqual(len(self.posted()), 3)
+
+    def test_fifty_unless_the_setting_says_otherwise(self):
+        self.configure(X_REPLIES_MAX_PER_DAY=None)
+        self.assertEqual(posting_rules.reply_cap(), 50)
+
+
 class DryRunReplyTest(Replying):
     def test_publishes_nothing_records_nothing_and_does_not_pace(self):
         self.configure(DRY_RUN="1")

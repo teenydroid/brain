@@ -234,6 +234,13 @@ class Answering(Scratch):
         self.assertEqual(got["outcome"], "paced")
         self.assertEqual(self.marks, [], "not marked: it is answered next run")
 
+    def test_the_daily_reply_cap_leaves_the_mention_offered_and_ends_the_run(self):
+        turn, _ = self.turns('{"reply": "gm"}')
+        got = x_replies.answer({"id": "101", "conversation_id": "100", "text": "gm"}, turn=turn,
+                               send=lambda *_: (2, {"ok": False, "refused": "50 replies today", "rule": "reply_cap"}))
+        self.assertEqual(got["outcome"], "capped")
+        self.assertEqual(self.marks, [], "not refused: it may still be answered tomorrow")
+
     def test_a_draft_the_pacing_held_back_is_sent_as_it_is_next_run_without_a_new_turn(self):
         # 2026-11-28, live: honeybdger88's "you are a legend" was drafted, held by the pacing, and the
         # next run's turn found the draft in its session and skipped the post as "already answered".
@@ -287,6 +294,43 @@ class Waiting(Scratch):
         self.mention(101, "@teenydroid why do you call me Ricky?")
         self.conn.execute("INSERT INTO x_replies (in_reply_to, claimed_at, reply_id, replied_at) VALUES ('101', 1, '900', 1)")
         self.conn.commit()
+        self.assertEqual(x_replies.waiting(), [])
+
+    def aged(self, i, hours, who="someone", conv=None):
+        import time
+        self.mention(i, "@teenydroid what do you run on?", who=who, conv=conv or str(i))
+        self.conn.execute("UPDATE x_mentions SET created_at = ? WHERE id = ?",
+                          (time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(NOW - hours * 3600)), str(i)))
+        self.conn.commit()
+
+    def test_a_mention_over_a_day_old_is_marked_too_old_not_answered(self):
+        """2026-11-29: 157 of 192 replies answered mentions over a day old."""
+        self.aged(101, 30)
+        self.aged(201, 2)
+        got = x_replies.waiting(limit=5)
+        self.assertEqual([m["id"] for m in got], ["201"])
+        status, note = self.conn.execute("SELECT status, note FROM x_mentions WHERE id = '101'").fetchone()
+        self.assertEqual((status, note), ("skipped", "too old to answer"))
+
+    def test_one_author_gets_at_most_three_replies_a_day(self):
+        """2026-11-29: one account got 27 replies in 27 conversations."""
+        for i, mid in enumerate(("11", "12")):
+            self.aged(int(mid), 1, who="Tagger")
+            self.conn.execute("INSERT INTO x_replies (in_reply_to, claimed_at, reply_id, replied_at) VALUES (?, ?, ?, ?)",
+                              (mid, NOW - 600, f"90{i}", NOW - 600))
+        self.conn.execute("UPDATE x_mentions SET status = 'replied' WHERE id IN ('11', '12')")
+        for mid in (21, 22, 23):
+            self.aged(mid, 1, who="tagger")
+        self.aged(31, 1, who="someone_else")
+        got = sorted(m["id"] for m in x_replies.waiting(limit=5))
+        self.assertEqual(len([m for m in got if m in ("21", "22", "23")]), 1, "two today already: one more")
+        self.assertIn("31", got)
+
+    def test_nothing_waits_once_today_is_at_the_cap(self):
+        (Path(self.tmp.name) / "secrets" / "teeny.env").write_text("MIND=1\nX_REPLIES_MAX_PER_DAY=1\n")
+        hand._ENV_CACHE = None
+        self.own_reply(900, 1, "earlier today")
+        self.aged(101, 1)
         self.assertEqual(x_replies.waiting(), [])
 
     def test_off_with_x_replies_0(self):

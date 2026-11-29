@@ -380,6 +380,7 @@ def reply(to: str, body: Any, x: XApi | None = None, *, approved: bool = False) 
     with hand.lock("replying"):
         rules.check_not_replied(conn, to)
         rules.check_pacing(conn)
+        rules.check_reply_cap(conn)
         rules.check_link_budget(conn, text)
         if not live:
             return _dry(text, "reply", in_reply_to=to)
@@ -451,6 +452,7 @@ def follow_up(to: str, body: Any, x: XApi | None = None) -> Json:
     with hand.lock("replying"):
         rules.check_not_replied(conn, to)
         rules.check_pacing(conn)
+        rules.check_reply_cap(conn)
         rules.check_link_budget(conn, text)
         if not live:
             return _dry(text, "reply", in_reply_to=to)
