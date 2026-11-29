@@ -664,10 +664,23 @@ class PromptsTest(unittest.TestCase):
             (self.brain / "agents" / f"{agent}.md").write_text(f"{agent} brief.\n")
         prompts.build(self.brain)
         built = lambda a: (self.brain / "agent" / "prompts" / f"{a}.md").read_text()
-        self.assertIn("ids are whole.", built("teeny"))  # the tick comments on Moltbook
-        self.assertNotIn("description: d", built("teeny"))
+        # 2026-11-29: the beat no longer carries the Moltbook skill: its hand
+        # enforces ids, depth and pacing, and Moltbook is a side room.
+        self.assertNotIn("ids are whole.", built("teeny"))
         self.assertNotIn("ids are whole.", built("teeny-mail"))
         self.assertNotIn("ids are whole.", built("act"))  # its Moltbook playbooks carry it
+
+    def test_only_the_agents_that_start_posts_carry_the_arcs(self):
+        for agent in ("teeny", "teeny-mail", "teeny-mentions"):
+            (self.brain / "agents" / f"{agent}.toml").write_text(f'id = "{agent}"\n')
+            (self.brain / "agents" / f"{agent}.md").write_text(f"{agent} brief.\n")
+        prompts.build(self.brain)
+        built = lambda a: (self.brain / "agent" / "prompts" / f"{a}.md").read_text()
+        for agent in ("teeny", "act"):
+            self.assertIn("### mint my own currency", built(agent), agent)
+        for agent in ("teeny-mail", "teeny-mentions"):
+            self.assertNotIn("mint my own currency", built(agent), agent)
+            self.assertIn("running the lab.", built(agent), agent)  # CONTEXT.md stays
 
     def test_a_dm_threads_prompt_never_carries_the_shared_memory(self):
         # A DM thread is one person's private conversation: MEMORY.md can hold
