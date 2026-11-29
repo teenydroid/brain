@@ -216,14 +216,14 @@ class PublishRule(SelectionCase):
 class SilencedSource(SelectionCase):
     def test_a_falling_check_on_a_change_that_turns_its_job_off_is_not_powered(self):
         self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, EVOLVE_PUBLISH_PROOF=1, EVOLVE_FINDING_SLOTS=0, EVOLVE_REVISE_ROUNDS=1)
-        self.failures("moltbook-follow", 8)
+        self.failures("world-scan", 8)
         cron = self.base_text("brain/cron.toml")
-        anchor = 'command = "bin/act moltbook-follow"'
+        anchor = 'command = "bin/act world-scan"'
         self.assertIn(anchor, cron)
         self.propose(1, [self.playbook_edit("Check first."),
                          {"path": "brain/cron.toml", "old": anchor, "new": anchor + "\nenabled = false"}])
         body = json.loads((self.props / "cand-1.json").read_text())
-        body["check"] = {"kind": "act_failed", "playbook": "moltbook-follow", "direction": "fall"}
+        body["check"] = {"kind": "act_failed", "playbook": "world-scan", "direction": "fall"}
         (self.props / "cand-1.json").write_text(json.dumps(body))
         pub = FakePublisher()
         self.run_gen(1, publisher=pub, evaluator=Better())
