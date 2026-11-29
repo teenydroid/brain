@@ -56,6 +56,19 @@ class Scratch(unittest.TestCase):
         return queue.add(body, source="operator")
 
 
+class RulesTest(unittest.TestCase):
+    def test_a_captcha_goes_to_the_captcha_tool_not_a_task_action(self):
+        # OpenClaw has no browser task action; the operator's captcha step is the
+        # captcha tool (core/plugins/teeny-captcha), and its prompt says the same.
+        self.assertIn("captcha tool", queue.RULES)
+        self.assertNotIn("task action", queue.RULES)
+        self.assertNotIn("browser task", queue.RULES)
+        prompt = (Path(__file__).resolve().parents[3] / "brain" / "agents" / "operator.toml").read_text()
+        self.assertIn("call the captcha tool", prompt)
+        self.assertIn('"captcha"', prompt)
+        self.assertNotIn("task action", prompt)
+
+
 class AddTest(Scratch):
     def test_queues_a_task_on_an_allowed_website(self):
         out = self.add(kind="research")
