@@ -1377,7 +1377,7 @@ pull requests through the broker.
 
 | Agent | Job | Takes work from | Tools | Leaves through |
 |---|---|---|---|---|
-| `operator` (`brain/agents/operator.toml`) | pinned `operator`, `*/20 * * * *` | its desk, `state/workbench/desk/task.json`, laid out by `hands/tasks desk` (`bin/tasks-desk`, every 15 minutes): tasks that playbooks, the mind, `hands/reddit` and the operator queued | `browser`, `file_read`, `file_write`, `tool_search` | its report in `task-done.json`; the browser's own pictures of the pages it reached (the spine's picture sink, `state/browser/screenshots/`), moved by the desk to `state/media/tasks/<id>/` for `hands/x upload`; the outcome in `browser_tasks` |
+| `operator` (`brain/agents/operator.toml`) | pinned `operator`, `*/20 * * * *` | its desk, `state/workbench/desk/task.json`, laid out by `hands/tasks desk` (`bin/tasks-desk`, every 15 minutes): tasks that playbooks, the mind, `hands/reddit` and the operator queued | `browser`, `captcha`, `file_read`, `file_write`, `tool_search` | its report in `task-done.json`; pictures of the pages it reached (teeny-guardrails takes one after each open and act, into `state/browser/screenshots/`), moved by the desk to `state/media/tasks/<id>/` for `hands/x upload`; the outcome in `browser_tasks` |
 
 | `babysitter` (`brain/agents/babysitter.toml`, GLM) | pinned `babysitter`, `4-59/10 * * * *`, off until `BABYSIT_SELF_MERGE_ALL=1` | `state/sitter/home/brief.json` and the checkout beside it, laid out by `hands/babysit sweep` | `shell` (jailed to `state/sitter/home/`, its only way to write) and the reading file tools | its `report.json`, carried out by the next sweep |
 
@@ -1388,10 +1388,10 @@ tools go without a person's approval, and a sub-agent it spawns stays
 read-only. These stay in force: the autonomy tier and `workspace_only` (§2),
 TinySecurity's floor and command analysis, the agent's `sandbox_mode`, the
 allowed websites, and the browser's checkpoint before any payment, which
-ends a task as `needs_human` whatever `unattended_actions` says. A CAPTCHA in
-a browser task gets a few tries from TinyComputer's captcha solver first
-(Jev's image questions on TypeSafe, `[computer] captcha_solver`); only one it
-cannot pass ends the task `needs_human`. `bin/doctor`
+ends a task as `needs_human` whatever `unattended_actions` says. A CAPTCHA
+gets a few tries from the operator's `captcha` tool first
+(`core/plugins/teeny-captcha`, Jev's image questions on Surplus or TypeSafe);
+only one it cannot pass ends the task `needs_human`. `bin/doctor`
 and `bin/lib/cron_policy.py` refuse a definition that loses the opt-in or
 its named tools, or gives the operator the shell or file writes. The drafting agents (`act`, `judge`,
 `reviewer`, `querier`, `teeny-mentions`, `teeny-mail`) keep no tools and may never opt in.
