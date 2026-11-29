@@ -13,6 +13,7 @@
 //    `teeny-guardrails` plugin (when its directory exists) and `teeny-cortexdb`, which owns the
 //    memory slot (when CortexDB is configured; otherwise the slot is "none" and memory-core stays off),
 //    `teeny-lanes` (brain/lanes.toml: each session's model, and a token ledger per lane and thread),
+//    `teeny-captcha` (the browser operator's step past a captcha),
 //    plus `diagnostics-otel` when turns are traced to the private collector (TEENY_OTEL_URL);
 //  - gateway bound to loopback with a shared token that arrives in the
 //    environment (OPENCLAW_GATEWAY_TOKEN), never in this file.
@@ -26,6 +27,7 @@ export const PROVIDER_ID = "local-openai";
 export const GUARDRAILS_PLUGIN_ID = "teeny-guardrails";
 export const CORTEX_PLUGIN_ID = "teeny-cortexdb";
 export const LANES_PLUGIN_ID = "teeny-lanes";
+export const CAPTCHA_PLUGIN_ID = "teeny-captcha";
 /** OpenClaw's OpenTelemetry exporter (`@openclaw/diagnostics-otel`), installed by the core as an official plugin (gateway/otel.ts). */
 /** The Gateway's OTLP service name when the meter reports tokens and cost (deploy/langfuse/otel-collector.yaml matches it). */
 export const METERED_SERVICE_NAME = "teeny-metered";
@@ -99,6 +101,16 @@ export interface GatewayConfigInput {
    * directory or the file is absent: every session runs on its agent's own model.
    */
   lanes?: { path: string; config: Record<string, unknown> };
+  /**
+   * core/plugins/teeny-captcha with its config (browser/captcha.ts buildCaptchaPluginConfig): the operator's `captcha`
+   * tool. Nothing secret: the Jev key is a 0600 file the config names. Left out when the plugin's directory is absent.
+   */
+  captcha?: { path: string; config: Record<string, unknown> };
+  /**
+   * `browser.extraArgs`: Chrome flags for both managed profiles. The core passes the proxy's PAC here
+   * (browser/proxy.ts), so only the hosts on deploy/browser-proxy-domains.txt go through it.
+   */
+  browserExtraArgs?: string[];
   /** Extra skill directories (`skills.load.extraDirs`): brain/skills/hands, which the agents' workspaces do not contain. */
   skillDirs?: string[];
   /** Chrome for the browser tool; unset lets OpenClaw find one. */
@@ -128,8 +140,10 @@ export interface GatewayConfigInput {
   };
 }
 
-/** The two browser profiles the guardrails plugin pins agents to: Teeny's own (signed in) and a throwaway for readers. */
+/** The two browser profiles the guardrails plugin pins agents to: Teeny's own (signed in) and a shared one for readers. */
 export const BROWSER_PROFILES = { operator: "teeny", view: "view" } as const;
+/** Their CDP ports on loopback (browser.profiles.<name>.cdpPort). */
+export const BROWSER_CDP_PORTS = { [BROWSER_PROFILES.operator]: 18800, [BROWSER_PROFILES.view]: 18801 } as const;
 
 export const SECRET_PROVIDER_TOKEN = "teeny_gateway_token";
 export const SECRET_PROVIDER_MODEL_KEY = "teeny_model_key";
@@ -161,6 +175,7 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
     ...(input.guardrailsPath ? [input.guardrailsPath] : []),
     ...(input.cortex ? [input.cortex.path] : []),
     ...(input.lanes ? [input.lanes.path] : []),
+    ...(input.captcha ? [input.captcha.path] : []),
   ];
   const plugins: Record<string, unknown> = {
     // schema: plugins.slots.memory "none" turns every memory plugin off (docs/tools/plugin.md). memory-core
@@ -168,7 +183,7 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
     // brain/cron.toml; Teeny's memory is CortexDB, so the slot is teeny-cortexdb's when it is configured.
     slots: { memory: input.cortex ? CORTEX_PLUGIN_ID : "none" },
     // schema: plugins.allow (non-empty allowlist restricts loading), plugins.deny, plugins.load.paths
-    allow: ["browser", ...(input.guardrailsPath ? [GUARDRAILS_PLUGIN_ID] : []), ...(input.cortex ? [CORTEX_PLUGIN_ID] : []), ...(input.lanes ? [LANES_PLUGIN_ID] : []), ...(input.otel ? [OTEL_PLUGIN_ID] : [])],
+    allow: ["browser", ...(input.guardrailsPath ? [GUARDRAILS_PLUGIN_ID] : []), ...(input.cortex ? [CORTEX_PLUGIN_ID] : []), ...(input.lanes ? [LANES_PLUGIN_ID] : []), ...(input.captcha ? [CAPTCHA_PLUGIN_ID] : []), ...(input.otel ? [OTEL_PLUGIN_ID] : [])],
     deny: DENIED_PLUGINS,
     ...(loadPaths.length > 0 ? { load: { paths: loadPaths } } : {}),
     entries: {
@@ -213,6 +228,8 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
             },
           }
         : {}),
+      // Registers one tool and no hooks, so it needs no conversation access.
+      ...(input.captcha ? { [CAPTCHA_PLUGIN_ID]: { enabled: true, config: input.captcha.config } } : {}),
       // schema: plugins.entries.<id>.enabled. Its own configSchema takes no keys; it reads `diagnostics.otel`.
       ...(input.otel ? { [OTEL_PLUGIN_ID]: { enabled: true } } : {}),
     },
@@ -292,7 +309,9 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
       headless: true,
       defaultProfile: BROWSER_PROFILES.operator,
       ...(input.chromePath ? { executablePath: input.chromePath } : {}),
-      profiles: { [BROWSER_PROFILES.operator]: { cdpPort: 18800 }, [BROWSER_PROFILES.view]: { cdpPort: 18801 } },
+      // schema: browser.extraArgs. OpenClaw adds --no-proxy-server only when no proxy flag is given.
+      ...(input.browserExtraArgs && input.browserExtraArgs.length > 0 ? { extraArgs: input.browserExtraArgs } : {}),
+      profiles: { [BROWSER_PROFILES.operator]: { cdpPort: BROWSER_CDP_PORTS.teeny }, [BROWSER_PROFILES.view]: { cdpPort: BROWSER_CDP_PORTS.view } },
     },
     // schema: models.providers.<id> {baseUrl, api, apiKey (SecretRef env), models[]}
     ...(input.modelUrl && input.model

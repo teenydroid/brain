@@ -2142,12 +2142,33 @@ A task ends `needs_human` wherever only a person may go on: the browser's
 checkpoint before any payment (which OpenHuman keeps whatever the unattended
 settings say), a login Teeny has no account for, a CAPTCHA the browser could
 not get past itself, anything that asks for money or a secret. A CAPTCHA is
-first handed to the browser: a browser task tries checkbox and picture
-CAPTCHAs with Jev's image questions, a few times (`[computer] captcha_solver`,
-`bin/lib/core_sections/automation.py`; Jev on Surplus Intelligence with
-`SURPLUS_API_KEY` in `secrets/spine.env`, or on TypeSafe with
-`TEENY_CAPTCHA_PROVIDER=type_safe` and `TYPESAFE_API_KEY`), and only one still
-standing ends the task `needs_human`. Money moves only through `hands/wallet`, never
+first handed to the operator's `captcha` tool (`core/plugins/teeny-captcha`, the
+port of TinyComputer's solver): it reads the tab over the managed browser's own
+CDP endpoint, ticks a checkbox or answers a picture grid with Jev's image
+questions, a few times (3 picture challenges a try, 3 tries a tab). Jev runs on
+Surplus Intelligence with `SURPLUS_API_KEY` in `secrets/spine.env`, or on
+TypeSafe with `TEENY_CAPTCHA_PROVIDER=type_safe` and `TYPESAFE_API_KEY`;
+`TEENY_CAPTCHA_MODEL` names another model and `TEENY_CAPTCHA_SOLVER=0` turns it
+off (`core/src/browser/captcha.ts`). The key reaches the plugin only as a 0600
+file the core writes from its sealed store. teeny-guardrails lets only the
+operator call it, and only on a tab that is on a page the browser may be on.
+Only a captcha still standing after that ends the task `needs_human`.
+
+**The proxy.** Hosts on `deploy/browser-proxy-domains.txt` (Reddit, which
+blocks the box's datacenter address) go through the residential proxy
+`BROWSER_PROXY_URL` in `secrets/spine.env` (an `http://` proxy that allows
+CONNECT). Chrome cannot carry a proxy's password, so the core listens on
+loopback, takes a CONNECT to a listed host on port 443 only, and opens it
+through the upstream with its credentials; Chrome gets a PAC
+(`browser.extraArgs`) that sends only the listed hosts there and every other
+page direct (`core/src/browser/proxy.ts`). Without the URL, every page goes
+direct.
+
+**Pictures.** After each `open`, `navigate` and `act` of the operator,
+teeny-guardrails takes a picture of the tab over CDP into
+`state/browser/screenshots/` (`TEENY_BROWSER_PICTURES`, the newest 24 kept),
+never of a page the keychain typed a password into and never of a denied
+page. The desk moves the first and last onto the report. Money moves only through `hands/wallet`, never
 the browser. `browser_tasks` has one row per task.
 
 **The news sense.** Teeny's read of the world is `world-scan` now, twice a
@@ -2176,7 +2197,7 @@ the placeholder; the browser types the password, and only on that site's own
 pages. The operator signs up as Teeny, says it is an AI wherever a profile
 has room, never claims to be a person and never invents a legal name, birth
 date, phone, address or ID; an ID, age or phone check, a payment or payout
-page, or a CAPTCHA the browser's own tries did not pass ends the task
+page, or a CAPTCHA the `captcha` tool's tries did not pass ends the task
 `needs_human` with the link
 (brain/agents/operator.toml, brain/DRIVE.md). When it ends `ok`, the
 operator's report names the account as

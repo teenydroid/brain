@@ -6,6 +6,7 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { openclawCommand } from "../gateway/cli.js";
+import { BROWSER_CDP_PORTS } from "../gateway/config.js";
 import type { CorePaths } from "../config/paths.js";
 import { toolIds, type AgentDef } from "./definitions.js";
 
@@ -269,6 +270,8 @@ export function buildGuardrailsPolicy(input: PolicyInput): Record<string, unknow
     ...(existsSync(join(paths.root, "bin", "keychain-fill")) ? { keychainFill: join(paths.root, "bin", "keychain-fill") } : {}),
     ...(pictures && pictures.startsWith("/") ? { picturesDir: pictures } : {}),
     picturesKeep: 24,
+    // The operator's pages are pictured after every open and act (teeny-guardrails keepPagePicture).
+    pictureCdp: { [OPERATOR_PROFILE]: `http://127.0.0.1:${BROWSER_CDP_PORTS[OPERATOR_PROFILE]}` },
     // The plugin writes this file once its hooks are registered; the supervisor stops a Gateway without it.
     readyFile: guardrailsReadyFile(paths.openclawDir),
     openclaw: openclawCommand(env),

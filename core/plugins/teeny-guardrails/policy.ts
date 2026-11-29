@@ -95,6 +95,8 @@ export interface GuardrailsPolicy {
   keychainFill?: string;
   picturesDir?: string;
   picturesKeep: number;
+  /** The CDP endpoint of each browser profile whose pages are pictured after every action (the operator's). */
+  pictureCdp?: Record<string, string>;
   /** Written by the plugin once its hooks are registered: the core's proof that the gate is on. */
   readyFile?: string;
   agents: Record<string, AgentPolicy>;
@@ -205,6 +207,13 @@ export function parsePolicy(config: unknown): GuardrailsPolicy {
     if (typeof t.sessionPrefix !== "string" || !/^[a-z]+:$/.test(t.sessionPrefix)) throw new Error("teeny-guardrails: policy.threadContext.sessionPrefix must be like \"x:\"");
     for (const k of ["maxChars", "timeoutMs"]) {
       if (!Number.isInteger(t[k]) || (t[k] as number) < 1) throw new Error(`teeny-guardrails: policy.threadContext.${k} must be a positive integer`);
+    }
+  }
+  const cdp = p.pictureCdp as Record<string, unknown> | undefined;
+  if (cdp !== undefined) {
+    if (typeof cdp !== "object" || cdp === null || Array.isArray(cdp)) throw new Error("teeny-guardrails: policy.pictureCdp must map profiles to CDP URLs");
+    for (const [profile, url] of Object.entries(cdp)) {
+      if (typeof url !== "string" || !/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error(`teeny-guardrails: policy.pictureCdp.${profile} must be http://127.0.0.1:<port>`);
     }
   }
   return {

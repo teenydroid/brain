@@ -513,13 +513,13 @@ For a page that only shows its content in a real browser, the mind and its
 worker have the `browser` tool, view-only: `open` a page, then `read_page`,
 `snapshot`, `get_text`, `scroll`, `find` (to read or hover), and `close`.
 
-The core has one browser profile, and Teeny's is signed in to its accounts;
-the operator agent clicks and types in it. A browser in the mind's hands
-would therefore be a way to speak as Teeny past the guard. So both
-definitions set `browser_view_only`, and the core then gives the run a
-throwaway profile with no logins and refuses every action but the ones that
-open and read a page: no click, no typing, no key press, no browser task,
-no download. A helper cannot clear the setting, and `bin/doctor` refuses a
+The Gateway's browser has two profiles. `teeny` is signed in to Teeny's
+accounts, and only the operator agent clicks and types in it. A browser in
+the mind's hands there would be a way to speak as Teeny past the guard. So
+teeny-guardrails pins the mind and its worker to `view`, a separate profile
+with no logins (shared by the readers, and kept between runs), and refuses
+every action but the ones that open and read a page: no click, no typing, no
+key press, no captcha, no download. A helper cannot lift that pin, and `bin/doctor` refuses a
 mind or worker without it. The host deny list (`deploy/browser-deny.txt`)
 and the public-https-only rule apply as they do to the operator.
 

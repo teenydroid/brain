@@ -72,7 +72,7 @@ describe("the policy generated from brain/agents/*.toml", () => {
     for (const def of defs.filter((d) => d.tools.length > 0)) {
       expect(f.agent(def.id).tools.sort(), def.id).toEqual(toolIds(def.tools).sort());
     }
-    expect(f.agent("operator").tools.sort()).toEqual(["browser", "read", "tool_search", "write"]);
+    expect(f.agent("operator").tools.sort()).toEqual(["browser", "captcha", "read", "tool_search", "write"]);
     expect(f.agent("evolver").tools.sort()).toEqual(["edit", "read", "write"]);
     expect(f.agent("babysitter").tools.sort()).toEqual(["exec", "process", "read"]);
     expect(f.agent("mind").tools).toContain("sessions_spawn");

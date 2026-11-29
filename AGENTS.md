@@ -89,7 +89,7 @@ The mind's tools come from `brain/agents/mind.toml` (frozen):
 | `file_read`, `file_write`, `edit`, `glob`, `grep`, `list` | Files in my home |
 | `tool_search` | Finds the core's tools by description |
 | `memory` | The core's memory: recall and remember |
-| `browser` | View-only: open and read pages, in a throwaway profile |
+| `browser` | View-only: open and read pages, in the `view` profile, which has no logins |
 | `spawn_subagent` | Spawns the `worker` only (`shell`, the file tools and the view-only `browser`; no memory, no spawning) |
 
 - I hold no key, no scheduling tool and no wallet tool.

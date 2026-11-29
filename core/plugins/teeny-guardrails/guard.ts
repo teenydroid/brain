@@ -6,7 +6,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { checkPath, expandHome, type PathRules } from "./paths.js";
 import { countMarks, countReplies, judgeExec } from "./exec.js";
-import { judgeAllowedFetch, judgeBrowser, newBrowserState, openclawLiveUrl, runKeychainFill, type BrowserState } from "./browser.js";
+import { judgeAllowedFetch, judgeBrowser, judgeUrl, newBrowserState, openclawLiveUrl, runKeychainFill, type BrowserDeps, type BrowserState } from "./browser.js";
 import { exitCodeOf, NativeState } from "./native.js";
 import type { AgentPolicy, GuardrailsPolicy } from "./policy.js";
 
@@ -210,6 +210,16 @@ export class Guardrails {
     return undefined;
   }
 
+  /** How the browser fences reach the browser and the keychain (tests replace both). */
+  private browserDeps(): BrowserDeps {
+    return {
+      denyFile: this.policy.browserDenyFile,
+      keychainFill: this.policy.keychainFill,
+      liveUrl: this.deps.liveUrl ?? (this.policy.openclaw ? openclawLiveUrl(this.policy.openclaw) : async () => { throw new Error("no way to ask the browser"); }),
+      fill: this.deps.fill ?? runKeychainFill,
+    };
+  }
+
   /** One tool call against one agent's own list; the budget is already spent. */
   private async judge(agent: AgentPolicy, ctx: ToolContext, tool: string, shown: string, params: Record<string, unknown>, runKey: string): Promise<Decision> {
     const event = { toolName: shown, params };
@@ -273,19 +283,28 @@ export class Guardrails {
       }
       case "browser": {
         if (!agent.browser) return refuse("this agent has no browser");
-        const v = await judgeBrowser(
-          agent.browser,
-          { denyFile: this.policy.browserDenyFile, keychainFill: this.policy.keychainFill, liveUrl: this.deps.liveUrl ?? (this.policy.openclaw ? openclawLiveUrl(this.policy.openclaw) : async () => { throw new Error("no way to ask the browser"); }), fill: this.deps.fill ?? runKeychainFill },
-          this.browserState,
-          ctx.sessionKey,
-          params,
-        );
+        const v = await judgeBrowser(agent.browser, this.browserDeps(), this.browserState, ctx.sessionKey, params);
         if (v && "block" in v) return refuse(`browser: ${v.block}`);
         const next = v?.params ?? params;
         // A named profile keeps the mind's throwaway browser apart from the one signed in as Teeny.
         const profile = agent.browser.profile;
         if (profile && next.profile !== profile) return { params: { ...next, profile } };
         return v?.params ? { params: v.params } : undefined;
+      }
+      case "captcha": {
+        // teeny-captcha presses the captcha on a tab of the operator's own browser: only an agent that may act in
+        // that browser, and only on a page it may be on (the tab is read where it is now, as for any tab action).
+        const b = agent.browser;
+        if (!b || !b.actions.includes("act") || b.actKinds.length === 0) return refuse("captcha: only the browser operator solves captchas");
+        const target = typeof params.targetId === "string" && params.targetId ? params.targetId : undefined;
+        let live: string;
+        try {
+          live = await this.browserDeps().liveUrl(b.profile ?? "", target);
+        } catch (e) {
+          return refuse(`captcha: the guard could not confirm which page the tab is on (${(e as Error).message})`);
+        }
+        const v = judgeUrl(live, this.policy.browserDenyFile);
+        return v.ok ? undefined : refuse(`captcha: the tab is on a page the browser may not be on: ${v.reason ?? "refused"}`);
       }
       case "web_fetch":
       case "http_request": {
