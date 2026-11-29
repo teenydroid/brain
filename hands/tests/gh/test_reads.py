@@ -182,6 +182,22 @@ class PolicyTest(Scratch):
         ):
             self.assertTrue(self.assess(text)["forbids_ai"], text)
 
+    def test_policy_between_valid_fences_is_read(self):
+        text = "````text\n```\n````\n\nAI-generated contributions are prohibited.\n\n```text\nexample\n```\n"
+        self.assertTrue(self.assess(text)["forbids_ai"])
+        self.assertEqual(self.assess("```\nAI-generated is banned\n```\nBe kind.")["verdict"], "silent")
+
+    def test_a_workflow_clause_does_not_exempt_an_unsettled_policy_clause(self):
+        text = "We build with Claude; the status of AI-generated patches is still undecided."
+        self.assertTrue(self.assess(text)["forbids_ai"])
+        self.assertEqual(self.assess("We build with Claude.")["verdict"], "allows")
+
+    def test_requires_further_discussion_is_still_unclear(self):
+        text = "Our policy on AI-generated contributions requires further discussion."
+        self.assertTrue(self.assess(text)["forbids_ai"])
+        ok = self.assess("AI-generated contributions require disclosure in the metadata.")
+        self.assertFalse(ok["forbids_ai"])
+
     def test_a_welcome_allows(self):
         verdict = self.assess("AI-assisted contributions are welcome, as long as you disclose them.")
         self.assertEqual((verdict["verdict"], verdict["forbids_ai"]), ("allows", False))

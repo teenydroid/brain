@@ -86,7 +86,8 @@ _YES = re.compile(
 )
 # A requirement placed on AI-authored contributions: the channel exists.
 _REQ = re.compile(
-    r"\b(?:must|required|requires|require|shall|needs? to|fill (?:in|out)|metadata|disclos\w+)\b",
+    r"\b(?:must|required|requires?(?!\s+(?:further|more|additional|some|much|careful|discussion|review|"
+    r"clarif\w*|consideration|thought|work|decision))|shall|needs? to|fill (?:in|out)|metadata|disclos\w+)\b",
     re.IGNORECASE,
 )
 # A pointer to where the rules live, not a rule itself.
@@ -114,12 +115,31 @@ _ADDRESSED = re.compile(
     re.IGNORECASE,
 )
 
-_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n\s*\n|\n(?=\s*(?:[-*+]|\d+\.)\s)")
-_FENCE = re.compile(r"```.*?```", re.DOTALL)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|;\s*|\n\s*\n|\n(?=\s*(?:[-*+]|\d+\.)\s)")
+_FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def _strip_fences(text: str) -> str:
+    """Drops fenced code blocks line by line: a block closes only on a fence of
+    the same character, at least as long as the one that opened it (CommonMark).
+    An unclosed fence runs to the end, as Markdown renders it."""
+    out: list[str] = []
+    marker = ""
+    for line in text.split("\n"):
+        m = _FENCE_LINE.match(line)
+        if marker:
+            if m and m.group(1)[0] == marker[0] and len(m.group(1)) >= len(marker) and not m.group(2).strip():
+                marker = ""
+            continue
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            marker = m.group(1)
+            continue
+        out.append(line)
+    return "\n".join(out)
 
 
 def _sentences(text: str) -> list[str]:
-    return [s.strip() for s in _SENTENCE.split(_FENCE.sub(" ", text)) if s and s.strip()]
+    return [s.strip() for s in _SENTENCE.split(_strip_fences(text)) if s and s.strip()]
 
 
 def _classify(sentence: str) -> str:
