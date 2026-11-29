@@ -1333,7 +1333,9 @@ HN_READ_ONLY = ("Hacker News is read only: you cannot reply or post there. An hn
 
 
 def render(batch: list[Mapping[str, Any]], woke: Mapping[str, Any] | None = None,
-           allowance: Mapping[str, Any] | None = None) -> str:
+           allowance: Mapping[str, Any] | None = None, answer: str | None = None) -> str:
+    """The beat's message; ANSWER stands in for the full shape() at its end
+    (answer_shape)."""
     now = _clock()
     utc = now.astimezone(dt.timezone.utc)
     age = rhythm.age_line()
@@ -1402,7 +1404,7 @@ def render(batch: list[Mapping[str, Any]], woke: Mapping[str, Any] | None = None
     if any(s["surface"] == "x" or s["surface"] == "nudge" for s in batch):
         lines.extend(_x_lately())
     lines.extend(_moltbook_lately())
-    lines.append(shape())
+    lines.append(shape() if answer is None else answer)
     return "\n".join(lines)
 
 
@@ -2329,8 +2331,74 @@ def _report(tick: str, n: int, entry: Mapping[str, Any]) -> None:
 # --- one beat ------------------------------------------------------------------------------
 
 
+#: Hours one beat thread runs before the next beat starts a fresh one
+#: (TEENY_MIND_THREAD_HOURS; 0 keeps one thread forever). 2026-11-28: one
+#: thread ran 13 hours, its history reached 228k characters on top of a
+#: 98k system prompt, and it overflowed 5 times and was folded 49 times;
+#: what carries over is memory recall, the follow-ups, the journal and the
+#: scoreboard in every message, not the transcript.
+MIND_THREAD_HOURS = 4
+
+
+def mind_thread(at: float | None = None) -> str:
+    """The thread this beat goes to: TEENY_MIND_THREAD (default
+    `teeny:mind`), with the UTC day and the start of its block of
+    TEENY_MIND_THREAD_HOURS hours (`teeny:mind:2026-11-29T04`)."""
+    base = os.environ.get("TEENY_MIND_THREAD") or "teeny:mind"
+    try:
+        hours = int(os.environ.get("TEENY_MIND_THREAD_HOURS") or MIND_THREAD_HOURS)
+    except ValueError:
+        hours = MIND_THREAD_HOURS
+    if hours <= 0:
+        return base
+    when = dt.datetime.fromtimestamp(hand.now() if at is None else at, dt.timezone.utc)
+    return f"{base}:{when:%Y-%m-%d}T{when.hour // min(hours, 24) * min(hours, 24):02d}"
+
+
+#: The full answer shape (about 11k characters) goes out on a thread's first
+#: beat, when it changes, and every SHAPE_EVERY beats after; the beats between
+#: carry SHAPE_SHORT. 2026-11-28: re-sent every beat, it was half of
+#: everything the beat's thread held.
+SHAPE_EVERY = 6
+SHAPE_SHORT = """## your answer
+
+Answer with one JSON object and nothing else, in the shape and with the intents given earlier in this conversation: {"thought": "<a line or two, for you>", "intents": [ ... at most %d ... ]}. An empty `intents` is a full answer when nothing is worth doing."""
+
+
+def _shape_path() -> Path:
+    return hand.state_dir() / "tick" / "shape.json"
+
+
+def _shape_said() -> Json:
+    try:
+        got = json.loads(_shape_path().read_text(encoding="utf-8"))
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def answer_shape(full: str, thread: str) -> tuple[str, Json]:
+    """What this beat's message ends with: FULL, or SHAPE_SHORT when THREAD
+    was already given this very shape fewer than SHAPE_EVERY beats ago; and
+    the record to keep once the turn has been answered (`shape_said`)."""
+    digest = hashlib.sha256(full.encode("utf-8")).hexdigest()[:16]
+    said = _shape_said()
+    if said.get("thread") == thread and said.get("hash") == digest and int(said.get("since") or 0) < SHAPE_EVERY - 1:
+        return SHAPE_SHORT % MAX_INTENTS, {"thread": thread, "hash": digest, "since": int(said["since"]) + 1}
+    return full, {"thread": thread, "hash": digest, "since": 0}
+
+
+def shape_said(record: Json) -> None:
+    """Keeps what the last answered beat was shown (answer_shape)."""
+    path = _shape_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def ask(message: str, timeout: float = 1800) -> str:
-    thread = os.environ.get("TEENY_MIND_THREAD") or "teeny:mind"
+    thread = mind_thread()
     proc = subprocess.run(
         [str(CODE / "bin" / "ask"), "--agent", "teeny", "--thread", thread],
         input=message,
@@ -2554,11 +2622,13 @@ def _beat(deadline: float) -> Json:
     # Nobody waits on a quiet moment: a failed one is let go, not put back
     # to come round again stale.
     give_back = stimuli.settle if kind == "quiet" else stimuli.release
-    message = render(items, woke, allowance)
+    answer, shown = answer_shape(shape(), mind_thread())
+    message = render(items, woke, allowance, answer)
     thought, intents, last_error = "", None, ""
     for attempt in (1, 2):
         try:
             said = ask(message)
+            shape_said(shown)
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             give_back(tick)
             out = {"ok": False, "kind": "failed", "tick": tick, "error": f"the turn failed: {exc}", "stimuli": len(items), **more}
