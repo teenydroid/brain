@@ -1083,7 +1083,7 @@ CAPPED_SHAPES = {
                         "at most %d today",
     "rent_post": '- {"do": "rent_post", "title": "...", "brief": "<what to do, where (a city or a public place, '
                  'never an address) and when>", "done": "<what done looks like, measurable>", "price_usd": <the '
-                 'worker\'s pay>, "why": "<the goal or the planned post this buys, and how you will know it '
+                 'worker\'s pay>, "why": "<30 to 500 characters: the goal or the planned post this buys, and how you will know it '
                  'worked>", "city": "...", "state": "...", "country": "US" (or "remote": true)}: real money from a '
                  "small monthly budget, spent on a stranger. Rent a person only for a filmed thing that is the "
                  "heart of a post you have already planned, about something people are already talking about, "
