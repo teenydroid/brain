@@ -549,9 +549,16 @@ SKIPPED = "skipped"  # an incumbent comparison never sent: no verdict, not a tie
 
 def both_judged(picks: list[str], others: list[str], truth: list[str]) -> tuple[list, list]:
     """(candidate, incumbent) picks with the truth, minus the pairs the
-    incumbent never judged, so a skipped pair cannot drag its baseline to 0.5."""
-    keep = [i for i, inc in enumerate(others) if inc != SKIPPED]
+    incumbent never judged (a skipped pair cannot drag its baseline to 0.5)
+    and the pairs the candidate could not judge, so both accuracies are
+    taken over the same pairs."""
+    keep = [i for i, inc in enumerate(others) if inc != SKIPPED and picks[i] != "unusable"]
     return ([(picks[i], truth[i]) for i in keep], [(others[i], truth[i]) for i in keep])
+
+
+def unusable_count(picks: list[str], others: list[str]) -> int:
+    """How many pairs the incumbent judged but the candidate's pick was unusable."""
+    return sum(p == "unusable" for p, o in zip(picks, others) if o != SKIPPED)
 
 
 def run_incumbent(evals_dir: Path, brain: Path, ask: list[str], pairs: list[dict]) -> list[str]:
@@ -616,7 +623,9 @@ def select(evals_dir: Path, brain: Path, pairs_dir: Path, candidates: list[dict]
     if all(pick == SKIPPED for pick in inc_picks_sel):
         raise MetagraderError("every selection incumbent comparison was skipped: no selection evidence")
     for row in board:
-        row["selection"] = accuracy(both_judged(row.pop("picks"), inc_picks_sel, truth_sel)[0])
+        picks = row.pop("picks")
+        row["selection"] = accuracy(both_judged(picks, inc_picks_sel, truth_sel)[0])
+        row["selection"]["unusable"] = unusable_count(picks, inc_picks_sel)
     inc_sel = accuracy(both_judged(inc_picks_sel, inc_picks_sel, truth_sel)[1])
     board.sort(key=lambda r: (-(r["selection"]["accuracy"] or 0), r["name"]))
     best = board[0]
@@ -625,6 +634,7 @@ def select(evals_dir: Path, brain: Path, pairs_dir: Path, candidates: list[dict]
     inc_picks_held = run_incumbent(evals_dir, brain, ask, heldout)
     best_pairs, inc_pairs = both_judged(held_picks, inc_picks_held, truth_held)
     best_held, inc_held = accuracy(best_pairs), accuracy(inc_pairs)
+    best_held["unusable"] = unusable_count(held_picks, inc_picks_held)
     promoted, why = promote(best_held, inc_held)
     summary_path = pairs_dir / "summary.json"
     record = {

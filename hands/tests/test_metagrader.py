@@ -342,6 +342,19 @@ class Grading(Scratch):
         self.assertFalse(ok)
         self.assertIn("promotion needs", why)
 
+    def test_a_candidate_is_compared_with_the_incumbent_on_the_pairs_it_could_answer(self):
+        truth = ["a"] * 40
+        inc = ["a"] * 20 + ["b"] * 20
+        cand = ["a"] * 18 + ["b"] * 2 + ["unusable"] * 20  # 18 of the 20 it answered
+        pairs, inc_pairs = metagrader.both_judged(cand, inc, truth)
+        self.assertEqual(len(pairs), len(inc_pairs))
+        best, base = metagrader.accuracy(pairs), metagrader.accuracy(inc_pairs)
+        self.assertEqual((best["pairs"], base["pairs"]), (20, 20))
+        self.assertEqual((best["accuracy"], base["accuracy"]), (0.9, 1.0))
+        self.assertEqual(metagrader.unusable_count(cand, inc), 20)
+        ok, _ = metagrader.promote(best, base)
+        self.assertFalse(ok)
+
     def test_select_picks_the_program_that_agrees_and_promotes_it_over_judge_md(self):
         pairs_dir = self.dir / "pairs"
         write_pairs(pairs_dir, sel=12, held=metagrader.MIN_HELDOUT_PAIRS)
