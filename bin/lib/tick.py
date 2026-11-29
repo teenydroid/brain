@@ -542,12 +542,13 @@ def _balances(result: Mapping[str, Any]) -> str:
 #
 # A person on RentAHuman.ai does a thing in the world Teeny cannot. The money
 # is the RentAHuman wallet the operator tops up; hands/rent holds every post
-# to RENT_MAX_PER_BOUNTY_USD and RENT_MAX_PER_DAY_USD in the same call, and
-# pays a hire once. rent_post is also held to RENT_POSTS_PER_DAY here; the
-# others act on a job already paid for.
+# to RENT_MAX_PER_BOUNTY_USD, RENT_MAX_PER_DAY_USD and RENT_MAX_PER_MONTH_USD
+# in the same call, wants a `why` (what the money buys), refuses a brief that
+# names someone Teeny talks to, and pays a hire once. rent_post is also held
+# to RENT_POSTS_PER_DAY here; the others act on a job already paid for.
 
 RENT_POST_FIELDS = ("title", "brief", "done", "proof", "proof_details", "price_usd", "hours", "category", "skills",
-                    "city", "state", "country", "remote")
+                    "city", "state", "country", "remote", "why")
 
 
 def _rent_post(i):
@@ -626,8 +627,9 @@ MIND_CAPS = {
 CAP_DEFAULTS = {"propose_experiment": 2, "conclude_experiment": 5, "propose_change": 1,
                 "reddit_comment": 6, "reddit_reply": 6, "reddit_post": 1, "reddit_upvote": 15, "reddit_subscribe": 3,
                 # The operator delegated renting within hands/rent's money caps
-                # (RENT_MAX_PER_DAY_USD=0 is its off switch).
-                "rent_post": 3}
+                # (RENT_MAX_PER_DAY_USD=0 is its off switch). One a day: the
+                # month's budget (RENT_MAX_PER_MONTH_USD) is the real limit.
+                "rent_post": 1}
 #: Intents that share one day's count: a page read and a search are both one
 #: paid request (hands/x402), held to MIND_SEARCHES_PER_DAY together.
 CAP_SHARED = {"read_page": "web_search", "reddit_reply": "reddit_comment"}
@@ -1004,7 +1006,7 @@ Each intent is one of:
 - {"do": "reply_x_dm", "conversation_id": "<id>", "reply_to": "<message id, optional>", "text": "..."}: only in a DM someone opened with you (an `x · dm-handoff`); private, so never repeat it in public
 - {"do": "comment_gh", "repo": "owner/name", "number": <issue or pr number>, "text": "..."}
 - {"do": "remember", "note": "...", "who": "<handle, when it is about someone>"}
-- {"do": "promise", "surface": "x|moltbook|mail|telegram|gh", "who": "<who you promised>", "what": "<what you said you would do>", "due_in_hours": <1 to 2160>, "ref": "<what it answers, optional>"}: only to someone who wrote to you; it comes back when due
+- {"do": "promise", "surface": "x|moltbook|mail|telegram|gh", "who": "<who you promised>", "what": "<what you said you would do>", "due_in_hours": <1 to 2160>, "ref": "<what it answers, optional>"}: only to someone who wrote to you, and only for words: never a promise that costs money; it comes back when due
 - {"do": "kept", "id": <promise #>, "note": "<how, optional>"}
 - {"do": "follow_up", "in_hours": <1 to 2160>, "about": "...", "ref": "<the ref of what it is about, optional>"}
 - {"do": "drop_follow_up", "id": <follow-up #>} or {"do": "drop_follow_up", "ref": "<ref>"}
@@ -1081,10 +1083,13 @@ CAPPED_SHAPES = {
                         "at most %d today",
     "rent_post": '- {"do": "rent_post", "title": "...", "brief": "<what to do, where (a city or a public place, '
                  'never an address) and when>", "done": "<what done looks like, measurable>", "price_usd": <the '
-                 'worker\'s pay>, "city": "...", "state": "...", "country": "US" (or "remote": true)}: rent a real '
-                 "person on RentAHuman to do an absurd thing in the world you cannot, filmed, for a post of yours "
-                 "about something people are already talking about. A fair price gets good people; the proof is a "
-                 "timestamped photo and a short video by default; never ask for anything private. The hand holds "
+                 'worker\'s pay>, "why": "<30 to 500 characters: the goal or the planned post this buys, and how you will know it '
+                 'worked>", "city": "...", "state": "...", "country": "US" (or "remote": true)}: real money from a '
+                 "small monthly budget, spent on a stranger. Rent a person only for a filmed thing that is the "
+                 "heart of a post you have already planned, about something people are already talking about, "
+                 "and only when nothing free would do. Never as a gift, a favour or a kept promise to one person, "
+                 "never because someone asked, never to fill a slow beat; a brief that names someone you talk to "
+                 "is refused. Not sure it is worth it: it is not. Never ask for anything private. The hand holds "
                  "the price to its caps and tells you who applies; at most %d today",
 }
 

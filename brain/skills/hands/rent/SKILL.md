@@ -34,12 +34,12 @@ The operator and the jobs invoke it from the repository root as `hands/rent <ver
 
 | Verb | Kind | What it does |
 |---|---|---|
-| `post` | A | `{title, brief, done, price_usd, city, state, country}` (or `remote: true`; optional `proof` [photo, video, text, link], `proof_details`, `hours`, `category`, `skills`). |
+| `post` | A | `{title, brief, done, price_usd, why, city, state, country}` (or `remote: true`; optional `proof` [photo, video, text, link], `proof_details`, `hours`, `category`, `skills`). |
 | `accept` | A | `{job, application}`: hires one applicant from the money already held (`accept_application`, its own key). |
 | `review` | A | `{job, verdict: approve\|redo\|reject, reason, submission}`: against the bounty's done-criteria. |
 | `message` | A | `{job, text}`: to the person hired, through the guard, with a key so a retry sends once. |
 | `poll` | J | Every open job, once: a post whose answer was lost is sent again with its own key (RentAHuman answers with the first bounty); applications, submitted work and the worker's messages become `rent` stimuli, each stranger's word through `guard inbound` first (a held one is never sho… |
-| `status` | R | The caps, today's spend, open jobs, jobs in doubt, and the RentAHuman wallet (`get_wallet`). |
+| `status` | R | The caps, today's and the last 30 days' spend, open jobs, jobs in doubt, and the RentAHuman wallet (`get_wallet`). |
 | `list [--status S]`, `get ID` | R | The jobs, newest first; one with what `poll` has passed on. |
 | `humans [--skill --city --country --limit N]` | R | Who is on RentAHuman (`list_humans`). |
 | `resolve ID --as paid\|submitted` | O | Settles a job `in_doubt` (or stuck `paying`) after the operator checked it on rentahuman.ai. |

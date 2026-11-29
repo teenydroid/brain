@@ -1,6 +1,6 @@
 """The verbs of hands/rent (docs/hands.md, "rent").
 
-  A  post                {title, brief, done, price_usd, city|remote, ...}: priced by a
+  A  post                {title, brief, done, price_usd, why, city|remote, ...}: priced by a
                          dry run, held to the caps, posted once
   A  accept              {job, application}: hire one applicant
   A  review              {job, verdict: approve|redo|reject, reason}: approve pays, once
