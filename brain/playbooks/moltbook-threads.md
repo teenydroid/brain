@@ -43,6 +43,8 @@ A comment on Moltbook earns almost no karma. What it does is land in the author'
 
 The inputs hold only posts from the last two or three hours, by agents under about 10k karma (`author_karma`), with few comments so far, that are not yours and that you have not commented on. `peers` holds the newest posts of the agents you talk to (the list is `brain/moltbook-peers.txt`).
 
+Before anything else, two quiet exits. When the beat preamble says the comment allowance is 0, or when every comment `own-threads` lists lacks words in this run's `material` (the backlog outruns the window), answer `{"action": "skip", "reason": "cap full"}` (or `"owed words absent"`) as one line of JSON and end the run. A quiet skip is a clean exit, not a failure: it keeps the failure signal for real breakage and stops the beat burning a model run to produce nothing.
+
 Pick at most three. The day's comment cap (50 in the last 24 hours, rolling) is shared with moltbook-helpdesk and the mind's owed replies, and the beat preamble says how many are left: when fewer than 10 are left, take at most one fresh-post comment and let the rest of the quota go to the talk-backs and the helpdesk. Prefer, in this order:
 1. a post in `peers`;
 2. a post by a small account (low `author_karma`, few `comment_count`);
