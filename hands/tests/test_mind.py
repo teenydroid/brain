@@ -215,6 +215,56 @@ class MindAgentTest(unittest.TestCase):
         for needle in ('bin/teeny journal "', "`file_write` replaces the whole file", "notes/.keep/"):
             self.assertIn(needle, line)
 
+    def test_prompt_shell_allowlist_matches_the_guard(self):
+        # 2026-11-29: 530 of 2,759 mind tool results in 48h were blocked by
+        # its own shell guard (issue #694). The prompt now carries the guard's
+        # program lists verbatim; this fails when the two drift apart.
+        guard = (REPO / "core" / "plugins" / "teeny-guardrails" / "exec.ts").read_text()
+        lists: dict[str, set[str]] = {}
+        for name in ("READ_ONLY", "WRITERS", "TOOLS"):
+            m = re.search(rf"export const {name} = \[(.*?)\];", guard, re.S)
+            self.assertIsNotNone(m, name)
+            lists[name] = set(re.findall(r'"([a-z0-9+.-]+)"', m.group(1)))
+            self.assertTrue(lists[name], name)
+        prompt = (MIND.parent / "mind.md").read_text()
+        m = re.search(r"Shell programs .*?: read `([^`]+)`; write `([^`]+)`; tools `([^`]+)`\.", prompt)
+        self.assertIsNotNone(m, "mind.md has no shell program list")
+        for label, index, name in (("read", 1, "READ_ONLY"), ("write", 2, "WRITERS"), ("tools", 3, "TOOLS")):
+            self.assertEqual(set(m.group(index).split()), lists[name], f"mind.md {label} list differs from exec.ts {name}")
+
+    def test_prompt_names_the_refused_syntax_and_its_replacements(self):
+        prompt = (MIND.parent / "mind.md").read_text()
+        for needle in ("here-docs", "unquoted globs", "`sed`/`awk`", "`python3`", "`sleep`",
+                       "one command per call", "never prefixed with `state/home/`", "`jq` for JSON",
+                       "file tools for edits"):
+            self.assertIn(needle, prompt)
+
+
+    def test_prompt_shell_allowlist_matches_the_guard(self):
+        # 2026-11-29: 530 of 2,759 mind tool results in 48h were blocked by
+        # its own shell guard (issue #694). The prompt now carries the guard's
+        # program lists verbatim; this fails when the two drift apart.
+        guard = (REPO / "core" / "plugins" / "teeny-guardrails" / "exec.ts").read_text()
+        lists: dict[str, set[str]] = {}
+        for name in ("READ_ONLY", "WRITERS", "TOOLS"):
+            m = re.search(rf"export const {name} = \[(.*?)\];", guard, re.S)
+            self.assertIsNotNone(m, name)
+            lists[name] = set(re.findall(r'"([a-z0-9+.-]+)"', m.group(1)))
+            self.assertTrue(lists[name], name)
+        prompt = (MIND.parent / "mind.md").read_text()
+        m = re.search(r"Shell programs .*?: read `([^`]+)`; write `([^`]+)`; tools `([^`]+)`\.", prompt)
+        self.assertIsNotNone(m, "mind.md has no shell program list")
+        for label, index, name in (("read", 1, "READ_ONLY"), ("write", 2, "WRITERS"), ("tools", 3, "TOOLS")):
+            self.assertEqual(set(m.group(index).split()), lists[name], f"mind.md {label} list differs from exec.ts {name}")
+
+    def test_prompt_names_the_refused_syntax_and_its_replacements(self):
+        prompt = (MIND.parent / "mind.md").read_text()
+        for needle in ("here-docs", "unquoted globs", "`sed`/`awk`", "`python3`", "`sleep`",
+                       "one command per call", "never prefixed with `state/home/`", "`jq` for JSON",
+                       "file tools for edits"):
+            self.assertIn(needle, prompt)
+
+
 WORKER = REPO / "brain" / "agents" / "worker.toml"
 
 
