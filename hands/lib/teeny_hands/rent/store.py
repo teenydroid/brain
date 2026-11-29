@@ -22,6 +22,10 @@ stands:
 `extra_cents` is what a hire cost beyond the posted total (an applicant's
 own price, which RentAHuman charges on accept): it counts against the day.
 
+`why` is what Teeny said the money buys when it posted: the goal or the post
+it serves. It is never sent to RentAHuman; it is there for whoever reads the
+spend afterwards.
+
 `rent_events` is what `poll` has already passed on (an application, a
 submission, a message), so nothing reaches the mind twice.
 """
@@ -78,7 +82,9 @@ CREATE TABLE IF NOT EXISTS rent_events (
 
 
 def db() -> sqlite3.Connection:
-    return hand.open_db(SCHEMA)
+    conn = hand.open_db(SCHEMA)
+    hand.add_columns(conn, "rent_jobs", {"why": "TEXT"})
+    return conn
 
 
 def row(conn: sqlite3.Connection, job_id: int) -> dict[str, Any] | None:
@@ -104,13 +110,13 @@ def update(conn: sqlite3.Connection, job_id: int, **fields: Any) -> None:
 
 
 def insert(conn: sqlite3.Connection, status: str, title: str, request: Mapping[str, Any], pay_cents: int,
-           total_cents: int) -> int:
+           total_cents: int, why: str | None = None) -> int:
     now = hand.now()
     cur = conn.execute(
-        "INSERT INTO rent_jobs (at, updated_at, status, title, request, pay_cents, total_cents)"
-        " VALUES (?,?,?,?,?,?,?)",
+        "INSERT INTO rent_jobs (at, updated_at, status, title, request, pay_cents, total_cents, why)"
+        " VALUES (?,?,?,?,?,?,?,?)",
         (now, now, status, title, json.dumps(dict(request), ensure_ascii=False, sort_keys=True), pay_cents,
-         total_cents),
+         total_cents, why),
     )
     return int(cur.lastrowid)
 
@@ -126,8 +132,13 @@ def spent_today(conn: sqlite3.Connection) -> int:
     """What today's cap has used: each job's posted total on the day it was
     made, a `posting` job (sent, answer unseen) on every day until it is
     settled, and every extra charge on the day it was charged."""
+    return spent_since(conn, hand.day_start())
+
+
+def spent_since(conn: sqlite3.Connection, start: float) -> int:
+    """What was spent from START on, counted the way spent_today counts a day:
+    the month's cap reads the same sum over its own window."""
     marks = ",".join("?" for _ in SPENT)
-    start = hand.day_start()
     jobs = conn.execute(
         f"SELECT COALESCE(SUM(total_cents), 0) FROM rent_jobs WHERE status IN ({marks})"
         " AND (at >= ? OR status = 'posting')",

@@ -77,6 +77,25 @@ def key(who: str) -> str:
     return who.strip().lstrip("@").strip().lower()
 
 
+def handles(conn: sqlite3.Connection | None = None) -> set[str]:
+    """Every handle (or address) that has written to Teeny or holds a
+    promise from it, as `key` compares them: the people a spend must never be
+    a gift or a favour to (hands/rent refuses a brief that names one)."""
+    own = conn is None
+    conn = conn or db()
+    try:
+        marks = ",".join("?" for _ in SURFACES)
+        rows = conn.execute(
+            f"SELECT DISTINCT who FROM stimuli WHERE surface IN ({marks}) AND who IS NOT NULL AND trim(who) != ''",
+            SURFACES,
+        ).fetchall()
+        promised = conn.execute("SELECT DISTINCT who FROM people_promises").fetchall()
+    finally:
+        if own:
+            conn.close()
+    return {key(r[0]) for r in [*rows, *promised] if key(r[0])}
+
+
 def _surface(surface: Any) -> str:
     if surface not in SURFACES:
         raise hand.HandError(f"surface is one of {', '.join(SURFACES)}")

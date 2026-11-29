@@ -66,6 +66,7 @@ This folder is frozen to Teeny's own pull requests (`evals/frozen.txt`).
 | `tasks-desk` | The desk the scheduled browser operator agent reads and writes; a shell job settles it. (`build-ship`, the builder's desk, was retired on 2026-11-24: the mind ships things itself.) |
 | `babysit` | Reviews and merges pull requests on Teeny's own repositories. |
 | `evolve`, `evolve-gate`, `frozen-check`, `wants` | Teeny acting on what it learned: one candidate and one pull request per learning, the gate that refuses a bad candidate, the frozen-path check and the build intents drawn from `MEMORY.md`. |
+| `cycle` | My daily evolve cycle (docs/evolve.md, "The cycle"): a read-only audit, one short Opus turn naming 4–5 improvements, each filed as an open issue anyone may pick up, and my agents' pull requests for the ones nobody claims. Runs from the host's crontab, not the spine. |
 | `eval`, `autonomy` | Scoring a brain against `evals/`, and the autonomy ladder. |
 | `guard-review`, `guard-rescreen` | The second-model pass over guard holds, and the re-screen of holds made when the judge failed. |
 | `goals-check`, `moltbook-prune` | The goal ledger's checks, and the weekly Moltbook unfollow. |

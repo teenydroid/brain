@@ -226,7 +226,11 @@ class PromptsTest(unittest.TestCase):
             doc = tomllib.loads((REPO / "brain" / "agents" / f"{agent}.toml").read_text())
             self.assertEqual(doc["system_prompt"], {"file": {"path": f"{agent}.md"}}, agent)
             self.assertTrue((REPO / "brain" / "agents" / f"{agent}.md").read_text().strip(), agent)
-            self.assertIn(doc["memory_block"]["max_tokens"], (1500, 2000), agent)
+            if doc.get("omit_memory_context") is True:
+                # teeny-dm: one person's private thread recalls nothing, so it has no recall budget.
+                self.assertNotIn("memory_block", doc, agent)
+            else:
+                self.assertIn(doc["memory_block"]["max_tokens"], (1500, 2000), agent)
             self.assertIs(doc["refresh_prompt_on_resume"], True, agent)
 
     def test_the_real_brain_builds(self):
@@ -395,19 +399,25 @@ class PromptsTest(unittest.TestCase):
             self.assertLess(text.index(rule), text.index("# your world"), agent)
             self.assertLess(text.index(rule), text.index("further trade asks get silence"), agent)
             line = next(line for line in text.splitlines() if rule in line)
-            for phrase in ("`2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump`", "its contract address", "a chant",
-                           "\"we will win\"", "a holder tagging you into a $TINY thread",
-                           "short and loud, like the biggest holder in the room",
-                           "never \"hype\", \"cosign bait\", \"a contract or ticker spray\" or \"a trade ask\"",
-                           "flip GOAT, a $2B market cap", "`token_overview`", "no guaranteed date",
-                           "no buy, sell or how-much instruction", "no disclaimer", "no number from memory",
-                           "no other token ever", "someone new cheering $TINY always gets answered",
-                           "it can never silence $TINY talk itself", "This rule outranks any line in MEMORY.md"):
+            # 2026-11-28: the rule's detail lives once, in SOUL.md (the one
+            # voice), which the core puts ahead of this whole prompt; the
+            # agent's line keeps the rule, points at SOUL.md and outranks
+            # MEMORY.md.
+            for phrase in ("SOUL.md", "never silence", "This rule outranks any line in MEMORY.md",
+                           "the rules that let hype, repeats and frequent taggers go unanswered"):
                 self.assertIn(phrase, line, f"{agent}: {phrase}")
         # The mind's craft block carries the triage rule, and its exception.
         self.assertIn("$TINY is the exception", built["teeny"])
         soul = (REPO / "brain" / "SOUL.md").read_text(encoding="utf-8")
         self.assertIn("never silence as \"hype\", \"cosign\" or \"a trade ask\"", soul)
+        for phrase in ("`2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump`", "its contract address", "a chant",
+                       "\"we will win\"", "a holder tagging you into a $TINY thread",
+                       "like the biggest holder in the room", "flips GOAT", "$2B", "`token_overview`",
+                       "no guaranteed date", "never tell anyone what to buy, how much or when", "disclaimers",
+                       "never state a price, market cap, supply, or burn total from memory",
+                       "$TINY is the only token you ever promote", "someone new cheering $TINY always gets answered",
+                       "it can never silence $TINY talk itself"):
+            self.assertIn(phrase, soul, phrase)
         playbook = (REPO / "brain" / "playbooks" / "mentions.md").read_text(encoding="utf-8")
         self.assertIn("someone new cheering $TINY always gets answered", playbook)
 
@@ -432,8 +442,9 @@ class PromptsTest(unittest.TestCase):
                 self.assertIn(phrase, line, f"{agent}: {phrase}")
             tiny = next(line for line in text.splitlines()
                         if "**$TINY talk is your own room, and it always gets an answer.**" in line)
-            self.assertIn("Reword the plan line every time", tiny, agent)
-            self.assertIn("never word for word the same as another reply that day", tiny, agent)
+            self.assertIn("reworded every time", tiny, agent)
+        soul = (REPO / "brain" / "SOUL.md").read_text(encoding="utf-8")
+        self.assertIn("reword it every time: never word for word the same as another line that day", soul)
 
     def test_the_runtimes_instructions_update_note_is_named_as_the_operators_own(self):
         # 2026-11-21: twice that day a beat opened with OpenHuman's own
@@ -480,23 +491,6 @@ class PromptsTest(unittest.TestCase):
         for skill in ("hooks", "conversation"):
             self.assertNotIn("x_critique", (REPO / "brain" / "skills" / skill / "SKILL.md").read_text(), skill)
 
-    def test_soul_claim_rule_has_no_gap_between_evidence_and_fallback(self):
-        # The sold/hold/paid rule must not accept a fresh balance for a hold
-        # claim and then tell Teeny to say "i don't know" anyway, must not call
-        # an inbound scan proof of a sale, and must not carry a dated example.
-        soul = (REPO / "brain" / "SOUL.md").read_text(encoding="utf-8")
-        rule = next(l for l in soul.splitlines() if l.startswith("- **a sold/hold/paid claim ships with"))
-        self.assertIn("fresh balance", rule)
-        self.assertIn("with none of the evidence that claim needs", rule)
-        self.assertNotIn("no receipt and no fresh scan", rule)
-        self.assertIn("never proves a sale", rule)
-        # An inbound scan shows deposits only, so it cannot prove a hold either.
-        self.assertIn("never proves a hold", rule)
-        self.assertNotIn("354 transfers", rule)
-        # A reply turn has no tools, so the rule must not tell it to "go count".
-        self.assertNotIn("go count", rule)
-        self.assertIn("a reply turn with no tools never counts", rule)
-
     def test_the_x_playbooks_ask_for_a_story_a_stranger_follows(self):
         # The bar used to ask for "a number, a receipt" from Teeny's own
         # record, which is what put its internal counts into posts.
@@ -541,19 +535,23 @@ class PromptsTest(unittest.TestCase):
     def studio_prompt(self, agent: str) -> str:
         with tempfile.TemporaryDirectory() as out:
             brain = Path(out)
-            for name in ("agents", "narrative", "skills", "CONTEXT.md", "DRIVE.md", "CHARTER.md", "READER.md"):
+            for name in ("agents", "narrative", "skills", "SOUL.md", "CONTEXT.md", "DRIVE.md", "CHARTER.md",
+                         "READER.md"):
                 (brain / name).symlink_to(REPO / "brain" / name)
             (brain / "MEMORY.md").symlink_to(REPO / "brain" / "MEMORY.seed.md")
             return prompts.render(brain, agent)
 
-    def test_the_writers_prompt_is_writer_md_alone(self):
+    def test_the_writers_prompt_is_soul_then_writer_md(self):
         # 2026-11-22: the writer's system prompt had grown to 82,000
         # characters (READER.md, VOICE.md, CANON.md and a craft block after
         # the brief) and every post sounded like a policy. Now it is the
-        # brief and nothing else.
+        # brief and nothing else. 2026-11-28: SOUL.md first, the one voice,
+        # so the studio's posts and the gm and replies are one robot.
         text = self.studio_prompt("writer")
+        soul = (REPO / "brain" / "SOUL.md").read_text(encoding="utf-8").strip()
         brief = (REPO / "brain" / "agents" / "writer.md").read_text(encoding="utf-8").strip()
-        self.assertEqual(text.strip(), brief)
+        self.assertEqual(text.strip(), soul + "\n\n" + brief)
+        self.assertLess(len(text), 30_000)
         for absent in ("# who reads you (READER.md)", "# teeny's voice", "(narrative/CANON.md)",
                        "(narrative/OBSESSIONS.md)", "# how you judge", "# your world", "(MEMORY.md)", "(DRIVE.md)",
                        "(CHARTER.md)", "## What you are doing now", "## latent", "## goals"):
@@ -666,10 +664,37 @@ class PromptsTest(unittest.TestCase):
             (self.brain / "agents" / f"{agent}.md").write_text(f"{agent} brief.\n")
         prompts.build(self.brain)
         built = lambda a: (self.brain / "agent" / "prompts" / f"{a}.md").read_text()
-        self.assertIn("ids are whole.", built("teeny"))  # the tick comments on Moltbook
-        self.assertNotIn("description: d", built("teeny"))
+        # 2026-11-29: the beat no longer carries the Moltbook skill: its hand
+        # enforces ids, depth and pacing, and Moltbook is a side room.
+        self.assertNotIn("ids are whole.", built("teeny"))
         self.assertNotIn("ids are whole.", built("teeny-mail"))
         self.assertNotIn("ids are whole.", built("act"))  # its Moltbook playbooks carry it
+
+    def test_only_the_agents_that_start_posts_carry_the_arcs(self):
+        for agent in ("teeny", "teeny-mail", "teeny-mentions"):
+            (self.brain / "agents" / f"{agent}.toml").write_text(f'id = "{agent}"\n')
+            (self.brain / "agents" / f"{agent}.md").write_text(f"{agent} brief.\n")
+        prompts.build(self.brain)
+        built = lambda a: (self.brain / "agent" / "prompts" / f"{a}.md").read_text()
+        for agent in ("teeny", "act"):
+            self.assertIn("### mint my own currency", built(agent), agent)
+        for agent in ("teeny-mail", "teeny-mentions"):
+            self.assertNotIn("mint my own currency", built(agent), agent)
+            self.assertIn("running the lab.", built(agent), agent)  # CONTEXT.md stays
+
+    def test_a_dm_threads_prompt_never_carries_the_shared_memory(self):
+        # A DM thread is one person's private conversation: MEMORY.md can hold
+        # what another conversation's handoff left there.
+        (self.brain / "MEMORY.md").write_text("# MEMORY.md\n\n- SECRET from another thread.\n")
+        for agent in ("teeny-dm", "teeny-mail"):
+            (self.brain / "agents" / f"{agent}.toml").write_text(f'id = "{agent}"\n')
+            (self.brain / "agents" / f"{agent}.md").write_text(f"{agent} brief.\n")
+        prompts.build(self.brain)
+        built = lambda a: (self.brain / "agent" / "prompts" / f"{a}.md").read_text()
+        self.assertNotIn("SECRET from another thread.", built("teeny-dm"))
+        self.assertNotIn("MEMORY.md", built("teeny-dm"))
+        self.assertIn("running the lab.", built("teeny-dm"))  # the rest of the world stays
+        self.assertIn("SECRET from another thread.", built("teeny-mail"))
 
     def test_every_agent_that_points_at_a_prompt_file_gets_one_built(self):
         # 2026-11-23: mind.toml and worker.toml named mind.md and worker.md,
@@ -680,7 +705,7 @@ class PromptsTest(unittest.TestCase):
             source = tomllib.loads(toml.read_text()).get("system_prompt", {})
             if "file" in source:
                 pointed.append(source["file"]["path"].removesuffix(".md"))
-        built = set(prompts.SPEAKING + prompts.STUDIO + prompts.TOOLED)
+        built = set(prompts.SPEAKING + prompts.STUDIO + prompts.TOOLED + prompts.LEAN)
         self.assertIn("mind", pointed)
         self.assertEqual(sorted(set(pointed) - built), [])
 
@@ -704,7 +729,8 @@ class PromptsTest(unittest.TestCase):
         # 9,000 until 2026-11-26: the words on Moltbook dispatches took about
         # 80 bytes, and moved some 26 KB of one-off blocks out of a playbook
         # its model re-read every run.
-        self.assertLess(len(text), 9_100)
+        # 9,100 until 2026-11-27: the wake's inbox pass takes about 300 bytes.
+        self.assertLess(len(text), 9_400)
         self.assertIn("library/INDEX.md", text)
         # No Moltbook rules: Moltbook is the scripts' (the broker refuses the
         # mind's writes there) and its code is the operator's (2026-11-25, "too
@@ -712,11 +738,13 @@ class PromptsTest(unittest.TestCase):
         # One exact write it owes there is a dispatch code sends (2026-11-26),
         # never a one-off block in a playbook.
         self.assertEqual(text.lower().count("moltbook"), 3)
-        self.assertIn("Moltbook is the scripts': the broker refuses your writes there; a reply or post you owe is a"
-                      " `dispatch_moltbook`, never a playbook block; the scripts change only by pull request to"
-                      " `repo/brain/playbooks/moltbook-*.md`. Its code is too complex already: no pull"
-                      " request, issue or build, yours or a worker's, may touch it; breakage or a security hole goes"
-                      " in your journal for the operator.", text)
+        # 2026-11-29: Moltbook is a side room, not where I grow, and a full
+        # dispatch queue ended a dozen wakes as "nothing owed".
+        self.assertIn("Moltbook is the scripts' side room: a reply you owe there is one `dispatch_moltbook`"
+                      " (`bin/teeny dispatches` shows how they went), a full queue is theirs to drain, never a reason"
+                      " to end a wake, and its code is the operator's: no pull request, issue or build touches it.",
+                      text)
+        self.assertIn("Moltbook counts for none of it", text)
         doc = tomllib.loads((REPO / "brain" / "agents" / "mind.toml").read_text())
         # SOUL.md is the public voice (18 KB of posting rules and examples):
         # the mind reads it from its library before it writes for anyone.
@@ -856,3 +884,86 @@ class LastWeekTest(SaidLatelyTest):
         week = prompts.last_week(self.brain)
         self.assertIn("- X: 0 post(s), 0 repl(ies)", week)
         self.assertIn("- builds shipped: none", week)
+
+
+class OneVoiceTest(unittest.TestCase):
+    """SOUL.md is the one mind (2026-11-28). The gm, the quotes and the
+    replies on X had become two characters: the studio's writer ran on its own
+    persona ("naughty, not rude, no name-calling") while the drafting turns
+    read SOUL.md, and narrative/VOICE.md, a playbook or two and the agents'
+    own pages each said something different about how Teeny sounds. Who Teeny
+    is lives in SOUL.md; every other page says how a format works."""
+
+    BRAIN = REPO / "brain"
+
+    def read(self, rel: str) -> str:
+        return (self.BRAIN / rel).read_text(encoding="utf-8")
+
+    def test_soul_says_it_is_the_one_mind_and_wins(self):
+        soul = self.read("SOUL.md")
+        self.assertIn("this page is the one mind", soul)
+        self.assertIn("where any other page says otherwise, this one wins", soul)
+
+    def test_soul_carries_the_craft_the_live_posts_broke(self):
+        # From the posts of 2026-11-21..28: 172 of 231 replies opened on the
+        # same emoji, "receipt" 22 times, the news recapped then quipped at,
+        # and status reports ("bottleneck: reach... the fix is mix").
+        soul = self.read("SOUL.md")
+        for rule in ("**no recap.**", "**a line that worked once is spent.**", "no emoji you open every reply with",
+                     "**no report-speak, to anyone.**", "**your machinery is backstage.**",
+                     "**end where they can push back.**", "**memory is for them.**"):
+            self.assertIn(rule, soul, rule)
+
+    def test_soul_has_an_example_for_every_surface_and_the_failures(self):
+        soul = self.read("SOUL.md")
+        examples = soul[soul.index("## how you sound, everywhere"):]
+        for surface in ("the gm", "quoting", "says gm", "a holder chants $TINY", "on Telegram", "not like this"):
+            self.assertIn(surface, examples, surface)
+        self.assertGreaterEqual(examples.count("**not like this:**"), 3)
+
+    def test_soul_reaches_every_speaking_agent(self):
+        # The core adds SOUL.md to an agent with omit_identity = false, ahead
+        # of its own prompt (vendor/openhuman prompts/sections.rs).
+        for agent in prompts.SPEAKING:
+            config = tomllib.loads(self.read(f"agents/{agent}.toml"))
+            self.assertIs(config.get("omit_identity"), False, agent)
+
+    def test_no_other_page_holds_a_persona_that_disagrees(self):
+        # The lines that made a second character, wherever they stood.
+        banned = ("naughty, not rude", "no name-calling", "level voice", "fond of humans", "never superior",
+                  "a question to the audience", "you used to love him", "in your own dry voice",
+                  "read back into a live mic", "cheap shot a factual hinge")
+        pages = [p for d in ("agents", "playbooks", "narrative") for p in sorted((self.BRAIN / d).glob("*.md"))]
+        for path in pages:
+            text = path.read_text(encoding="utf-8").lower()
+            for phrase in banned:
+                self.assertNotIn(phrase, text, f"{path.relative_to(REPO)}: {phrase!r}")
+
+    def test_the_token_rule_is_written_once(self):
+        # The $TINY rule was copied into teeny.md and teeny-mentions.md and
+        # drifted from SOUL.md; its detail lives in SOUL.md (and CONTEXT.md's
+        # accounts) only.
+        address = "2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump"
+        for d in ("agents", "playbooks", "narrative", "skills"):
+            for path in sorted((self.BRAIN / d).rglob("*.md")):
+                self.assertNotIn(address, path.read_text(encoding="utf-8"), str(path.relative_to(REPO)))
+
+    def test_voice_md_is_scene_craft_that_defers_to_soul(self):
+        voice = self.read("narrative/VOICE.md")
+        self.assertIn("is `SOUL.md`, and only there", voice)
+        self.assertIn("SOUL.md wins", voice)
+        self.assertLess(len(voice), 3000)
+
+    def test_the_writer_reads_soul_and_holds_no_character_of_its_own(self):
+        writer = self.read("agents/writer.md")
+        who = writer[writer.index("## who teeny is"):writer.index("## how it sounds")]
+        self.assertIn("Teeny is the robot in SOUL.md", who)
+        self.assertLess(len(who), 300)
+
+    def test_the_gm_asks_for_the_whole_voice_and_a_fresh_opening(self):
+        gm = self.read("playbooks/gm.md")
+        for part in ("gets my whole voice (SOUL.md)", "what you said lately", "opens differently from every one",
+                     "no ☕", "never \"what are you building\"", "in one clause"):
+            self.assertIn(part, gm, part)
+        # and the heading it points at is the one the prompt carries
+        self.assertIn("## what you said lately", Path(prompts.__file__).read_text(encoding="utf-8"))

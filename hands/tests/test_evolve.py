@@ -221,6 +221,9 @@ class EvolveCase(unittest.TestCase):
         # tests (test_evolve_selection.py); the rest test what comes before
         # and after it, with judged checks, so it is off unless asked for.
         values.setdefault("EVOLVE_PUBLISH_PROOF", 0)
+        # Their fixtures edit Moltbook playbooks and learnings; skipping a
+        # surface has its own tests (test_evolve_surfaces.py).
+        values.setdefault("EVOLVE_SKIP_SURFACES", "none")
         text = "".join(f"{k}={v}\n" for k, v in values.items())
         (self.root / "secrets" / "evolve.env").write_text(text)
 
@@ -948,33 +951,34 @@ class PurposeChecks(EvolveCase):
         self.assertTrue(checks["aims at a component with a reading"]["ok"])
 
     def test_only_thinning_a_working_job_is_thrown_out(self):
-        """g4c4: "cut moltbook-threads from 7 runs a day to 4"."""
-        out, checks = self.gated([self.cron('schedule = "5 9-21/2 * * *"', 'schedule = "45 9,13,17,21 * * *"')])
+        """g4c4: "cut moltbook-threads from 7 runs a day to 4" (on world-scan
+        since the Moltbook jobs were turned off, 2026-11-29)."""
+        out, checks = self.gated([self.cron('schedule = "5 13,22 * * *"', 'schedule = "5 22 * * *"')])
         self.assertFalse(out["ok"])
         detail = checks["does more than run less"]["detail"]
-        self.assertIn("moltbook-threads thinned from 49 to 28 runs a week", detail)
+        self.assertIn("world-scan thinned from 14 to 7 runs a week", detail)
 
     def test_thinning_a_failing_job_is_thrown_out_too(self):
         """g5c3: "trim moltbook-helpdesk from 8 runs a day to 4: half its runs die"."""
-        failing = {"world": WORLD, "outcomes": {"failing": [{"job": "bin/act moltbook-helpdesk", "failed_runs": 3}]}}
-        out, checks = self.gated([self.cron('schedule = "15 8-22/2 * * *"', 'schedule = "15 8,12,16,20 * * *"')],
+        failing = {"world": WORLD, "outcomes": {"failing": [{"job": "bin/act world-scan", "failed_runs": 3}]}}
+        out, checks = self.gated([self.cron('schedule = "5 13,22 * * *"', 'schedule = "5 22 * * *"')],
                                  evidence=failing)
         self.assertFalse(checks["does more than run less"]["ok"])
 
     def test_turning_off_a_job_that_only_fails_passes_and_a_working_one_does_not(self):
-        off = self.cron('command = "bin/act moltbook-helpdesk"\n', 'command = "bin/act moltbook-helpdesk"\nenabled = false\n')
+        off = self.cron('command = "bin/act world-scan"\n', 'command = "bin/act world-scan"\nenabled = false\n')
         out, checks = self.gated([off])
         self.assertFalse(checks["does more than run less"]["ok"])
-        self.assertIn("moltbook-helpdesk turned off", checks["does more than run less"]["detail"])
-        failing = {"world": WORLD, "outcomes": {"failing": [{"job": "teeny.moltbook-helpdesk", "failed_runs": 9}]}}
+        self.assertIn("world-scan turned off", checks["does more than run less"]["detail"])
+        failing = {"world": WORLD, "outcomes": {"failing": [{"job": "teeny.world-scan", "failed_runs": 9}]}}
         out, checks = self.gated([off], evidence=failing)
         self.assertTrue(checks["does more than run less"]["ok"], checks["does more than run less"])
 
     def test_a_schedule_change_that_comes_with_more_passes(self):
-        out, checks = self.gated([self.cron('schedule = "5 9-21/2 * * *"', 'schedule = "45 9,13,17,21 * * *"'),
+        out, checks = self.gated([self.cron('schedule = "5 13,22 * * *"', 'schedule = "5 22 * * *"'),
                                   self.playbook_edit("Join only threads with a question in them.")])
         self.assertTrue(checks["does more than run less"]["ok"])
-        out, checks = self.gated([self.cron('schedule = "5 9-21/2 * * *"', 'schedule = "45 9-21 * * *"')])
+        out, checks = self.gated([self.cron('schedule = "5 13,22 * * *"', 'schedule = "5 9-22 * * *"')])
         self.assertTrue(checks["does more than run less"]["ok"])
 
     def kettle(self, extra=()):
@@ -1085,7 +1089,7 @@ class PurposeChecks(EvolveCase):
     def test_a_failed_check_lands_in_the_archive_with_its_reason(self):
         """Not final since 2026-11-15: the same proposal three rounds running
         is parked, its failed check kept as the finding."""
-        self.propose(1, [self.cron('schedule = "5 9-21/2 * * *"', 'schedule = "45 9,13,17,21 * * *"')],
+        self.propose(1, [self.cron('schedule = "5 13,22 * * *"', 'schedule = "5 22 * * *"')],
                      component="attention")
         self.run_gen(1)
         entry = self.entries()["g1c1"]

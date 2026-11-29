@@ -48,12 +48,13 @@ describe("teeny-guardrails in the pinned openclaw", () => {
     expect(openclaw(dir, file, ["config", "validate"])).toMatch(/Config valid/);
     const out = openclaw(dir, file, ["plugins", "inspect", "teeny-guardrails", "--runtime"]);
     expect(out).toMatch(/CLI status: loaded/);
-    for (const hook of ["before_tool_call (priority 1000)", "tool_result_persist (priority 1000)", "after_tool_call"]) {
+    for (const hook of ["before_tool_call (priority 1000)", "tool_result_persist (priority 1000)", "after_tool_call", "before_prompt_build"]) {
       expect(out).toContain(hook);
     }
-    // recall is the memory plugin's: the guardrails neither hook the prompt nor ask to read the conversation
-    expect(out).not.toContain("before_prompt_build");
-    expect(out).not.toMatch(/allowConversationAccess: true/);
+    // recall is the memory plugin's: the guardrails hook the prompt only for the mind's wake block (and agent_end for a run's
+    // record). The Gateway blocks both typed hooks of a non-bundled plugin unless allowConversationAccess is set, as
+    // buildGatewayConfig sets it; without it the mind never saw the block (2026-11-28).
+    expect(out).toMatch(/allowConversationAccess: true/);
   });
 
   it("loads teeny-cortexdb as the memory slot owner with its hooks and its four tools", { timeout: 120_000 }, () => {
@@ -85,6 +86,30 @@ describe("teeny-guardrails in the pinned openclaw", () => {
     for (const hook of ["before_prompt_build", "agent_end"]) expect(out).toContain(hook);
     for (const tool of ["memory_recall", "memory_list", "memory_store", "memory_forget"]) expect(out).toContain(tool);
     expect(out).toMatch(/allowConversationAccess: true/);
+  });
+
+  it("loads teeny-captcha and registers its one tool", { timeout: 120_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-captcha-"));
+    const file = join(dir, "openclaw.json");
+    const config = buildGatewayConfig({
+      port: 18999,
+      modelUrl: "http://127.0.0.1:1/v1",
+      model: "m",
+      models: [{ id: "m" }],
+      compactionTriggerTokens: 100000,
+      keepRecentTokens: 40000,
+      agentTimeoutSecs: 60,
+      defaultWorkspace: join(dir, "workspaces"),
+      agents: new AgentCatalog(join(REPO, "brain"), join(dir, "state")).entries(true),
+      captcha: {
+        path: join(REPO, "core", "plugins", "teeny-captcha"),
+        config: { agents: ["operator"], cdpUrl: "http://127.0.0.1:18800", enabled: true, provider: "surplus", model: "jev-1.14", keyFile: join(dir, "captcha.key"), maxAttempts: 3 },
+      },
+    });
+    writeFileSync(file, JSON.stringify(config));
+    const out = openclaw(dir, file, ["plugins", "inspect", "teeny-captcha", "--runtime"]);
+    expect(out).toMatch(/CLI status: loaded/);
+    expect(out).toContain("captcha");
   });
 
   it("gates every hand skill on the plugin: eligible with it, none without it", { timeout: 120_000 }, () => {

@@ -64,10 +64,11 @@ the playbooks name those skills, and a drafting turn has no tool to open
 them with, so until they were copied here it only ever saw their names.
 
 The studio's two agents (STUDIO: `writer` and `editor`, run by bin/studio)
-are built differently, on purpose, and short. The writer's prompt is its
-instructions alone (brain/agents/writer.md: the persona, the voice, the
-content list), and the core adds no SOUL.md to it (writer.toml: omit_identity
-= true). The editor's is its instructions and narrative/STUDIO-EDITOR.md (the
+are built differently, on purpose, and short. The writer's prompt is SOUL.md
+then its instructions (brain/agents/writer.md: the studio's mechanics, the
+content list): SOUL.md is the one voice every speaking turn reads
+(2026-11-28), and the core adds nothing else to it (writer.toml:
+omit_identity = true, so not SOUL.md a second time). The editor's is its instructions and narrative/STUDIO-EDITOR.md (the
 pick instruction and the same content list); it is not Teeny either. Neither
 carries READER.md, VOICE.md, CANON.md, a craft block or "# your world": in
 the writer's prompt they crowded out the voice and made every post sound like
@@ -96,7 +97,7 @@ import sys
 from pathlib import Path
 
 #: The agents that speak as Teeny, whose prompt carries the world.
-SPEAKING = ("teeny", "act", "teeny-mentions", "teeny-mail")
+SPEAKING = ("teeny", "act", "teeny-mentions", "teeny-mail", "teeny-dm")
 #: The agents whose words reach somebody else, whose prompt carries READER.md:
 #: every speaking agent. A new one is covered without being listed here.
 PUBLIC = SPEAKING
@@ -117,10 +118,16 @@ CRAFT = (
 STUDIO = ("writer", "editor")
 #: Skills (brain/skills/<name>/SKILL.md) an agent's own prompt carries, for
 #: the services it writes to from its own turns. Rules for one service live
-#: in its skill, not in CONTEXT.md, which every turn pays for: the tick
-#: comments and posts on Moltbook, so it carries that skill; act gets it only
-#: in the Moltbook playbooks (`skills = ["moltbook"]`, bin/lib/playbook.py).
-AGENT_SKILLS = {"teeny": ("moltbook",)}
+#: in its skill, not in CONTEXT.md, which every turn pays for. None today:
+#: until 2026-11-29 the beat carried the Moltbook skill (4.5k characters on
+#: every call) for a side room whose ids, depth and pacing its hand already
+#: enforces and its answer shape already states; act gets it only in the
+#: Moltbook playbooks (`skills = ["moltbook"]`, bin/lib/playbook.py).
+AGENT_SKILLS: dict[str, tuple[str, ...]] = {}
+#: The speaking agents whose world carries narrative/ARCS.md, how far each
+#: goal has got: the ones that start posts. A reply, a mail or a DM answers
+#: the person in front of it, and the arcs only pulled it toward Teeny's story.
+ARCS_AGENTS = POSTING
 #: The agents that hold tools (the mind and its worker, docs/mind.md, and the
 #: pull-request babysitter). Their
 #: prompt is their instructions alone: no world, no reader, no craft. They
@@ -128,6 +135,15 @@ AGENT_SKILLS = {"teeny": ("moltbook",)}
 #: they need beyond it they read with their tools, from the skill library
 #: the broker copies into their home (bin/lib/broker.py, `library/`).
 TOOLED = ("mind", "worker", "babysitter")
+#: The agents whose prompt is their instructions alone though they speak in
+#: public: x-reply (after SOUL.md, which the core puts first) is handed the
+#: thread and the people in it per turn (bin/x-thread), so the world block
+#: (MEMORY.md, the lore, the arcs) would only pull its replies off the thread.
+LEAN = ("x-reply",)
+#: The speaking agents whose prompt leaves out MEMORY.md. A DM thread is one
+#: person's private conversation: what Teeny keeps in mind can hold what
+#: another conversation's handoff left there, so it never rides in this one.
+NO_MEMORY = ("teeny-dm",)
 #: The editor's rubric and taste.
 STUDIO_EDITOR = Path("narrative") / "STUDIO-EDITOR.md"
 #: MEMORY.md beyond this is cut (with a note saying so): it rides in every
@@ -297,11 +313,12 @@ def last_week(brain: Path) -> str:
             "never an event or a number that is not here.\n\n" + "\n".join(lines))
 
 
-def world(brain: Path) -> str:
+def world(brain: Path, memory_too: bool = True, arcs_too: bool = True) -> str:
     """The "# your world" section every speaking agent carries: MEMORY.md
-    first, then DRIVE.md, CHARTER.md, CONTEXT.md and the arcs."""
+    first (unless memory_too is false: NO_MEMORY), then DRIVE.md, CHARTER.md,
+    CONTEXT.md and the arcs (unless arcs_too is false: ARCS_AGENTS)."""
     parts: list[str] = []
-    memory = _read(memory_page(brain))
+    memory = _read(memory_page(brain)) if memory_too else ""
     if memory:
         memory = re.sub(r"\A#\s+MEMORY\.md\s*\n", "", memory).strip()
         if len(memory) > MEMORY_MAX_CHARS:
@@ -339,7 +356,7 @@ def world(brain: Path) -> str:
         # Its own "# CONTEXT.md" title would read as a second document.
         context = re.sub(r"\A#\s+CONTEXT\.md\s*\n", "", context).strip()
         parts.append(context)
-    arcs = _read(brain / "narrative" / "ARCS.md")
+    arcs = _read(brain / "narrative" / "ARCS.md") if arcs_too else ""
     if arcs:
         arcs = re.sub(r"\A#\s+arcs\s*\n", "", arcs).strip()
         # One level down, under this section's own heading.
@@ -433,10 +450,14 @@ def studio_editor(brain: Path) -> str:
 
 
 def render_studio(brain: Path, agent: str, instructions: str) -> str:
-    """A studio agent's prompt: the writer's instructions alone, the
-    editor's with narrative/STUDIO-EDITOR.md. Deliberately nothing else: see
-    the module docstring."""
+    """A studio agent's prompt: the writer's SOUL.md then its instructions,
+    the editor's instructions with narrative/STUDIO-EDITOR.md. Deliberately
+    nothing else: see the module docstring."""
     parts = [instructions]
+    if agent == "writer":
+        # SOUL.md is the one voice (2026-11-28): the writer is Teeny, so it
+        # reads the same page every other speaking turn gets from the core.
+        parts.insert(0, _read(brain / "SOUL.md").strip())
     if agent == "editor":
         parts.append(studio_editor(brain))
     return "\n\n".join(part for part in parts if part) + "\n"
@@ -459,7 +480,7 @@ def render(brain: Path, agent: str) -> str:
         raise ValueError(f"brain/agents/{agent}.md is missing or empty")
     if agent in STUDIO:
         return render_studio(brain, agent, instructions)
-    if agent in TOOLED:
+    if agent in TOOLED or agent in LEAN:
         return instructions.rstrip("\n") + "\n"
     parts = [instructions]
     if agent in PUBLIC:
@@ -468,7 +489,7 @@ def render(brain: Path, agent: str) -> str:
         parts.append(craft(brain))
     for skill in AGENT_SKILLS.get(agent, ()):
         parts.append(_skill(brain, skill))
-    parts.append(world(brain))
+    parts.append(world(brain, memory_too=agent not in NO_MEMORY, arcs_too=agent in ARCS_AGENTS))
     return "\n\n".join(part for part in parts if part) + "\n"
 
 
@@ -480,7 +501,7 @@ def build(brain: Path) -> list[Path]:
     out_dir = brain / "agent" / "prompts"
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    for agent in SPEAKING + STUDIO + TOOLED:
+    for agent in SPEAKING + STUDIO + TOOLED + LEAN:
         if not (brain / "agents" / f"{agent}.toml").is_file():
             continue
         text = render(brain, agent)

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import plugin from "../../plugins/teeny-guardrails/index.js";
@@ -13,7 +13,7 @@ function register(config: unknown, registrationMode = "full") {
   const api = {
     pluginConfig: config,
     registrationMode,
-    logger: { error: (m: string) => logs.push(m), warn: (m: string) => logs.push(m), info: () => undefined, debug: () => undefined },
+    logger: { error: (m: string) => logs.push(m), warn: (m: string) => logs.push(m), info: (m: string) => logs.push(m), debug: () => undefined },
     on: (name: string, handler: Handler, opts?: Record<string, unknown>) => hooks.set(name, { handler, opts }),
   };
   (plugin as unknown as { register: (api: unknown) => void }).register(api);
@@ -21,10 +21,24 @@ function register(config: unknown, registrationMode = "full") {
 }
 
 describe("the plugin", () => {
+  it("puts the inbox-pass block in front of the mind's cron run, logs it, and leaves other agents alone", async () => {
+    const f = makeFixture();
+    const queue = join(f.root, "bin", "reply-queue");
+    mkdirSync(join(f.root, "bin"), { recursive: true });
+    writeFileSync(queue, "#!/bin/sh\necho '[inbox pass] Your beat opens here: X mentions waiting: 2'\n", { mode: 0o755 });
+    const policy = { ...JSON.parse(JSON.stringify(f.policy)), wakeContext: { agents: ["mind"], argv: [queue], cwd: f.root, maxChars: 1500, timeoutMs: 8000 } };
+    const { hooks, logs } = register({ policy });
+    const build = hooks.get("before_prompt_build")!.handler;
+    const cron = { agentId: "mind", trigger: "cron", sessionKey: "agent:mind:cron:teeny.mind" };
+    expect(await build({ prompt: "You are awake." }, cron)).toEqual({ prependContext: "[inbox pass] Your beat opens here: X mentions waiting: 2" });
+    expect(logs.join("\n")).toContain("inbox pass injected for mind");
+    expect(await build({ prompt: "p" }, { agentId: "worker", trigger: "cron" })).toBeUndefined();
+  });
+
   it("registers before_tool_call at the highest priority, and the hooks it documents", () => {
     const f = makeFixture();
     const { hooks } = register({ policy: JSON.parse(JSON.stringify(f.policy)) });
-    expect([...hooks.keys()].sort()).toEqual(["after_tool_call", "before_tool_call", "tool_result_persist"]);
+    expect([...hooks.keys()].sort()).toEqual(["after_tool_call", "agent_end", "before_prompt_build", "before_tool_call", "tool_result_persist"]);
     expect(hooks.get("before_tool_call")?.opts?.priority).toBe(1000);
     expect(plugin.id).toBe("teeny-guardrails");
   });
@@ -97,16 +111,17 @@ describe("the plugin", () => {
 });
 
 describe("the core no longer injects recall itself", () => {
-  it("teeny-guardrails hooks no prompt build, and its policy carries no recall", () => {
+  it("teeny-guardrails carries no recall, and hooks the prompt only for the wake's inbox block", () => {
     const f = makeFixture();
     expect(f.policy).not.toHaveProperty("recall");
     expect(JSON.stringify(f.policy)).not.toMatch(/recall|engineFile|masterKeyFile/);
     const { hooks } = register({ policy: JSON.parse(JSON.stringify(f.policy)) });
-    for (const name of ["before_prompt_build", "agent_turn_prepare", "before_agent_run", "llm_input"]) expect(hooks.has(name), name).toBe(false);
+    // before_prompt_build is the mind's wake block (bin/reply-queue), which has nothing to do with memory.
+    for (const name of ["agent_turn_prepare", "before_agent_run", "llm_input"]) expect(hooks.has(name), name).toBe(false);
     expect(existsSync(join(REPO, "core", "plugins", "teeny-guardrails", "recall.ts"))).toBe(false);
   });
 
-  it("leaves recall one home: of the two plugins the core loads, only teeny-cortexdb hooks before_prompt_build, once", async () => {
+  it("leaves recall one home: teeny-cortexdb injects it once; the guardrails' own before_prompt_build is only the wake block", async () => {
     const f = makeFixture();
     const prompt: string[] = [];
     const api = (id: string, config: unknown) => ({
@@ -130,6 +145,6 @@ describe("the core no longer injects recall itself", () => {
         tools: { agents: [], resultTokens: 1, maxStoreChars: 1 },
       }),
     );
-    expect(prompt).toEqual(["teeny-cortexdb"]);
+    expect(prompt).toEqual(["teeny-guardrails", "teeny-cortexdb"]);
   });
 });

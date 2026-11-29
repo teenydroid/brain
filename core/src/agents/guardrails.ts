@@ -6,6 +6,7 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { openclawCommand } from "../gateway/cli.js";
+import { BROWSER_CDP_PORTS } from "../gateway/config.js";
 import type { CorePaths } from "../config/paths.js";
 import { toolIds, type AgentDef } from "./definitions.js";
 
@@ -27,7 +28,7 @@ export const CLOSED_TO_FILE_TOOLS = ["secrets", ".git", "state", ".openhuman", "
 export const LAB_EDIT_FORBIDDEN = ["storage.db", "storage.db-wal", "storage.db-shm", "agent", "keyring", "dev-keychain.json", "state"];
 
 /** Hands no agent runs through its shell: they move money or hold keys (agent_check.py NEVER, "no-model-pays"). */
-export const HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent", "slopcash", "surplus", "keychain", "vps"];
+export const HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent", "slopcash", "surplus", "keychain", "deliveries", "vps"];
 const READ_ONLY = [
   "ls", "cat", "grep", "find", "echo", "pwd", "wc", "head", "tail", "date", "sort", "uniq", "diff", "which", "uname",
   "basename", "dirname", "tr", "cut", "realpath", "readlink", "stat", "file", "jq",
@@ -144,11 +145,59 @@ function perAgent(def: AgentDef, input: PolicyInput) {
   return { rw, ro, closed, workspace, home, hasShell, holdsBrowser };
 }
 
+/**
+ * A native playbook's agent: a shell and nothing else. Its exec runs from the checkout's root (as bin/act did) and
+ * is held to the playbook's own inputs, its acting hand and its media helpers (plugins/teeny-guardrails/exec.ts);
+ * no file tool, no browser, no helpers, no way to write a file.
+ */
+function nativePolicy(def: AgentDef & { native: NonNullable<AgentDef["native"]> }, input: PolicyInput) {
+  const p = perAgent(def, input);
+  const root = input.paths.root;
+  const n = def.native;
+  return {
+    id: def.id,
+    tools: toolIds(def.tools),
+    workspace: root,
+    rw: [],
+    ro: p.ro,
+    closed: p.closed,
+    execRw: [],
+    execRo: [...codeRoots(root, input.paths.brainDir), input.workspaceOf(def.id)],
+    exec: {
+      hands: true,
+      // A hand closed to every agent still opens to the exact input a playbook declares (hands/deliveries list):
+      // judgeNative holds the shell to the declared argv, so no other verb of it can run.
+      handsDeny: HANDS_DENY.filter((h) => !n.inputs.some((i) => i[0] === `hands/${h}`)),
+      teenyBins: [],
+      // printf joins the usual read-only commands: it hands the acting hand its JSON body on stdin.
+      readOnly: [...READ_ONLY, "printf"],
+      writers: [],
+      tools: [],
+      native: {
+        playbook: n.playbook,
+        maxPerDay: n.max_per_day,
+        maxPerRun: n.max_per_run,
+        inputs: n.inputs.filter((i) => i[0] !== "datajob"),
+        hand: n.hand,
+        helpers: n.helpers,
+        // bin/act set TEENY_WRITER to the playbook's name for a `hand:` output (not for hands/x).
+        ...(n.hand && n.hand.name !== "x" ? { writer: n.playbook } : {}),
+      },
+    },
+    subagents: [],
+    maxToolCalls: def.maxIterations ?? 40,
+  };
+}
+
 export function buildAgentPolicies(input: PolicyInput) {
   const agents: Record<string, unknown> = {};
   const view = (def: AgentDef): boolean => def.browserViewOnly || def.id !== "operator";
   for (const def of input.defs) {
     if (def.tools.length === 0) continue;
+    if (def.native) {
+      agents[def.id] = nativePolicy({ ...def, native: def.native }, input);
+      continue;
+    }
     const p = perAgent(def, input);
     const exec = p.hasShell
       ? {
@@ -179,10 +228,26 @@ export function buildAgentPolicies(input: PolicyInput) {
       ...(browser ? { browser } : {}),
       subagents: def.subagentAllowlist,
       maxToolCalls: def.maxIterations ?? 40,
+      ...(def.id === "mind" || def.id === "worker" ? { replyCaps: BEAT_REPLY_CAPS } : {}),
     };
   }
   return agents;
 }
+
+/**
+ * What one beat of the mind may answer: the inbox pass (brain/agents/mind.md). The worker, which the mind may
+ * spawn, holds the same caps for its own run; the hands' daily caps still apply to both.
+ */
+export const BEAT_REPLY_CAPS = { x: 3, mail: 2 };
+/** The reply-pass block put in front of a mind turn (bin/reply-queue): about 1.5k characters. */
+export const WAKE_CONTEXT_CHARS = 1500;
+export const WAKE_CONTEXT_MS = 8000;
+/** The thread block put in front of an X reply turn (bin/x-thread): the thread, the people in it, what Teeny said lately. */
+export const THREAD_CONTEXT_CHARS = 8000;
+export const THREAD_CONTEXT_MS = 8000;
+/** The agent that drafts X replies, one session per conversation (bin/lib/x_replies.py), and its sessions' prefix. */
+export const X_REPLY_AGENT = "x-reply";
+export const X_THREAD_PREFIX = "x:";
 
 /** Where teeny-guardrails says it is loaded (state/openclaw/guardrails.ready). */
 export function guardrailsReadyFile(openclawDir: string): string {
@@ -205,9 +270,26 @@ export function buildGuardrailsPolicy(input: PolicyInput): Record<string, unknow
     ...(existsSync(join(paths.root, "bin", "keychain-fill")) ? { keychainFill: join(paths.root, "bin", "keychain-fill") } : {}),
     ...(pictures && pictures.startsWith("/") ? { picturesDir: pictures } : {}),
     picturesKeep: 24,
+    // The operator's pages are pictured after every open and act (teeny-guardrails keepPagePicture).
+    pictureCdp: { [OPERATOR_PROFILE]: `http://127.0.0.1:${BROWSER_CDP_PORTS[OPERATOR_PROFILE]}` },
     // The plugin writes this file once its hooks are registered; the supervisor stops a Gateway without it.
     readyFile: guardrailsReadyFile(paths.openclawDir),
     openclaw: openclawCommand(env),
     agents: buildAgentPolicies(input),
+    ...(existsSync(join(paths.root, "bin", "reply-queue"))
+      ? { wakeContext: { agents: ["mind"], argv: [join(paths.root, "bin", "reply-queue")], cwd: paths.root, maxChars: WAKE_CONTEXT_CHARS, timeoutMs: WAKE_CONTEXT_MS } }
+      : {}),
+    ...(existsSync(join(paths.root, "bin", "x-thread")) && input.defs.some((d) => d.id === X_REPLY_AGENT)
+      ? {
+          threadContext: {
+            agents: [X_REPLY_AGENT],
+            argv: [join(paths.root, "bin", "x-thread")],
+            cwd: paths.root,
+            sessionPrefix: X_THREAD_PREFIX,
+            maxChars: THREAD_CONTEXT_CHARS,
+            timeoutMs: THREAD_CONTEXT_MS,
+          },
+        }
+      : {}),
   };
 }

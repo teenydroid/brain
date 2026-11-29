@@ -11,7 +11,10 @@
 //    off, the control UI off, update.checkOnStart=false, mDNS off;
 //  - plugins limited by allowlist to the browser plugin and Teeny's own local
 //    `teeny-guardrails` plugin (when its directory exists) and `teeny-cortexdb`, which owns the
-//    memory slot (when CortexDB is configured; otherwise the slot is "none" and memory-core stays off);
+//    memory slot (when CortexDB is configured; otherwise the slot is "none" and memory-core stays off),
+//    `teeny-lanes` (brain/lanes.toml: each session's model, and a token ledger per lane and thread),
+//    `teeny-captcha` (the browser operator's step past a captcha),
+//    plus `diagnostics-otel` when turns are traced to the private collector (TEENY_OTEL_URL);
 //  - gateway bound to loopback with a shared token that arrives in the
 //    environment (OPENCLAW_GATEWAY_TOKEN), never in this file.
 import { existsSync } from "node:fs";
@@ -23,6 +26,13 @@ export const MODEL_KEY_ENV = "LOCAL_OPENAI_API_KEY";
 export const PROVIDER_ID = "local-openai";
 export const GUARDRAILS_PLUGIN_ID = "teeny-guardrails";
 export const CORTEX_PLUGIN_ID = "teeny-cortexdb";
+export const LANES_PLUGIN_ID = "teeny-lanes";
+export const CAPTCHA_PLUGIN_ID = "teeny-captcha";
+/** OpenClaw's OpenTelemetry exporter (`@openclaw/diagnostics-otel`), installed by the core as an official plugin (gateway/otel.ts). */
+/** The Gateway's OTLP service name when the meter reports tokens and cost (deploy/langfuse/otel-collector.yaml matches it). */
+export const METERED_SERVICE_NAME = "teeny-metered";
+
+export const OTEL_PLUGIN_ID = "diagnostics-otel";
 
 /** Plugins nothing of Teeny's needs; belt and braces over the allowlist. */
 const DENIED_PLUGINS = ["telegram", "x", "imap", "a2a", "bonjour", "admin-http-rpc", "session-share", "openclaw-id-access", "device-pair"];
@@ -85,6 +95,22 @@ export interface GatewayConfigInput {
    * CORTEX_API_URL): the slot stays "none" and the Gateway has no memory, as in the lab.
    */
   cortex?: { path: string; config: Record<string, unknown> };
+  /**
+   * core/plugins/teeny-lanes with brain/lanes.toml as its config (agents/lanes.ts): each session's lane picks its
+   * model, and every model call's tokens are logged against the lane's daily caps. Left out when the plugin's
+   * directory or the file is absent: every session runs on its agent's own model.
+   */
+  lanes?: { path: string; config: Record<string, unknown> };
+  /**
+   * core/plugins/teeny-captcha with its config (browser/captcha.ts buildCaptchaPluginConfig): the operator's `captcha`
+   * tool. Nothing secret: the Jev key is a 0600 file the config names. Left out when the plugin's directory is absent.
+   */
+  captcha?: { path: string; config: Record<string, unknown> };
+  /**
+   * `browser.extraArgs`: Chrome flags for both managed profiles. The core passes the proxy's PAC here
+   * (browser/proxy.ts), so only the hosts on deploy/browser-proxy-domains.txt go through it.
+   */
+  browserExtraArgs?: string[];
   /** Extra skill directories (`skills.load.extraDirs`): brain/skills/hands, which the agents' workspaces do not contain. */
   skillDirs?: string[];
   /** Chrome for the browser tool; unset lets OpenClaw find one. */
@@ -95,10 +121,29 @@ export interface GatewayConfigInput {
    * every record with "log file append failed". An explicit file skips that resolution.
    */
   logFile?: string;
+  /**
+   * Trace every turn to an OTLP/HTTP collector (deploy/compose.yaml's otel-collector, which forwards to the
+   * private Langfuse). `endpoint` is the collector's base URL. The plugin is the official install in the Gateway's
+   * own state (gateway/otel.ts ensureOtelPlugin), never a load path: only that one gets the diagnostic events. No
+   * headers: the collector holds Langfuse's key, so nothing secret is in this file or the Gateway's environment.
+   * Left out, no exporter loads and no span leaves the Gateway.
+   */
+  otel?: {
+    endpoint: string;
+    captureContent: boolean;
+    /**
+     * The model meter is in front of the model endpoint and writes its own `surplus.charge` generation per call. The
+     * collector then drops the Gateway's token counts so Langfuse does not count them twice, and it tells the two
+     * cases apart by this service name. Left out, the Gateway's counts are the only ones and stay.
+     */
+    metered?: boolean;
+  };
 }
 
-/** The two browser profiles the guardrails plugin pins agents to: Teeny's own (signed in) and a throwaway for readers. */
+/** The two browser profiles the guardrails plugin pins agents to: Teeny's own (signed in) and a shared one for readers. */
 export const BROWSER_PROFILES = { operator: "teeny", view: "view" } as const;
+/** Their CDP ports on loopback (browser.profiles.<name>.cdpPort). */
+export const BROWSER_CDP_PORTS = { [BROWSER_PROFILES.operator]: 18800, [BROWSER_PROFILES.view]: 18801 } as const;
 
 export const SECRET_PROVIDER_TOKEN = "teeny_gateway_token";
 export const SECRET_PROVIDER_MODEL_KEY = "teeny_model_key";
@@ -126,15 +171,21 @@ export function guardrailsIfPresent(path: string): string | undefined {
 
 export function buildGatewayConfig(input: GatewayConfigInput): Record<string, unknown> {
   const modelRef = input.model ? `${PROVIDER_ID}/${input.model}` : undefined;
+  const loadPaths = [
+    ...(input.guardrailsPath ? [input.guardrailsPath] : []),
+    ...(input.cortex ? [input.cortex.path] : []),
+    ...(input.lanes ? [input.lanes.path] : []),
+    ...(input.captcha ? [input.captcha.path] : []),
+  ];
   const plugins: Record<string, unknown> = {
     // schema: plugins.slots.memory "none" turns every memory plugin off (docs/tools/plugin.md). memory-core
     // would otherwise create its own agent cron job, "Memory Dreaming Promotion" (0 3 * * *), outside
     // brain/cron.toml; Teeny's memory is CortexDB, so the slot is teeny-cortexdb's when it is configured.
     slots: { memory: input.cortex ? CORTEX_PLUGIN_ID : "none" },
     // schema: plugins.allow (non-empty allowlist restricts loading), plugins.deny, plugins.load.paths
-    allow: ["browser", ...(input.guardrailsPath ? [GUARDRAILS_PLUGIN_ID] : []), ...(input.cortex ? [CORTEX_PLUGIN_ID] : [])],
+    allow: ["browser", ...(input.guardrailsPath ? [GUARDRAILS_PLUGIN_ID] : []), ...(input.cortex ? [CORTEX_PLUGIN_ID] : []), ...(input.lanes ? [LANES_PLUGIN_ID] : []), ...(input.captcha ? [CAPTCHA_PLUGIN_ID] : []), ...(input.otel ? [OTEL_PLUGIN_ID] : [])],
     deny: DENIED_PLUGINS,
-    ...(input.guardrailsPath || input.cortex ? { load: { paths: [...(input.guardrailsPath ? [input.guardrailsPath] : []), ...(input.cortex ? [input.cortex.path] : [])] } } : {}),
+    ...(loadPaths.length > 0 ? { load: { paths: loadPaths } } : {}),
     entries: {
       // schema: plugins.entries.<id>.enabled; plugins.entries.memory-core.config.dreaming.enabled
       // (docs/reference/memory-config.md): belt and braces over the slot.
@@ -143,6 +194,11 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
         ? {
             [GUARDRAILS_PLUGIN_ID]: {
               enabled: true,
+              // before_prompt_build (the mind's inbox-pass block) and agent_end (a run's record and lock) are typed
+              // hooks that a non-bundled plugin may only register with this flag: without it the Gateway logs
+              // "typed hook ... blocked" and never calls them, so the mind's wakes never saw the block (2026-11-28).
+              // The plugin reads only the agent id from them, never the conversation.
+              hooks: { allowConversationAccess: true },
               // schema: plugins.entries.<id>.config (validated by the plugin's own configSchema)
               config: { policy: input.guardrailsPolicy ?? {} },
             },
@@ -160,6 +216,22 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
             },
           }
         : {}),
+      ...(input.lanes
+        ? {
+            [LANES_PLUGIN_ID]: {
+              enabled: true,
+              // before_model_resolve and llm_output are typed hooks a non-bundled plugin may only register with
+              // this flag (see teeny-guardrails above). The plugin reads the session key and the usage counts,
+              // never the prompt or the reply.
+              hooks: { allowConversationAccess: true },
+              config: input.lanes.config,
+            },
+          }
+        : {}),
+      // Registers one tool and no hooks, so it needs no conversation access.
+      ...(input.captcha ? { [CAPTCHA_PLUGIN_ID]: { enabled: true, config: input.captcha.config } } : {}),
+      // schema: plugins.entries.<id>.enabled. Its own configSchema takes no keys; it reads `diagnostics.otel`.
+      ...(input.otel ? { [OTEL_PLUGIN_ID]: { enabled: true } } : {}),
     },
   };
 
@@ -189,6 +261,28 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
     discovery: { mdns: { mode: "off" } },
     // schema: telemetry.enabled
     telemetry: { enabled: false },
+    // schema: diagnostics.{enabled,otel.*} (docs/gateway/opentelemetry/configuration.md). Traces only: Langfuse
+    // takes no OTLP metrics or logs. Every turn is sampled (sampleRate 1), since the point is to see all of them.
+    // captureContent puts prompts, replies, tool input and output, and the session id on the spans; the collector
+    // and Langfuse behind it sit on a private compose network on this box, so that content never leaves it.
+    ...(input.otel
+      ? {
+          diagnostics: {
+            enabled: true,
+            otel: {
+              enabled: true,
+              endpoint: input.otel.endpoint,
+              protocol: "http/protobuf",
+              serviceName: input.otel.metered ? METERED_SERVICE_NAME : "teeny",
+              traces: true,
+              metrics: false,
+              logs: false,
+              sampleRate: 1,
+              captureContent: input.otel.captureContent,
+            },
+          },
+        }
+      : {}),
     plugins,
     ...(input.secretFiles
       ? {
@@ -213,9 +307,16 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
     browser: {
       enabled: true,
       headless: true,
+      // schema: browser.noSandbox (docs/tools/browser-linux-troubleshooting.md). Chromium's own sandbox needs user
+      // namespaces, which Docker's default seccomp profile refuses, so in the spine container every launch died with
+      // "No usable sandbox!" and the browser never started. The container is the fence here, as it was for OpenHuman's
+      // browser, which launched Chromium with --no-sandbox too; the guard, the deny list and the profile pin still hold.
+      noSandbox: true,
       defaultProfile: BROWSER_PROFILES.operator,
       ...(input.chromePath ? { executablePath: input.chromePath } : {}),
-      profiles: { [BROWSER_PROFILES.operator]: { cdpPort: 18800 }, [BROWSER_PROFILES.view]: { cdpPort: 18801 } },
+      // schema: browser.extraArgs. OpenClaw adds --no-proxy-server only when no proxy flag is given.
+      ...(input.browserExtraArgs && input.browserExtraArgs.length > 0 ? { extraArgs: input.browserExtraArgs } : {}),
+      profiles: { [BROWSER_PROFILES.operator]: { cdpPort: BROWSER_CDP_PORTS.teeny }, [BROWSER_PROFILES.view]: { cdpPort: BROWSER_CDP_PORTS.view } },
     },
     // schema: models.providers.<id> {baseUrl, api, apiKey (SecretRef env), models[]}
     ...(input.modelUrl && input.model

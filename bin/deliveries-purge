@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Wipe the delivery addresses Teeny no longer needs (evals/cron.pinned.toml,
+# deliveries-purge; docs/hands.md, "deliveries"). `hands/deliveries purge`:
+# an address goes once its rent job is paid or over, or DELIVERY_KEEP_DAYS
+# (30) after it came, and an ask nobody answered in 72 hours is let go.
+# Skipped (exit 0) while the vault was never made: not a failed job.
+set -euo pipefail
+# shellcheck source=bin/lib/teeny.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"
+
+hands="${TEENY_HANDS:-$TEENY_ROOT/hands}"
+cd "$TEENY_ROOT"
+[ -e state/deliveries.db ] || exit 0
+exec "$hands/deliveries" purge </dev/null

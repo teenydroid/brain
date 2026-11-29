@@ -242,6 +242,29 @@ class WatchedThreadTest(Inbox):
         self.assertEqual(sorted(got), ["52", "55"])
         self.assertTrue(got["55"]["payload"]["to_teeny"])
 
+    def test_a_thread_too_big_to_read_whole_is_not_screened_again(self):
+        # 2026-11-28: a watched thread past MAX_FETCH kept its last_seen, so
+        # every run walked and screened the same comments again: the guard
+        # judged each one 46 times. A comment already filed is not screened.
+        from unittest import mock
+
+        real, screened = inbox._screen, []
+
+        def counting(text, context):
+            screened.append(context["comment_id"])
+            return real(text, context)
+
+        self.at(T0 + 30 * MINUTE)
+        with mock.patch.object(inbox, "MAX_FETCH", 3), mock.patch.object(inbox, "_screen", counting):
+            first = inbox.scan()
+            self.assertTrue(first["truncated"])
+            filed = sorted(self.batch())
+            self.assertTrue(filed)
+            screened.clear()
+            second = inbox.scan()
+        self.assertEqual([c for c in screened if c in filed], [])
+        self.assertEqual(second.get("known"), len(filed))
+
 
 class WatchListTest(Inbox):
     def test_add_list_remove(self):

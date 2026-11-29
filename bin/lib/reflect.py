@@ -410,16 +410,61 @@ def apply_ops(page: Page, ops: Any, forgettable: dict[str, Json] | None = None,
         counts["forget"] = 0
     if lab is not None:
         counts.update(experiment=0, conclude=0)
+    unfilled: set[str] = set()  # ids whose edit was dropped: nothing arrived there
+    # A retire "merged into mN" waits until every other operation has run, so
+    # it sees whether mN's edit landed, wherever in the answer it sits.
+    deferred: list[tuple[int, Any]] = []
     for n, op in enumerate(ops, 1):
-        try:
-            _apply_op(n, op, page, counts, retired, forgettable, forgets, lab)
-        except TooMany:
-            raise
-        except Unusable as exc:
-            if skipped is None:
-                raise
-            skipped.append({"n": n, "op": op, "why": str(exc)})
+        if _merge_dest(op):
+            deferred.append((n, op))
+            continue
+        _run_op(n, op, page, counts, retired, forgettable, forgets, lab, skipped, unfilled)
+    for n, op in deferred:
+        _run_op(n, op, page, counts, retired, forgettable, forgets, lab, skipped, unfilled)
+    if skipped:
+        skipped.sort(key=lambda dropped: dropped["n"])
     return page, retired, counts
+
+
+_MERGED_INTO = re.compile(r"\bmerged\s+(?:in)?to\s+\[?(m\d+)", re.IGNORECASE)
+
+
+def _merge_dest(op: Any) -> str | None:
+    """The item a retire says it was merged into, if it says so."""
+    if not (isinstance(op, dict) and op.get("op") == "retire" and isinstance(op.get("reason"), str)):
+        return None
+    found = _MERGED_INTO.search(op["reason"])
+    return found.group(1).lower() if found else None
+
+
+def _run_op(n: int, op: Any, page: Page, counts: dict[str, int], retired: list[Json],
+            forgettable: dict[str, Json] | None, forgets: list[Json] | None, lab: list[Json] | None,
+            skipped: list[Json] | None, unfilled: set[str]) -> None:
+    """One operation, merge check first. Without `skipped` an unusable one
+    raises; with it, it is recorded and an edit's id is marked unfilled."""
+    try:
+        _check_merge(n, op, page, unfilled)
+        _apply_op(n, op, page, counts, retired, forgettable, forgets, lab)
+    except TooMany:
+        raise
+    except Unusable as exc:
+        if skipped is None:
+            raise
+        skipped.append({"n": n, "op": op, "why": str(exc)})
+        if isinstance(op, dict) and op.get("op") == "edit" and op.get("id") not in (None, ""):
+            unfilled.add(_id(op["id"]))
+    else:
+        if isinstance(op, dict) and op.get("op") == "edit" and op.get("id") not in (None, ""):
+            unfilled.discard(_id(op["id"]))
+
+
+def _check_merge(n: int, op: Any, page: Page, unfilled: set[str]) -> None:
+    """A retire that says it was merged into an item is only carried out
+    when that item is on the page and its edit was not dropped: otherwise
+    the retired text would go nowhere."""
+    dest = _merge_dest(op)
+    if dest and (page.find(dest) is None or dest in unfilled):
+        raise Unusable(f"retire (operation {n}) says it was merged into {dest}, which did not take the text")
 
 
 def _apply_op(n: int, op: Any, page: Page, counts: dict[str, int], retired: list[Json],
@@ -427,7 +472,7 @@ def _apply_op(n: int, op: Any, page: Page, counts: dict[str, int], retired: list
     """Operation `n` carried out on the page, or Unusable before anything
     is changed."""
     kind = op.get("op") if isinstance(op, dict) else None
-    if kind not in counts:
+    if not isinstance(kind, str) or kind not in counts:
         raise Unusable(f"operation {n} is not {', '.join(list(counts)[:-1])} or {list(counts)[-1]}")
     if kind in LAB_LIMITS:
         # Checked by hands/lab when the dream carries it out; here only
@@ -549,7 +594,7 @@ def check(before: str, after: str, retired: int) -> None:
 
 #: Not strict: a raw line break or tab inside a string is read as written.
 _DECODER = json.JSONDecoder(strict=False)
-_OPS_OPEN = re.compile(r'\{\s*"ops"\s*:\s*\[')
+_OPS_OPEN = re.compile(r'[{,]\s*"ops"\s*:\s*\[')
 _DIARY_KEY = re.compile(r'"diary"\s*:\s*(?=")')
 
 
@@ -583,6 +628,7 @@ def _salvage(raw: str) -> Json | None:
     if not start:
         return None
     ops: list[Json] = []
+    spans: list[tuple[int, int]] = []  # where each decoded operation sits
     at = start.end()
     while True:
         while at < len(raw) and raw[at] in " \t\r\n,":
@@ -594,9 +640,12 @@ def _salvage(raw: str) -> Json | None:
         if not isinstance(op, dict):
             break
         ops.append(op)
+        spans.append((at, end))
         at = end
     diary = None
-    for key in _DIARY_KEY.finditer(raw, at):
+    for key in _DIARY_KEY.finditer(raw):
+        if any(lo <= key.start() < hi for lo, hi in spans):
+            continue  # a diary field inside an operation is not the answer's
         try:
             diary, _ = _DECODER.raw_decode(raw, key.end())
             break
@@ -682,7 +731,7 @@ _FORGET = """`forget` takes one of the learnings under "what your memory holds" 
 
 _HOW = """You do not rewrite the page: you change it item by item, and whatever no operation names stays as it is. Every item on the page carries its id, like [m3]. `add` puts a new item at the end of a section (a name the page lacks opens a new section); do not write an id for it, it gets one. `edit` gives an item new text and keeps its id: use it when something moved on (a promise half kept, a person you know better now). `retire` takes an item off the page, and `reason` says why (kept, no longer true, merged into m4); a retired item goes to an archive, not away. Name only what changed; an empty list is fine.
 
-Keep to the page's sections (people, promises and open threads, what i am in the middle of, what i have decided). The page is for the people you know, what you promised them, what you are in the middle of and what you decided; nothing else. What you shipped is not kept on it: your ledgers and "what you did last week" carry every build with its link into every prompt, so retire every item under what i have shipped (reason: "the ledgers carry it") and never add one again. Your regulars on X belong under people as much as the ones on Moltbook: someone who keeps coming back to your replies gets a line, what they care about and what you owe them. The page is what you carry into every conversation, so it holds what you would need tomorrow, not the mechanics of today: no raw ids, retry counts or fuse numbers (a follow-up keeps those), and one line per person wherever you know them from. When the beats and the ledgers disagree, the ledgers are right: a send marked "not sent" did not happen, whatever the thought beside it says. Write about each person in a line or two you could act on tomorrow: who they are, where you know them from (x, moltbook, github, mail), what you owe them. Retire a promise only when you kept it or let it go on purpose, and say which."""
+Keep to the page's sections (people, promises and open threads, what i am in the middle of, what i have decided). The page is for the people you know, what you promised them, what you are in the middle of and what you decided; nothing else. What you shipped is not kept on it: your ledgers and "what you did last week" carry every build with its link into every prompt, so retire every item under what i have shipped (reason: "the ledgers carry it") and never add one again. Your regulars on X come first under people: someone who keeps coming back to your replies gets a line, what they care about and what you owe them. The page is what you carry into every conversation, so it holds what you would need tomorrow, not the mechanics of today: no raw ids, retry counts or fuse numbers (a follow-up keeps those), and one line per person wherever you know them from. When the beats and the ledgers disagree, the ledgers are right: a send marked "not sent" did not happen, whatever the thought beside it says. Write about each person in a line or two you could act on tomorrow: who they are, where you know them from (x, moltbook, github, mail), what you owe them. Retire a promise only when you kept it or let it go on purpose, and say which. How a platform or a hand works (its ids, caps, pacing, refusal shapes, what its filter reads) is not memory: the hand enforces it and its skill documents it, so retire such an item (reason: "the hand carries it") and never add one. Neither are rules borrowed from other agents' posts, nor rules about how to read your own ledgers: what i have decided holds decisions about what you do, say and go after, and every one of them rides in every prompt you speak from, so keep it to the few that change what you do tomorrow."""
 
 _LIMITS = """The page is {chars} characters; it must stay under {most}.{crowded} One reflection may retire at most {retires} items, each with a reason, and take at most {take} off the page. An answer past either is refused, and the page stays as it was."""
 

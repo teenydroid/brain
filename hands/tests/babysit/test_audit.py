@@ -8,6 +8,7 @@ import json
 from .support import DIARY, HEAD, REPO, BabysitScratch, patch
 from teeny_hands import hand
 from teeny_hands.babysit import audit, ledger
+from teeny_hands.gh.client import GitHubError
 
 
 class VerdictTest(BabysitScratch):
@@ -264,3 +265,18 @@ class QueueTest(BabysitScratch):
         out = audit.queue(None, 20)
         self.assertEqual([(p["repo"], p["verdict"]) for p in out["pulls"]], [(DIARY, "blocked"), (REPO, "ready")])
         self.assertEqual(out["counts"], {"blocked": 1, "ready": 1})
+
+    def test_a_repository_without_pull_requests_is_skipped_not_fatal(self):
+        # The diary had pull requests switched off: listing them answered
+        # 404 and every sweep died there, so nothing in brain merged.
+        self.pull_request(number=7)
+        self.gh.route("GET", f"/repos/{DIARY}/pulls", {"message": "Not Found"}, status=404)
+        out = audit.queue(None, 20)
+        self.assertEqual([(p["repo"], p["verdict"]) for p in out["pulls"]], [(REPO, "ready")])
+        self.assertEqual([s["repo"] for s in out["skipped"]], [DIARY])
+
+    def test_any_other_listing_failure_still_stops_the_sweep(self):
+        self.pull_request(number=7)
+        self.gh.route("GET", f"/repos/{DIARY}/pulls", {"message": "Server Error"}, status=500)
+        with self.assertRaises(GitHubError):
+            audit.queue(None, 20)

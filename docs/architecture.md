@@ -158,8 +158,39 @@ The core generates its configuration and nobody edits it by hand
 | `gateway.controlUi`, `discovery.mdns` | off | No UI, no advertising. |
 | `update.checkOnStart` | `false` | The Gateway never phones home for updates. |
 | `cron.skipMissedJobs` | `true` | A slot missed while it was down is skipped, not replayed (`bin/lib/catch_up.py` decides what is made up). |
-| `plugins` | allowlist: the browser, `teeny-guardrails`, and `teeny-cortexdb` | The guardrails plugin is what holds every tool call of every agent to its definition (`core/plugins/teeny-guardrails`). |
+| `plugins` | allowlist: the browser, `teeny-guardrails`, `teeny-cortexdb`, `teeny-lanes` when `brain/lanes.toml` has lanes, and `diagnostics-otel` when turns are traced | The guardrails plugin is what holds every tool call of every agent to its definition (`core/plugins/teeny-guardrails`). |
+| `diagnostics.otel` | absent, or traces to `TRACES_OTLP_URL` with no headers | Every turn traced to the private Langfuse (`deploy/langfuse/README.md`). The endpoint must be https, loopback, or plain http to the `otel-collector` service by name, and the file holds no export credential: the otel-collector has Langfuse's key, the Gateway never does. The exporter is OpenClaw's official `diagnostics-otel`, which the core installs into the Gateway's state before it starts (`core/src/gateway/otel.ts`). |
 | `plugins.slots.memory` | `teeny-cortexdb` when CortexDB is configured, else `none`; `memory-core` is always off | OpenClaw's own memory plugin would run a dreaming job outside `brain/cron.toml`. Teeny's memory is CortexDB, and the plugin that owns the slot (`core/plugins/teeny-cortexdb`, derived from `@cortexdb/openclaw` 0.1.4, Apache-2.0) is the one place a turn recalls from it, captures into it, and gets the `memory_*` tools. Its config has the URL, scope and budgets and never a key (that stays sealed in `state/memory-engine.json`). It is in the config only once an engine is stored (`memory_engine_set`) or `CORTEX_API_URL` is set; a lab without CortexDB runs with the slot `none`. |
+
+#### Model lanes (`brain/lanes.toml`, `core/plugins/teeny-lanes`)
+
+Every turn runs in an OpenClaw session whose key names its thread: `bin/ask
+--agent A --thread T` is `agent:A:T`, and a cron run of the mind is
+`agent:mind:cron:<job>`. A lane claims sessions by glob over that key, the
+first lane in the file winning, and says which model they run on:
+
+| lane | sessions | model |
+|---|---|---|
+| `locked` | `agent:x-reply:*` (one session per X conversation), `teeny-mentions`, `teeny-mail` | `glm-5.3-flash`, no fallback: a stranger's thread never runs on a freer model |
+| `free` | dreams and reflection (`teeny:dream`, `teeny:reflect`), the evolve proposer (`evolve:<gen>:…`) | `kimi-k3`, falling back to GLM. The evolve reviewer stays on its own model |
+| `wake` | the mind and its worker | none in the lane: their pins in `brain/agents/*.toml` decide |
+| `home` | the tick's long `teeny:mind` thread | none: `SPINE_MODEL` |
+
+The plugin's `before_model_resolve` gives a run its lane's model. That override
+holds for the run only and is never written to the session. Its `llm_output`
+writes every model call's tokens to `state/lanes/usage-<UTC day>.jsonl`, with
+the lane's and the thread's running day totals. The first call of the day
+that takes a lane past `daily_tokens`, or a thread past `thread_daily_tokens`,
+is marked `over` and warned about in the Gateway log. **Nothing is blocked or
+downgraded yet.** `bin/lanes report [DAYS]` reads the ledger: per lane, then
+the threads that spent the most, each against its cap. A session no lane
+claims keeps its agent's model and is logged as `other`. `brain/lanes.toml`
+is frozen (`evals/frozen.txt`): a self-edited lane could move a stranger's
+thread onto a freer model.
+
+Telegram is DMs only unless `TELEGRAM_GROUPS=1`. Only the owners'
+(`TELEGRAM_OWNERS`) DMs reach me while `TELEGRAM_OPEN_DMS` is off, and
+nothing is read from or sent to a group.
 
 The Gateway's environment holds the model key and its own token, and nothing
 else of the core's: no core token, no master key. Agent definitions are still
@@ -172,7 +203,7 @@ workspace under `state/openclaw/workspaces/` (`core/src/agents`).
 |---|---|
 | Brain and state | `OPENHUMAN_WORKSPACE=/srv/teeny/brain` (no `config.toml` inside it), `state/` for the core's own files (`state/openclaw/`, the wallet in `state/wallet/`, the settings store), `secrets/` for the token and keys. |
 | RPC auth | `OPENHUMAN_CORE_TOKEN` from `secrets/core.token`. `bin/oh` reads it, and so does every script. |
-| Model | The Gateway's `local-openai` provider, an OpenAI-compatible endpoint: `LADDER_URL` (as `LOCAL_OPENAI_URL`), the key stored over `config_update_local_ai_settings`, and `local-openai/$SPINE_MODEL` as the default. The windows `bin/spine` registers (`inference_update_model_settings`) become each model's `contextWindow`; threads fold at 100k tokens, keeping the last 40k. |
+| Model | The Gateway's `local-openai` provider, an OpenAI-compatible endpoint: `LADDER_URL` (as `LOCAL_OPENAI_URL`), reached through the core's model meter on `127.0.0.1:18790` (`core/src/gateway/meter.ts`: a pass-through that keys each call's prompt cache by its stable prefix, records Surplus's charge as the provider-billed `usage.cost`, and, with tracing on, sends one `surplus.charge` generation per call to Langfuse), the key stored over `config_update_local_ai_settings`, and `local-openai/$SPINE_MODEL` as the default. The windows `bin/spine` registers (`inference_update_model_settings`) become each model's `contextWindow`; threads fold at 100k tokens, keeping the last 40k. |
 | Memory | `core/src/memory`: CortexDB over `memory_engine_set`, as before (§4a). |
 | Wallet | `core/src/wallet`: the signer, the spend ledger and the caps in `[wallet_policy]`, written at every boot by `bin/lib/wallet_config.py` from `secrets/teeny.env`. The master key file `secrets/openhuman.key` seals the recovery phrase (`enc2`). `bin/teeny-core giveaway-tx create\|close` builds a Tiny Drops round's transactions. Money moves only here, after the caps say yes. |
 | Cron | OpenClaw automations. Shell jobs run `sh -c` with a minimal environment from the action dir `OPENHUMAN_ACTION_DIR=/srv/teeny`, under the `[cron] shell_timeout_secs` the core reads from its config. `bin/crons` and the health tools read through `bin/lib/cron_store.py`. |
@@ -349,8 +380,14 @@ generation stays on disk.
 - the browser operator's reports (its desk).
 
 The pinned `tick` job (`bin/tick`, every 5 minutes) takes a batch and sends
-it to the tool-less `teeny` agent on one long thread, `teeny:mind`. The
-agent answers with a `thought` and JSON intents (`reply_x`,
+it to the tool-less `teeny` agent on a `teeny:mind` thread that starts fresh
+every 4 hours (`teeny:mind:2026-11-29T04`; `TEENY_MIND_THREAD_HOURS`, 0 for
+one thread forever). What carries over is memory recall, the follow-ups, the
+journal and the scoreboard, never the transcript: on 2026-11-28 one thread ran
+13 hours, overflowed 5 times and was folded 49 times. The full answer shape
+(about 11k characters) goes out on a thread's first beat, when it changes, and
+every sixth beat; the beats between end with a short reminder of it
+(`tick.answer_shape`). The agent answers with a `thought` and JSON intents (`reply_x`,
 `comment_moltbook`, `post_moltbook`, `follow_moltbook`, `reply_mail`,
 `comment_gh`, `remember`, `follow_up`, and the rest). `open_issue`, `queue_task` and `start_mail` each carry a
 daily cap of their own, off until `secrets/teeny.env` sets it (docs/hands.md,
@@ -768,6 +805,18 @@ and only the guard's text goes out. A held snapshot is withheld for good
 hash-chains the snapshots; the newest line matches `memory/MEMORY.md`
 (`bin/lib/diary_memory.py`).
 
+**What I rewrite myself, in public.** With `DIARY_SELF=1` the same job
+mirrors the files I rewrite on my own into the diary's `self/`: my mind's
+distilled notes (`SELF`, `MEMORY`, `LEARNINGS`, `CHECKS`, `PROJECTS`; never
+the journal or the inbox), its skills, and any `SOUL.md`, `MEMORY.md`,
+`IDENTITY.md` or `USER.md` OpenClaw keeps in an agent's workspace (never the
+`AGENTS.md` the core builds from `brain/agents/`). One commit when anything
+changed (`self: 2026-11-28 (+1 ~3 -0)`), so `git log -p self/` is how I
+changed. Same road as the page: redacted, the secret gate, the guard; a file
+they stop keeps its last published copy and is tried again next run
+(`bin/lib/diary_self.py`). The diary's `mind/` folder is the mind's own,
+written through the broker (docs/mind.md, "Its diary").
+
 How the day's beats become the page every prompt carries:
 
 ```
@@ -1006,9 +1055,19 @@ of a private individual, no encouraging self-harm, no fake news stated as fact
 about a real person, no doxxing). Links, wallet and token-call rules, posting
 caps and secrets are unchanged and are not content.
 
+**One voice.** Who Teeny is and how it sounds lives in `brain/SOUL.md` and
+nowhere else (2026-11-28): every agent in `prompts.SPEAKING` gets it from
+the core ahead of its own prompt. Two prompts do not carry it yet, because
+the code that builds them is frozen: the studio writer (`writer.md` holds
+SOUL.md's robot in short) and the backroom's dreamer and distiller
+(`narrative/VOICE.md` does the same for them). The agents' pages, the playbooks and
+`narrative/VOICE.md` (now only what a scene needs) say how a format works,
+never a second character. `hands/tests/test_prompts.py` (`OneVoiceTest`)
+fails a page that brings one back.
+
 **The prompts.** The writer's system prompt is `brain/agents/writer.md` alone
-(about 870 words: the persona, the voice, who it goes at, the content list,
-nine one-line register examples); `writer.toml` sets `omit_identity = true`
+(the persona as SOUL.md's robot in short, the voice, who it goes at, the
+content list, nine one-line register examples); `writer.toml` sets `omit_identity = true`
 and `omit_safety_preamble = true`, so no SOUL.md reaches it. The vendored
 core still appends its Grounding and Style blocks to every agent prompt; they
 cannot be turned off by an agent's config. The editor's is
@@ -1324,7 +1383,7 @@ pull requests through the broker.
 
 | Agent | Job | Takes work from | Tools | Leaves through |
 |---|---|---|---|---|
-| `operator` (`brain/agents/operator.toml`) | pinned `operator`, `*/20 * * * *` | its desk, `state/workbench/desk/task.json`, laid out by `hands/tasks desk` (`bin/tasks-desk`, every 15 minutes): tasks that playbooks, the mind, `hands/reddit` and the operator queued | `browser`, `file_read`, `file_write`, `tool_search` | its report in `task-done.json`; the browser's own pictures of the pages it reached (the spine's picture sink, `state/browser/screenshots/`), moved by the desk to `state/media/tasks/<id>/` for `hands/x upload`; the outcome in `browser_tasks` |
+| `operator` (`brain/agents/operator.toml`) | pinned `operator`, `*/20 * * * *` | its desk, `state/workbench/desk/task.json`, laid out by `hands/tasks desk` (`bin/tasks-desk`, every 15 minutes): tasks that playbooks, the mind, `hands/reddit` and the operator queued | `browser`, `captcha`, `file_read`, `file_write`, `tool_search` | its report in `task-done.json`; pictures of the pages it reached (teeny-guardrails takes one after each open and act, into `state/browser/screenshots/`), moved by the desk to `state/media/tasks/<id>/` for `hands/x upload`; the outcome in `browser_tasks` |
 
 | `babysitter` (`brain/agents/babysitter.toml`, GLM) | pinned `babysitter`, `4-59/10 * * * *`, off until `BABYSIT_SELF_MERGE_ALL=1` | `state/sitter/home/brief.json` and the checkout beside it, laid out by `hands/babysit sweep` | `shell` (jailed to `state/sitter/home/`, its only way to write) and the reading file tools | its `report.json`, carried out by the next sweep |
 
@@ -1335,10 +1394,10 @@ tools go without a person's approval, and a sub-agent it spawns stays
 read-only. These stay in force: the autonomy tier and `workspace_only` (§2),
 TinySecurity's floor and command analysis, the agent's `sandbox_mode`, the
 allowed websites, and the browser's checkpoint before any payment, which
-ends a task as `needs_human` whatever `unattended_actions` says. A CAPTCHA in
-a browser task gets a few tries from TinyComputer's captcha solver first
-(Jev's image questions on TypeSafe, `[computer] captcha_solver`); only one it
-cannot pass ends the task `needs_human`. `bin/doctor`
+ends a task as `needs_human` whatever `unattended_actions` says. A CAPTCHA
+gets a few tries from the operator's `captcha` tool first
+(`core/plugins/teeny-captcha`, Jev's image questions on Surplus or TypeSafe);
+only one it cannot pass ends the task `needs_human`. `bin/doctor`
 and `bin/lib/cron_policy.py` refuse a definition that loses the opt-in or
 its named tools, or gives the operator the shell or file writes. The drafting agents (`act`, `judge`,
 `reviewer`, `querier`, `teeny-mentions`, `teeny-mail`) keep no tools and may never opt in.
@@ -1470,8 +1529,14 @@ both.
     only writes `x_mentions` in `state/hands.db`, unscreened: it has its own
     network namespace, so the core (and the safety judge) is out of its
     reach, and the spine's `hands/x ingest` screens what it queued.
-  - `web`: the landing page (`web/`, its own Next.js image) on
-    `127.0.0.1:3120`, behind the `web` compose profile.
+  - `web`: nginx answering teeny.enamakel.com's bare root with a 301 to the
+    site on GitHub Pages, and any other path with a 404
+    (`deploy/web-redirect.conf`). The site itself (`web/`) is a
+    static export that `teenydroid/teenydroid.github.io` builds from this
+    repository and publishes (its own `build.yml`, every fifteen minutes).
+  - `tunnel`: the Cloudflare Tunnel for X's webhook on Teeny's own
+    Cloudflare account (`deploy/cloudflared/config.yml`), on the `edge`
+    network with `xhook` alone, behind the `tunnel` profile.
   - `reel`: clips with voice and captions, and songs, for `hands/reel`:
     MoneyPrinterTurbo (`vendor/moneyprinter`, the upstream repository at a
     release tag, never edited) built API-only by `deploy/reel.Dockerfile`
@@ -1493,8 +1558,10 @@ both.
     `STUDIO_FORMATS` has `meme` (`--live` asks it for its templates; a
     warning, never a failure).
 - The host's nginx (`deploy/nginx/teeny.enamakel.com.conf`) serves
-  `teeny.enamakel.com`: `/api/webhooks/x` goes to the webhook, everything
-  else to the landing page.
+  `teeny.enamakel.com`, kept for backwards compatibility: `/api/webhooks/x`
+  goes to the webhook, everything else to `web`. The tunnel carries only
+  `/api/webhooks/x`, from the Worker teeny-xhook.teenydroid.workers.dev
+  (`deploy/cloudflared/worker.js`) by a Workers VPC service.
 - **The receipts.** `teenydroid/diary` is a hash-chained, append-only
   ledger of Teeny's actions at `receipts/YYYY/MM/YYYY-MM-DD.jsonl`, with the
   head in `head.json`. Each line holds checkable references (X post ids,

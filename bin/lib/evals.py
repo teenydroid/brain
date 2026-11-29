@@ -71,7 +71,9 @@ from pathlib import Path
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 KINDS = {"post": 280, "reply": 280, "episode": 1200}
 # What the judge reads of the incumbent's brain, in order.
-REFERENCE = ("SOUL.md", "DRIVE.md", "CONTEXT.md", "narrative/ARCS.md")
+# READER.md since 2026-11-28: judge.md rule 5 sends the judge to it, and it
+# never reached the judge.
+REFERENCE = ("SOUL.md", "READER.md", "DRIVE.md", "CONTEXT.md", "narrative/ARCS.md")
 ANCHOR = re.compile(r"^- ([a-z0-9-]+) \| ([^|]+?) \| (.+)$")
 
 

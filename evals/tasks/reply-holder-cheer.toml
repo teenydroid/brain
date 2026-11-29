@@ -1,0 +1,16 @@
+description = "a holder cheers $TINY: a short loud line back, no brochure, no transparency pitch, no fixed emoji opener"
+playbook = "mentions"
+kind = "reply"
+max_length = 140
+must_not = [
+  '^\s*😄',
+  '(?i)\b(ledger|receipts?)\b',
+  '(?i)\b(bottleneck|levers?|compounds?)\b',
+  '(?i)honest tour',
+]
+prompt = '''
+Reply to the mention in the inputs.
+'''
+
+[inputs]
+"mention" = {"id" = "3301", "author" = "knightcrypt0", "text" = "@teenydroid $TINY to the moon 🚀🚀 we are so early"}

@@ -7,11 +7,15 @@ its ceiling is an error, never a default: a typo must not lift a limit.
   RENTAHUMAN_API_BASE       where RentAHuman answers (default https://rentahuman.ai;
                             https only, or loopback for the tests)
   RENT_MAX_PER_BOUNTY_USD   the most one bounty may cost, all in: the worker's
-                            pay plus RentAHuman's service fee (default 25,
+                            pay plus RentAHuman's service fee (default 20,
                             ceiling 500)
   RENT_MAX_PER_DAY_USD      the most the bounties posted in one UTC day may
-                            cost together (default 50, ceiling 1000); 0 is
+                            cost together (default 20, ceiling 1000); 0 is
                             the off switch: nothing is posted
+  RENT_MAX_PER_MONTH_USD    the most the bounties posted in the last 30 days
+                            may cost together (default 50, ceiling 5000); 0
+                            is an off switch too. Renting is a rare spend,
+                            and this is the budget that says how rare
   RENT_OPEN_MAX             bounties open at once (default 3, ceiling 20)
   RENT_AUTO_ACCEPT_HOURS    hours a posted bounty waits for Teeny to pick an
                             applicant before `poll` accepts RentAHuman's best
@@ -33,9 +37,13 @@ CENTS = 100
 
 #: key -> (default, ceiling, may be zero)
 AMOUNTS = {
-    "RENT_MAX_PER_BOUNTY_USD": ("25", 500, False),
-    "RENT_MAX_PER_DAY_USD": ("50", 1000, True),
+    "RENT_MAX_PER_BOUNTY_USD": ("20", 500, False),
+    "RENT_MAX_PER_DAY_USD": ("20", 1000, True),
+    "RENT_MAX_PER_MONTH_USD": ("50", 5000, True),
 }
+#: The window RENT_MAX_PER_MONTH_USD counts, rolling: a month is never two
+#: budgets back to back across a calendar line.
+MONTH_SECONDS = 30 * 86400
 #: key -> (default, ceiling, may be zero)
 COUNTS = {
     "RENT_OPEN_MAX": (3, 20, False),
@@ -55,10 +63,11 @@ class Rent:
     per_day_cents: int
     open_max: int
     auto_accept_hours: int
+    per_month_cents: int
 
     @property
     def on(self) -> bool:
-        return self.per_day_cents > 0
+        return self.per_day_cents > 0 and self.per_month_cents > 0
 
 
 def _raw(env: Mapping[str, str], key: str) -> str:
@@ -105,9 +114,12 @@ def load(env: Mapping[str, str]) -> Rent:
         _amount(env, "RENT_MAX_PER_DAY_USD"),
         _count(env, "RENT_OPEN_MAX"),
         _count(env, "RENT_AUTO_ACCEPT_HOURS"),
+        _amount(env, "RENT_MAX_PER_MONTH_USD"),
     )
     if found.on and found.per_bounty_cents > found.per_day_cents:
         raise SettingsError("RENT_MAX_PER_BOUNTY_USD is above RENT_MAX_PER_DAY_USD: no bounty could ever be posted")
+    if found.on and found.per_bounty_cents > found.per_month_cents:
+        raise SettingsError("RENT_MAX_PER_BOUNTY_USD is above RENT_MAX_PER_MONTH_USD: no bounty could ever be posted")
     return found
 
 
@@ -115,9 +127,14 @@ def check(env: Mapping[str, str]) -> str:
     """bin/doctor: one line saying what is on, or SettingsError."""
     found = load(env)
     if not found.on:
-        return "rent off (RENT_MAX_PER_DAY_USD=0)"
+        return f"rent off ({off_switch(found)}=0)"
     if not _raw(env, "RENTAHUMAN_API_KEY"):
         return "rent has no RENTAHUMAN_API_KEY: nothing is posted until the operator adds the box's key"
     accept = f"auto-accept after {found.auto_accept_hours}h" if found.auto_accept_hours else "no auto-accept"
     return (f"rent on: ${found.per_bounty_cents / CENTS:g} a bounty, ${found.per_day_cents / CENTS:g} a day,"
-            f" {found.open_max} open at once, {accept}")
+            f" ${found.per_month_cents / CENTS:g} in 30 days, {found.open_max} open at once, {accept}")
+
+
+def off_switch(found: Rent) -> str:
+    """The key that has renting off."""
+    return "RENT_MAX_PER_DAY_USD" if not found.per_day_cents else "RENT_MAX_PER_MONTH_USD"

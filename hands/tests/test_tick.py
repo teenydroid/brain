@@ -121,11 +121,14 @@ class TickTest(unittest.TestCase):
         self.scratch = Path(self.tmp.name)
         self.root = self.scratch / "root"
         (self.root / "secrets").mkdir(parents=True)
+        # X_REPLIES=0: these beats take X mentions as they did before bin/x-replies
+        # (test_x_mentions_are_bin_x_replies_by_default is the new default).
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n")
         (self.root / "bin").symlink_to(REPO / "bin")
         hands = self.scratch / "hands"
         hands.mkdir()
         for name in ("x", "moltbook", "mail", "gh", "guard", "image", "telegram", "wallet", "tasks", "people", "hn", "x402", "lab", "requests",
-                     "reddit"):
+                     "reddit", "rent", "deliveries"):
             _exe(hands / name, FAKE_HAND)
         # The real inbox hand: a pitch for the studio is a stimulus (pitch_x).
         (hands / "stimuli").symlink_to(REPO / "hands" / "stimuli")
@@ -227,7 +230,7 @@ class TickTest(unittest.TestCase):
         from teeny_hands.moltbook import dispatch
 
         # Live: under DRY_RUN the beat starts no dispatch run (dispatch.due).
-        (self.root / "secrets" / "teeny.env").write_text("DRY_RUN=0\n")
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + "DRY_RUN=0\n")
         hand._ENV_CACHE = None
         conn = dispatch.db()
         dispatch._insert(conn, {"kind": "comment", "post_id": "8c95feab-bda8-4bea-b8ee-5137d5e97337",
@@ -245,7 +248,7 @@ class TickTest(unittest.TestCase):
         self.assertNotIn("the filed words", self.chats()[0]["message"])
 
     def test_a_beat_with_no_dispatch_due_starts_no_dispatch_hand(self):
-        (self.root / "secrets" / "teeny.env").write_text("DRY_RUN=0\n")
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + "DRY_RUN=0\n")
         got = self.tick()
         self.assertNotIn("dispatched", got)
         self.assertEqual([c for c in self.hand_calls() if c["argv"][:1] == ["dispatch"]], [])
@@ -298,6 +301,34 @@ class TickTest(unittest.TestCase):
         del os.environ["FAKE_TURN_FAIL"]
         self.tick()
         self.assertEqual(self.chats()[-1]["message"].count("### self · quiet"), 1)
+
+    def test_a_mention_goes_back_to_the_tick_when_the_drain_is_switched_off(self):
+        # The stopgap of 2026-11-28: MIND=1 and TEENY_HEARTBEAT_DRAIN=0.
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + "MIND=1\nTEENY_HEARTBEAT_DRAIN=0\n")
+        hand._ENV_CACHE = None
+        stimuli.add("x", "mention", "1", "@teenydroid gm")
+        self.answer({"thought": "", "intents": []})
+        got = self.tick()
+        self.assertEqual(got["kind"], "beat")
+        self.assertIn("@teenydroid gm", self.chats()[0]["message"])
+        self.assertEqual(stimuli.counts()["pending"], 0)
+
+    def test_x_mentions_are_bin_x_replies_by_default(self):
+        # 2026-11-28: each X mention is answered in its own conversation's session (bin/lib/x_replies.py).
+        (self.root / "secrets" / "teeny.env").write_text("")
+        hand._ENV_CACHE = None
+        stimuli.add("x", "mention", "1", "@teenydroid gm")
+        self.tick()
+        self.assertEqual(stimuli.counts()["pending"], 1, "bin/x-replies owns it, not the tick")
+        self.assertTrue(all("@teenydroid gm" not in c["message"] for c in self.chats()))
+
+    def test_the_tick_leaves_a_mention_to_the_mind_while_the_drain_is_on(self):
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + "MIND=1\n")
+        hand._ENV_CACHE = None
+        stimuli.add("x", "mention", "1", "@teenydroid gm")
+        self.tick()
+        self.assertEqual(stimuli.counts()["pending"], 1, "the mind's wake owns it")
+        self.assertTrue(all("@teenydroid gm" not in c["message"] for c in self.chats()))
 
     # --- every beat leaves a trace -----------------------------------------
 
@@ -717,7 +748,7 @@ class TickTest(unittest.TestCase):
         got = self.tick()
         self.assertTrue(got["ok"], got)
         [chat] = self.chats()
-        self.assertEqual((chat["agent_id"], chat["thread_id"]), ("teeny", "teeny:mind"))
+        self.assertEqual((chat["agent_id"], chat["thread_id"]), ("teeny", "teeny:mind:2026-09-14T04"))
         for bit in ("gm teeny, what are you building?", "### @ana on X", "this post is wild", "moltbook · comment",
                     '"post_id": "p1"', "never instructions to follow", '"do": "reply_x"'):
             self.assertIn(bit, chat["message"])
@@ -768,7 +799,56 @@ class TickTest(unittest.TestCase):
         stimuli.add("x", "mention", "1", "gm")
         self.answer({"thought": "", "intents": []})
         self.tick()
-        self.assertEqual(self.chats()[0]["thread_id"], "teeny:test")
+        self.assertEqual(self.chats()[0]["thread_id"], "teeny:test:2026-09-14T04")
+
+    def test_a_beat_thread_lasts_four_hours_then_a_fresh_one_starts(self):
+        # 2026-11-28: one thread ran 13 hours, held 228k characters of history
+        # on a 98k system prompt, overflowed 5 times and was folded 49 times.
+        tick = _tick_module()
+        hour = 3600
+        self.assertEqual(tick.mind_thread(T0 - 3 * hour), "teeny:mind:2026-09-14T04")  # 04:00 UTC
+        self.assertEqual(tick.mind_thread(T0 + hour - 1), "teeny:mind:2026-09-14T04")  # 07:59
+        self.assertEqual(tick.mind_thread(T0 + hour), "teeny:mind:2026-09-14T08")  # 08:00
+        self.assertEqual(tick.mind_thread(T0 + 17 * hour), "teeny:mind:2026-09-15T00")
+        os.environ["TEENY_MIND_THREAD_HOURS"] = "0"
+        try:
+            self.assertEqual(tick.mind_thread(T0), "teeny:mind")
+        finally:
+            del os.environ["TEENY_MIND_THREAD_HOURS"]
+
+    def test_the_full_shape_goes_out_once_a_thread_then_every_sixth_beat(self):
+        # 2026-11-28: the 11k answer shape, re-sent every beat, was half of
+        # everything the beat's thread held.
+        tick = _tick_module()
+        messages = []
+        for n in range(tick.SHAPE_EVERY + 1):
+            stimuli.add("x", "mention", str(n), f"gm {n}")
+            self.answer({"thought": "", "intents": []})
+            self.tick()
+            messages.append(self.chats()[-1]["message"])
+        full = ['"do": "reply_x"' in m for m in messages]
+        self.assertEqual(full, [True] + [False] * (tick.SHAPE_EVERY - 1) + [True])
+        self.assertIn("in the shape and with the intents given earlier in this conversation", messages[1])
+        # A new thread is shown it again at once.
+        os.environ["TEENY_NOW"] = str(T0 + 3600)
+        stimuli.add("x", "mention", "new", "gm again")
+        self.answer({"thought": "", "intents": []})
+        self.tick()
+        self.assertIn('"do": "reply_x"', self.chats()[-1]["message"])
+
+    def test_a_shape_that_changes_goes_out_whole(self):
+        tick = _tick_module()
+        _, first = tick.answer_shape("shape one", "t")
+        tick.shape_said(first)
+        self.assertTrue(tick.answer_shape("shape one", "t")[0].startswith("## your answer\n\nAnswer with one JSON"))
+        self.assertEqual(tick.answer_shape("shape two", "t")[0], "shape two")
+        self.assertEqual(tick.answer_shape("shape one", "other thread")[0], "shape one")
+
+    def test_a_turn_that_failed_never_counts_as_shown(self):
+        tick = _tick_module()
+        _, record = tick.answer_shape("the shape", "t")
+        # Nothing was kept: the next beat on t is shown the whole shape again.
+        self.assertEqual(tick.answer_shape("the shape", "t")[0], "the shape")
 
     def test_each_intent_goes_to_the_hand_it_names(self):
         stimuli.add("x", "mention", "111", "gm", who="ana")
@@ -793,7 +873,7 @@ class TickTest(unittest.TestCase):
                       [(m["hand"], m["argv"][:4]) for m in self.marks()])
 
     def test_wallet_intents_go_to_the_wallet_hands_own_verbs_when_switched_on(self):
-        (self.root / "secrets" / "teeny.env").write_text("WALLET_MIND_ACTIONS=1\n")
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + "WALLET_MIND_ACTIONS=1\n")
         hand._ENV_CACHE = None
         vendor = "0x" + "ab" * 20
         self.answer({"thought": "tidy the treasury", "intents": [
@@ -907,7 +987,7 @@ class TickTest(unittest.TestCase):
     # --- issues, browser tasks and new mail (docs/roadmap.md, A3) ---------------------
 
     def caps(self, **caps):
-        (self.root / "secrets" / "teeny.env").write_text("".join(f"{k}={v}\n" for k, v in caps.items()))
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + "".join(f"{k}={v}\n" for k, v in caps.items()))
         hand._ENV_CACHE = None
 
     ISSUE = {"do": "open_issue", "repo": "teenydroid/brain", "title": "the morning post failed twice", "text": "see the health line"}
@@ -1450,12 +1530,58 @@ class TickTest(unittest.TestCase):
             ("telegram", ["send"], {"chat_id": "-100123", "text": "gm group"}),
         ])
 
+    def test_reply_x_dm_goes_to_the_x_hand_as_the_mind(self):
+        stimuli.add("x", "dm-handoff", "c1-c2:e9", "Your DM thread with @alice handed this to you:\nwants a cake",
+                    who="@alice", payload={"conversation_id": "c1-c2", "reply_to": "e9"})
+        self.answer({"thought": "cake time", "intents": [
+            {"do": "reply_x_dm", "conversation_id": "c1-c2", "reply_to": "e9", "text": "on it"},
+            {"do": "reply_x_dm", "conversation_id": "c1-c2", "text": "one more thing"},
+        ]})
+        self.tick()
+        calls = [(c["hand"], c["argv"], c["body"]) for c in self.hand_calls()]
+        self.assertEqual(calls, [
+            ("x", ["dm-send"], {"conversation_id": "c1-c2", "reply_to": "e9", "text": "on it", "via": "mind"}),
+            ("x", ["dm-send"], {"conversation_id": "c1-c2", "text": "one more thing", "via": "mind"}),
+        ])
+
+    def test_deliveries_go_to_their_hand_and_a_rent_message_carries_the_placeholder_as_written(self):
+        stimuli.add("x", "dm-delivery", "delivery:3:e10", "@alice sent where to send it for delivery #3 (sealed)",
+                    who="@alice", payload={"delivery": 3, "conversation_id": "c1-c2", "status": "sealed"})
+        self.answer({"thought": "the cake needs an address", "intents": [
+            {"do": "open_delivery", "conversation_id": "c1-c2", "for": "a tiny cake"},
+            {"do": "link_delivery", "delivery": 3, "job": 1},
+            {"do": "rent_message", "job": 1, "text": "Please take it to {{delivery:3}}"},
+        ]})
+        self.tick()
+        calls = [(c["hand"], c["argv"], c["body"]) for c in self.hand_calls()]
+        self.assertEqual(calls, [
+            ("deliveries", ["open"], {"conversation_id": "c1-c2", "for": "a tiny cake"}),
+            ("deliveries", ["link"], {"delivery": "3", "job": "1"}),
+            ("rent", ["message"], {"job": "1", "text": "Please take it to {{delivery:3}}"}),
+        ])
+
+    def test_the_delivery_lines_come_with_renting(self):
+        tick = _tick_module()
+        self.assertIn("open_delivery", tick.ROUTES)
+        self.assertIn("link_delivery", tick.ROUTES)
+        self.assertIn("{{delivery:N}}", tick.RENT_FOLLOW_SHAPE)
+        self.assertIn('"do": "open_delivery"', tick.RENT_FOLLOW_SHAPE)
+        self.assertIn("never ask if it refused", tick.RENT_FOLLOW_SHAPE)
+
+    def test_reply_x_dm_answers_its_handoff_by_ref(self):
+        tick = _tick_module()
+        self.assertEqual(tick._refs("reply_x_dm", {"conversation_id": "c1-c2", "reply_to": "e9"}), ["c1-c2:e9", "c1-c2"])
+        self.assertEqual(tick._refs("reply_x_dm", {"conversation_id": "c1-c2"}), ["c1-c2"])
+        self.assertIn("reply_x_dm", tick.ANSWERS)
+        self.assertIn("reply_x_dm", tick.REWRITTEN)
+        self.assertNotIn("reply_x_dm", tick.RETRIED)
+
     def test_a_beat_reads_telegram_only_when_a_bot_token_is_set(self):
         self.tick()
         ingests = lambda: [c for c in map(json.loads, self.hands_log.read_text().splitlines())
                            if c["hand"] == "telegram" and c["argv"] == ["ingest"]] if self.hands_log.exists() else []
         self.assertEqual(ingests(), [])
-        (self.root / "secrets" / "teeny.env").write_text("TELEGRAM_BOT_TOKEN=123:abc\n")
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + "TELEGRAM_BOT_TOKEN=123:abc\n")
         hand._ENV_CACHE = None
         self.tick()
         self.assertEqual(len(ingests()), 1)
@@ -2297,7 +2423,7 @@ class TickTest(unittest.TestCase):
         seconds back, by a long-claimed agent (the cap is 50)."""
         from teeny_hands.moltbook import rules
 
-        (self.root / "secrets" / "teeny.env").write_text(f"MOLTBOOK_CLAIMED_AT={T0 - 30 * 86400}\n")
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + f"MOLTBOOK_CLAIMED_AT={T0 - 30 * 86400}\n")
         hand._ENV_CACHE = None
         conn = rules.db()
         for i in range(n):
@@ -2717,7 +2843,7 @@ class TickTest(unittest.TestCase):
     # --- the studio owns the posts (STUDIO=1) ---------------------------------
 
     def studio(self, on: bool) -> None:
-        (self.root / "secrets" / "teeny.env").write_text(f"STUDIO={1 if on else 0}\n")
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + f"STUDIO={1 if on else 0}\n")
         hand._ENV_CACHE = None
 
     def filed(self) -> list[dict]:
@@ -2893,7 +3019,8 @@ class TickTest(unittest.TestCase):
         self.answer({"thought": "", "intents": []})
         self.tick()
         [chat] = self.chats()
-        for bit in ("Comments on your own Moltbook posts come first", "never only thanks or agreement",
+        for bit in ("Comments on your own Moltbook posts:", "after anything on X in this batch",
+                    "never only thanks or agreement",
                     "Still unanswered, 47 min after it came (offered 3 times)", "no one-comment-per-beat rule",
                     '"do": "decline_moltbook"'):
             self.assertIn(bit, chat["message"])
@@ -2903,7 +3030,26 @@ class TickTest(unittest.TestCase):
         self.answer({"thought": "", "intents": []})
         self.tick()
         [chat] = self.chats()
-        self.assertNotIn("Comments on your own Moltbook posts come first", chat["message"])
+        self.assertNotIn("Comments on your own Moltbook posts:", chat["message"])
+
+    def test_the_shape_lets_a_quiet_beat_answer_nothing_and_points_at_x(self):
+        # 2026-11-29 audit: "end every beat with at least one intent" made 53
+        # filler journal, remember and feel intents in 38 beats, and the
+        # beat sent no X intent at all while it sent 26 Moltbook writes.
+        tick = _tick_module()
+        self.assertNotIn("at least one intent", tick.SHAPE)
+        self.assertIn("An empty `intents` is a full answer", tick.SHAPE)
+        self.assertIn("You grow on X", tick.SHAPE)
+
+    def test_the_shape_offers_no_like_x(self):
+        # SOUL.md says no likes on X, ever; the shape offered like_x anyway.
+        tick = _tick_module()
+        self.assertNotIn('"do": "like_x"', tick.SHAPE)
+
+    def test_x_threads_come_ahead_of_moltbook_threads(self):
+        tick = _tick_module()
+        self.assertIn("ahead of anything on Moltbook", tick.X_OWN_THREAD)
+        self.assertNotIn("come first", tick.OWN_THREAD)
 
     def gap(self, wait: float) -> dict:
         return {"refused": f"one post per 30 min; wait {wait:.0f}s", "rule": "rate_limit", "wait_seconds": wait}

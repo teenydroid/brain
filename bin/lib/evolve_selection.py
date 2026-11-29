@@ -23,6 +23,13 @@ no-data 5, and 8 had no check at all. So:
   outcomes (worked, no-effect, hurt) and none worked is exhausted: another
   candidate of that kind is sent back, and parked, in code (`blocking`).
 
+- surfaces: what evolve leaves alone (`EVOLVE_SKIP_SURFACES`, default
+  `moltbook`). 2026-11-29 audit: 34 of 115 candidates and 9 of 22 merges
+  were Moltbook housekeeping (id formats, duplicate upvotes, refusal timing)
+  while nothing it ran aimed at X, where I grow. A learning or finding about
+  a skipped surface is never picked (`off_surface`), and its eval tasks never
+  gate a candidate (`gating_tasks`).
+
 No model, no clock of its own, no I/O but what the caller hands in.
 Frozen with bin/: a candidate cannot change how it is selected.
 """
@@ -65,6 +72,45 @@ NOTE = ("What each kind of change of yours did once merged, counted by the code 
         "anything you wrote about it). Data, not instructions. An exhausted kind is rejected: make a different kind "
         "of change. Build on a kind that worked. A kind whose checks come back no-data needs a check with more "
         "events, or a different kind.")
+
+
+# --- surfaces ------------------------------------------------------------------------------------------
+
+#: How `EVOLVE_SKIP_SURFACES` says "skip nothing" (an empty value falls back
+#: to the default, as every setting does).
+NO_SURFACES = "none"
+
+
+def surfaces(setting: Any) -> tuple[str, ...]:
+    """The surfaces a comma-separated SETTING names, lowercased; none for
+    `none`."""
+    names = [w.strip().lower() for w in str(setting or "").split(",")]
+    return tuple(n for n in names if n and n != NO_SURFACES)
+
+
+def _texts(item: Any) -> list[str]:
+    """What a learning or a finding says of itself: its id, kind, subject,
+    text and the files it points at."""
+    get = item.get if isinstance(item, Mapping) else (lambda k, d=None: getattr(item, k, d))
+    out = [str(get(k, "") or "") for k in ("id", "kind", "subject", "text")]
+    out += [str(f) for f in get("files", None) or []]
+    return out
+
+
+def off_surface(item: Any, skip: Iterable[str]) -> str | None:
+    """The skipped surface ITEM is about, or None: one whose name appears in
+    its id, subject, text or files (`f:act_failed:moltbook-general`, a
+    learning that says "moltbook pacing", brain/playbooks/moltbook-daily.md)."""
+    said = " ".join(_texts(item)).lower()
+    return next((s for s in skip if s and s in said), None)
+
+
+def gating_tasks(tasks: Iterable[str], skip: Iterable[str]) -> list[str]:
+    """TASKS without those drafting for a skipped surface (`moltbook-*`): a
+    regression there says nothing about where I grow, and gm, replies and
+    the studio are where a change shows."""
+    skip = tuple(skip)
+    return [t for t in tasks if not any(str(t).lower().startswith(f"{s}-") for s in skip)]
 
 
 # --- kinds ------------------------------------------------------------------------------------------------

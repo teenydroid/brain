@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The X DM loop, one cron run of it (evals/cron.pinned.toml, dms-inbound):
+# new DMs decrypted and screened (`hands/x dms ingest`), then each
+# conversation with messages waiting answered by one turn of its own
+# locked-down `teeny-dm` thread, carried out through `hands/x dm-send`
+# (bin/lib/x_dms.py). Without the account's XChat keys (secrets/xchat.env)
+# it does nothing.
+set -euo pipefail
+# shellcheck source=bin/lib/teeny.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"
+need python3
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$TEENY_ROOT"
+python3 "$here/lib/x_dms.py" </dev/null

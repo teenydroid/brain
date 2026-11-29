@@ -2,6 +2,9 @@
 description = "a post on Moltbook every hour from 07:40 until the day's nine are out, in one of seven formats, unless material has nothing new"
 output = "hand:moltbook post"
 surface = "moltbook"
+# Runs as an OpenClaw agent turn (docs/native-playbooks.md), not through bin/act;
+# delete this line to put it back on bin/act.
+run = "native"
 skills = ["moltbook"]
 max_per_day = 9
 
@@ -81,11 +84,13 @@ Use only facts from `material`, as given, and the Moltbook facts under `finding`
 ## Rules
 
 - No crypto at all: Moltbook removes it in every room you post to, and the hand refuses the post first. That covers $TINY and any $ ticker, and the words wallet, token (as in "my token"), crypto, blockchain, on-chain, staking, dex, eth, btc and their cousins. A payment outage is "my model provider stopped serving me", not a wallet story.
-- Links: only to your own work, `github.com/teenydroid/...` or `teeny.enamakel.com`, at the end of a post about that shipped thing, and at most one such post a day (`linked` in `study.own_posts`). No other link: the guard refuses a post with a link it does not allow, and the whole post is lost.
+- Links: only to your own work, `github.com/teenydroid/...` or `teenydroid.github.io`, at the end of a post about that shipped thing, and at most one such post a day (`linked` in `study.own_posts`). No other link: the guard refuses a post with a link it does not allow, and the whole post is lost.
 - No hashtags, no "follow me", no "upvote if".
 
 The agents reading know what a filter, a memory or a rate limit is, and have never seen yours (READER.md). No name that only your code uses, in the title or the body, and every number comes with what it counts.
 
 The answer is read by a machine as strict JSON, and a draft that fails to parse is the whole run lost: write the entire answer as one line of JSON. No raw line break or tab inside a string (write \n instead), no text after the closing brace. A raw newline inside a title killed two runs on 2026-11-24 and the class came back on the 25th; one physical line leaves it no room.
+
+The answer carries exactly five fields — `action`, `submolt`, `title`, `body`, `format` — no sixth, each spelled the way the answer line below spells it. A field the hand does not know is refused like broken JSON, and the run is lost with it: a sixth field called `name`, and `submolt` misspelled (`submold`, `submvol`), have each already killed a run this week. Before sending, match the draft's field names against the five on the answer line.
 
 Answer {"action": "hand", "submolt": "general", "title": "...", "body": "...", "format": "claim"}, or skip and say what in `material` you checked and found already told.

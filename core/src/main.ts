@@ -18,9 +18,15 @@ import { resolveToken } from "./config/token.js";
 import { CliAgentRunner, type AgentRunner } from "./gateway/client.js";
 import { buildGuardrailsPolicy, guardrailsReadyFile } from "./agents/guardrails.js";
 import { buildCortexPluginConfig, cortexPluginIfPresent } from "./memory/plugin.js";
+import { laneModels, lanesPluginConfig, loadLanes } from "./agents/lanes.js";
 import { findChrome } from "./config/chrome.js";
-import { buildGatewayConfig, guardrailsIfPresent } from "./gateway/config.js";
-import { ensureGatewayToken, gatewayTokenFile, openclawPassthrough } from "./gateway/passthrough.js";
+import { buildGatewayConfig, guardrailsIfPresent, PROVIDER_ID } from "./gateway/config.js";
+import { ensureOtelPlugin, otelFromEnv, spawnOpenclaw, type OtelSetting } from "./gateway/otel.js";
+import { openclawVersion } from "./gateway/cli.js";
+import { METER_PORT, startMeter } from "./gateway/meter.js";
+import { buildCaptchaPluginConfig } from "./browser/captcha.js";
+import { pacArg, parseUpstream, proxyDomains, spineSecret, startBrowserProxy } from "./browser/proxy.js";
+import { ensureGatewayToken, gatewayTokenFile, openclawEnv, openclawPassthrough, passthroughCommand } from "./gateway/passthrough.js";
 import { GatewaySupervisor, type SpawnFn } from "./gateway/supervisor.js";
 import { parse as parseToml } from "smol-toml";
 import { setGatewayEnv, setShellTimeoutSecs, startCron, stopCron } from "./cron/index.js";
@@ -186,7 +192,19 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
   const store = new SettingsStore(paths.stateDir, sealer);
   const guardrails = guardrailsIfPresent(join(paths.root, "core", "plugins", "teeny-guardrails"));
   const cortexDir = cortexPluginIfPresent(join(paths.root, "core", "plugins", "teeny-cortexdb"));
-  const catalog = new AgentCatalog(paths.brainDir, paths.openclawDir);
+  const lanesDir = guardrailsIfPresent(join(paths.root, "core", "plugins", "teeny-lanes"));
+  const captchaDir = guardrailsIfPresent(join(paths.root, "core", "plugins", "teeny-captcha"));
+  /** The PAC flag once the browser proxy listens (browser/proxy.ts); until then, and without it, Chrome goes direct. */
+  let browserProxyArg: string | undefined;
+  let closeBrowserProxy: (() => Promise<void>) | undefined;
+  // Every turn traced to the private Langfuse when TEENY_OTEL_URL names its collector (gateway/otel.ts).
+  let tracing: OtelSetting = otelFromEnv(env);
+  if (tracing.otel === undefined && tracing.why) log("warn", tracing.why);
+  /** The model meter's URL once it listens (gateway/meter.ts); until then, and without it, the Gateway calls LOCAL_OPENAI_URL. */
+  let meterUrl: string | undefined;
+  let closeMeter: (() => Promise<void>) | undefined;
+  const catalog = new AgentCatalog(paths.brainDir, paths.openclawDir, paths.root);
+  for (const [playbook, why] of Object.entries(catalog.nativeErrors)) log("warn", "a playbook says run = native but has no agent; its cron job will fail until it is fixed", { playbook, why });
   const secretFiles = { gatewayToken: gatewayTokenFile(paths.openclawDir), modelKey: join(paths.openclawDir, "model.key") };
   ensureGatewayToken(paths.openclawDir);
   const gatewayPort = Number(env.OPENCLAW_GATEWAY_PORT || DEFAULT_GATEWAY_PORT);
@@ -209,6 +227,15 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
     if (defaultModel) ids.set(defaultModel, undefined);
     for (const m of registry) ids.set(m.id, m.context_window);
     for (const pinned of catalog.pinnedModels()) if (!ids.has(bareModel(pinned))) ids.set(bareModel(pinned), undefined);
+    // brain/lanes.toml: read on every write, so an edit reaches the Gateway on the next config compare. A file that
+    // does not parse leaves the lanes out (every session on its agent's own model) and says why.
+    let lanes: ReturnType<typeof loadLanes> = [];
+    try {
+      lanes = lanesDir ? loadLanes(paths.brainDir) : [];
+    } catch (e) {
+      log("warn", "brain/lanes.toml does not parse; every session runs on its agent's own model", { error: e instanceof Error ? e.message : String(e) });
+    }
+    for (const m of laneModels(lanes)) if (!ids.has(bareModel(m))) ids.set(bareModel(m), undefined);
     // Memory is in the Gateway only while CortexDB is configured (an engine stored, or CORTEX_API_URL); the memory
     // tools go to agents only with the guardrails there to judge them.
     const cortexConfig = cortexDir ? buildCortexPluginConfig({ defs: catalog.definitions(), stateDir: paths.stateDir, secretsDir: paths.secretsDir, env }) : undefined;
@@ -218,7 +245,7 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
     const build = (proven: boolean): Record<string, unknown> => buildGatewayConfig({
       port: gatewayPort,
       guardrailsProven: proven,
-      modelUrl: env.LOCAL_OPENAI_URL,
+      modelUrl: meterUrl ?? env.LOCAL_OPENAI_URL,
       model: defaultModel,
       models: [...ids].map(([id, contextWindow]) => ({ id, ...(contextWindow ? { contextWindow } : {}) })),
       compactionTriggerTokens: compactionTrigger(env),
@@ -236,8 +263,14 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
           }
         : {}),
       ...(cortexDir && cortexConfig ? { cortex: { path: cortexDir, config: cortexConfig } } : {}),
+      ...(captchaDir
+        ? { captcha: { path: captchaDir, config: buildCaptchaPluginConfig({ defs: catalog.definitions(), env, openclawDir: paths.openclawDir, credential: (p) => store.credential(p) }) } }
+        : {}),
+      ...(browserProxyArg ? { browserExtraArgs: [browserProxyArg] } : {}),
+      ...(lanesDir && lanes.length > 0 ? { lanes: { path: lanesDir, config: { ...lanesPluginConfig(lanes, PROVIDER_ID, paths.stateDir) } } } : {}),
       ...(findChrome(env) ? { chromePath: findChrome(env) as string } : {}),
       logFile: join(logDir, "openclaw-YYYY-MM-DD.log"),
+      ...(tracing.otel ? { otel: { ...tracing.otel, ...(meterUrl ? { metered: true } : {}) } } : {}),
     });
     const settled = JSON.stringify(build(true), null, 2);
     // The proven shape is what is compared, so opening exec later is never mistaken for a change that needs a restart.
@@ -381,16 +414,78 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
   };
 
   const cron = wireCron(ctx, gatewayEnv);
+  // The exporter must be OpenClaw's official install in the Gateway's state, in place before the Gateway starts
+  // (gateway/otel.ts). Without it, tracing stays off and the Gateway boots as it would have. Before the RPC server
+  // listens: bin/spine's first settings call restarts (so starts) the Gateway, and a Gateway started mid-install was
+  // a second one beside the supervisor's own (live test, 2026-11-28).
+  if (tracing.otel && supervisor) {
+    try {
+      const version = openclawVersion();
+      const ensured = await ensureOtelPlugin(spawnOpenclaw(passthroughCommand(env), openclawEnv(env, paths.root)), version);
+      if (ensured.ok) {
+        log("info", "tracing the gateway's turns", { endpoint: tracing.otel.endpoint, captureContent: tracing.otel.captureContent, plugin: version, installed: ensured.installed });
+      } else {
+        log("warn", "turns are not traced", { why: ensured.why });
+        tracing = { otel: undefined };
+      }
+    } catch (e) {
+      log("warn", "turns are not traced", { why: e instanceof Error ? e.message : String(e) });
+      tracing = { otel: undefined };
+    }
+  }
+  // The meter sits between the Gateway and the model endpoint (gateway/meter.ts). It must listen before the Gateway's
+  // config is first written, which happens when the supervisor starts it below. If it cannot (its port is taken, say),
+  // the Gateway calls the endpoint directly, as it did before the meter: model calls go on, unmetered.
+  if (supervisor && env.LOCAL_OPENAI_URL && !/^(0|false|no|off)$/i.test((env.TEENY_METER ?? "").trim())) {
+    try {
+      const meter = await startMeter({
+        upstream: env.LOCAL_OPENAI_URL,
+        port: Number(env.TEENY_METER_PORT || METER_PORT),
+        ...(tracing.otel ? { otlpUrl: tracing.otel.endpoint, captureContent: tracing.otel.captureContent } : {}),
+        log,
+      });
+      meterUrl = meter.url;
+      closeMeter = meter.close;
+      log("info", "metering model calls", { port: meter.port, charges: tracing.otel ? "traced" : "not traced" });
+    } catch (e) {
+      log("warn", "model calls are not metered", { why: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  // The browser's proxy for the hosts that block this box (browser/proxy.ts). Like the meter, it must listen before
+  // the Gateway's config is first written. Without BROWSER_PROXY_URL, a listed host, or a free port, Chrome goes direct.
+  if (supervisor) {
+    const proxyUrl = spineSecret(paths.secretsDir, "BROWSER_PROXY_URL");
+    const domains = proxyDomains(paths.root);
+    if (proxyUrl && domains.length > 0) {
+      try {
+        const proxy = await startBrowserProxy({ upstream: parseUpstream(proxyUrl), domains, log });
+        browserProxyArg = pacArg(domains, proxy.port);
+        closeBrowserProxy = proxy.close;
+        log("info", "the browser routes its listed hosts through the proxy", { hosts: domains.length, port: proxy.port });
+      } catch (e) {
+        // The message only: never the URL, which carries the proxy's user and password.
+        log("warn", "the browser proxy did not start; every page goes direct", { why: e instanceof Error ? e.message : String(e) });
+      }
+    }
+  }
   const server = createHttpServer({ registry: buildRegistry(), token, ctx });
-  server.listen(port, host);
-  await once(server, "listening");
-  const bound = (server.address() as AddressInfo).port;
-  servingSince = Date.now();
-  if (supervisor) await supervisor.start();
-  // With no Gateway (a test core) there is nothing to check cron against, and asking the CLI would
-  // wait out the Gateway-unreachable retry window before the core serves anything.
-  if (!opts.noGateway) await cron.start().catch((e: unknown) => log("error", "cron could not start", { error: e instanceof Error ? e.message : String(e) }));
-  log("info", "serving", { host, port: bound });
+  let bound = 0;
+  try {
+    server.listen(port, host);
+    await once(server, "listening");
+    bound = (server.address() as AddressInfo).port;
+    servingSince = Date.now();
+    if (supervisor) await supervisor.start();
+    // With no Gateway (a test core) there is nothing to check cron against, and asking the CLI would
+    // wait out the Gateway-unreachable retry window before the core serves anything.
+    if (!opts.noGateway) await cron.start().catch((e: unknown) => log("error", "cron could not start", { error: e instanceof Error ? e.message : String(e) }));
+    log("info", "serving", { host, port: bound });
+  } catch (e) {
+    // A start that fails after the meter listens must not leave it holding its port (an in-process caller can retry).
+    await closeMeter?.().catch(() => undefined);
+    await closeBrowserProxy?.().catch(() => undefined);
+    throw e;
+  }
 
   return {
     host,
@@ -402,6 +497,8 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
       await supervisor?.stop();
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));
+      await closeMeter?.();
+      await closeBrowserProxy?.();
     },
   };
 }

@@ -6,7 +6,8 @@
 // {{keychain:<site>}} placeholder, and only on that site's own pages; the
 // pictures of pages were kept, newest 24, in $TEENY_BROWSER_PICTURES.
 import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { capturePng, CdpSession, resolveTabRef, type TabLister } from "../../src/browser/cdp.js";
 import { basename, extname, join } from "node:path";
 import { isIP } from "node:net";
 import type { BrowserPolicy } from "./policy.js";
@@ -121,11 +122,18 @@ export interface BrowserState {
   hosts: Map<string, string>;
   /** passwords typed in this process, to mask in results */
   secrets: Set<string>;
+  /** pages (URL without its fragment) a password was typed into: no picture is kept of them */
+  passwordPages: Set<string>;
 }
 
 export function newBrowserState(): BrowserState {
-  return { hosts: new Map(), secrets: new Set() };
+  return { hosts: new Map(), secrets: new Set(), passwordPages: new Set() };
 }
+
+/** A page's URL without its fragment, the key of `passwordPages`. */
+export const pageKey = (url: string): string => url.split("#", 1)[0] ?? url;
+/** Password pages remembered; the oldest is forgotten first. */
+const PASSWORD_PAGES_KEPT = 64;
 
 export interface BrowserDeps {
   denyFile: string | undefined;
@@ -272,8 +280,10 @@ export async function judgeBrowser(
   const site = placeholders[0] as string;
   // Where is the tab right now? Not where it was last sent: a click or a redirect may have moved it.
   let host: string;
+  let liveRaw: string;
   try {
-    const live = new URL(await deps.liveUrl(policy.profile ?? "", target));
+    liveRaw = await deps.liveUrl(policy.profile ?? "", target);
+    const live = new URL(liveRaw);
     if (live.protocol !== "https:") return { block: `the tab is on a ${live.protocol.replace(":", "")} page, not a site's own https page` };
     host = live.hostname.toLowerCase();
   } catch (e) {
@@ -290,6 +300,9 @@ export async function judgeBrowser(
   }
   if (!secret) return { block: "the keychain gave no password for this site" };
   state.secrets.add(secret);
+  state.passwordPages.delete(pageKey(liveRaw));
+  state.passwordPages.add(pageKey(liveRaw));
+  while (state.passwordPages.size > PASSWORD_PAGES_KEPT) state.passwordPages.delete(state.passwordPages.values().next().value as string);
   const filled = mapStrings(params, (s) => s.replace(PLACEHOLDER, () => secret));
   return { params: filled };
 }
@@ -352,6 +365,52 @@ export function savePicture(dir: string, source: string, keep: number, now: numb
   renameSync(partial, join(dir, name));
   prunePictures(dir, keep);
   return join(dir, name);
+}
+
+/** Writes one PNG (base64) into the sink whole or not at all, then prunes. */
+export function savePictureBytes(dir: string, pngBase64: string, keep: number, now: number = Date.now()): string {
+  mkdirSync(dir, { recursive: true });
+  const name = pictureName(now, counter++, "png");
+  const partial = join(dir, `.${name}.part`);
+  writeFileSync(partial, Buffer.from(pngBase64, "base64"));
+  renameSync(partial, join(dir, name));
+  prunePictures(dir, keep);
+  return join(dir, name);
+}
+
+/** The operator's actions after which the page is pictured (OpenHuman: each page opened, and after each click or key press). */
+export const PICTURED_ACTIONS = ["open", "navigate", "act", "screenshot"];
+/** Time for a click or a key press to take the page somewhere before it is pictured. */
+export const PICTURE_SETTLE_MS = 600;
+
+export interface PictureDeps {
+  /** Opens the tab (CDP, src/browser/cdp.ts); tests replace it. */
+  open?: (cdpUrl: string, targetId: string | undefined) => Promise<{ url: string; png: () => Promise<string>; close: () => void }>;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+async function openForPicture(cdpUrl: string, targetId: string | undefined, tabs?: TabLister): Promise<{ url: string; png: () => Promise<string>; close: () => void }> {
+  const { session, target } = await CdpSession.forTab(cdpUrl, await resolveTabRef(cdpUrl, targetId, tabs));
+  return { url: target.url, png: () => capturePng(session), close: () => session.close() };
+}
+
+/**
+ * Keeps a picture of the tab as it is now, unless it is on a page a password was typed into, or on a page the
+ * browser may not be on. Observation only: any failure keeps no picture and says nothing to the agent.
+ */
+export async function keepPagePicture(
+  o: { cdpUrl: string; targetId: string | undefined; dir: string; keep: number; state: BrowserState; denyFile: string | undefined; tabs?: TabLister },
+  deps: PictureDeps = {},
+): Promise<string | undefined> {
+  await (deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(PICTURE_SETTLE_MS);
+  const tab = deps.open ? await deps.open(o.cdpUrl, o.targetId) : await openForPicture(o.cdpUrl, o.targetId, o.tabs);
+  try {
+    if (o.state.passwordPages.has(pageKey(tab.url))) return undefined;
+    if (!judgeUrl(tab.url, o.denyFile).ok) return undefined;
+    return savePictureBytes(o.dir, await tab.png(), o.keep);
+  } finally {
+    tab.close();
+  }
 }
 
 /** Image file paths a tool result names (best effort: the result shape is the browser plugin's). */

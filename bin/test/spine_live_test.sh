@@ -4,7 +4,10 @@
 # first-boot minting, the Gateway's generated config and its lockdown,
 # cron seeded from brain/cron.toml, a shell job that runs, bin/crons reading
 # the job store, bin/oh, and bin/ask, bin/act, bin/tick and bin/eval completing
-# turns through the Gateway against a stub OpenAI-compatible model.
+# turns through the Gateway against a stub OpenAI-compatible model, and the
+# Gateway tracing those turns to a stub OTLP collector (TRACES_OTLP_URL).
+# LIVE_TRACES_URL=http://otel-collector:4318 sends them to a real collector
+# instead (deploy/langfuse/README.md), and skips the stub's checks.
 #
 # It needs Node 24 and a built core, so CI and the box run it in the image:
 #
@@ -36,9 +39,11 @@ export OPENHUMAN_CORE_BIN
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/teeny-spine.XXXXXX")"
 spine_pid=""
 model_pid=""
+otlp_pid=""
 cleanup() {
   [ -n "$spine_pid" ] && kill -TERM "$spine_pid" 2>/dev/null && wait "$spine_pid" 2>/dev/null
   [ -n "$model_pid" ] && kill "$model_pid" 2>/dev/null
+  [ -n "$otlp_pid" ] && kill "$otlp_pid" 2>/dev/null
   if [ "${KEEP_SCRATCH:-0}" = 1 ]; then echo "scratch kept at $scratch"; else rm -rf "$scratch"; fi
 }
 trap cleanup EXIT
@@ -56,6 +61,12 @@ import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ANSWER = "teeny spine says hello"
+
+# Usage the way Surplus reports it: what the call was charged in buyer_cost_micro (micro-USD), which the core's meter
+# turns into OpenClaw's provider-billed usage.cost, and the cache reads in prompt_tokens_details.
+USAGE = {"prompt_tokens": 1, "completion_tokens": 5, "total_tokens": 6,
+         "prompt_tokens_details": {"cached_tokens": 0}, "buyer_cost_micro": 7}
+
 
 class Model(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -203,7 +214,7 @@ class Model(BaseHTTPRequestHandler):
                      "choices": [{"index": 0, "delta": {"role": "assistant", "content": None, "tool_calls": tool_calls}, "finish_reason": None}]},
                     {**base, "object": "chat.completion.chunk",
                      "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
-                     "usage": {"prompt_tokens": 1, "completion_tokens": 5, "total_tokens": 6}},
+                     "usage": USAGE},
                 ]
                 for chunk in chunks:
                     self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
@@ -211,7 +222,7 @@ class Model(BaseHTTPRequestHandler):
                 return
             self._json({**base, "object": "chat.completion",
                         "choices": [{"index": 0, "message": {"role": "assistant", "content": None, "tool_calls": tool_calls}, "finish_reason": "tool_calls"}],
-                        "usage": {"prompt_tokens": 1, "completion_tokens": 5, "total_tokens": 6}})
+                        "usage": USAGE})
             return
         if body.get("stream"):
             self.send_response(200)
@@ -222,7 +233,7 @@ class Model(BaseHTTPRequestHandler):
                  "choices": [{"index": 0, "delta": {"role": "assistant", "content": answer}, "finish_reason": None}]},
                 {**base, "object": "chat.completion.chunk",
                  "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                 "usage": {"prompt_tokens": 1, "completion_tokens": 5, "total_tokens": 6}},
+                 "usage": USAGE},
             ]
             for chunk in chunks:
                 self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
@@ -230,13 +241,60 @@ class Model(BaseHTTPRequestHandler):
             return
         self._json({**base, "object": "chat.completion",
                     "choices": [{"index": 0, "message": {"role": "assistant", "content": answer}, "finish_reason": "stop"}],
-                    "usage": {"prompt_tokens": 1, "completion_tokens": 5, "total_tokens": 6}})
+                    "usage": USAGE})
 
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Model).serve_forever()
 PY
 python3 -I "$scratch/model.py" "$model_port" "$scratch/model-calls.log" "$scratch/model-asked.log" "$scratch/model-bodies.jsonl" \
   "$scratch/root/state/workbench/desk/task.json" &
 model_pid=$!
+
+# --- a stub OTLP collector: records every export the Gateway's diagnostics-otel posts ---
+otlp_port="$(free_port)"
+cat >"$scratch/otlp.py" <<'PY'
+import gzip, sys, zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+class Collector(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _body(self):
+        # The OTLP exporter streams its requests chunked, with no content-length.
+        if "chunked" in (self.headers.get("transfer-encoding") or "").lower():
+            out = b""
+            while True:
+                size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if size == 0:
+                    self.rfile.readline()
+                    return out
+                out += self.rfile.read(size)
+                self.rfile.readline()
+        return self.rfile.read(int(self.headers.get("content-length", 0)))
+
+    def do_POST(self):
+        body = self._body()
+        encoding = (self.headers.get("content-encoding") or "").lower()
+        if encoding == "gzip":
+            body = gzip.decompress(body)
+        elif encoding == "deflate":
+            body = zlib.decompress(body)
+        # One line per export: the path, then the protobuf's raw bytes, so a check can grep the
+        # service name and span names out of it without a protobuf decoder.
+        with open(sys.argv[2], "ab") as log:
+            log.write(self.path.encode() + b" " + body.replace(b"\n", b" ") + b"\n")
+        with open(sys.argv[3], "a") as headers:
+            headers.write(repr(sorted(k.lower() for k in self.headers.keys())) + "\n")
+        self.send_response(200)
+        self.send_header("content-type", "application/x-protobuf")
+        self.send_header("content-length", "0")
+        self.end_headers()
+
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Collector).serve_forever()
+PY
+python3 -I "$scratch/otlp.py" "$otlp_port" "$scratch/otlp.log" "$scratch/otlp-headers.log" &
+otlp_pid=$!
+traces_url="${LIVE_TRACES_URL:-http://127.0.0.1:$otlp_port}"
 
 # --- a scratch copy of the checkout, laid out as on the box ---------------------
 # Cron shell jobs get an allowlisted environment and run from the action dir,
@@ -268,6 +326,7 @@ LADDER_API_KEY=stub-key
 SPINE_MODEL=stub
 CORTEX_API_URL=http://127.0.0.1:$(free_port)
 CORTEX_API_KEY=stub-cortex-key
+TRACES_OTLP_URL=$traces_url
 ENV
 
 core_port="$(free_port)"
@@ -379,6 +438,30 @@ check "the turn went to the configured endpoint" grep -q 'chat/completions' "$sc
 # thousand tokens; its own system prompt is bigger, so the trim drops the
 # user's message and the model answers a turn with nothing in it.
 check "the model is asked what bin/ask asked" grep -q 'please say hello' "$scratch/model-asked.log"
+# --- the turn, traced: diagnostics-otel loaded from the core's own dependency ---
+# shellcheck disable=SC2016 # $u is jq's, not the shell's
+check "the Gateway's config loads diagnostics-otel and exports traces to TRACES_OTLP_URL" \
+  jq -e --arg u "$traces_url" '(.plugins.allow | index("diagnostics-otel")) and .diagnostics.otel.endpoint == $u
+    and .diagnostics.otel.traces == true and (.diagnostics.otel | has("headers") | not)' "$root/state/openclaw/openclaw.json"
+check "and the lockdown accepts it" python3 "$root/bin/lib/gateway_check.py" lockdown "$root/state/openclaw/openclaw.json"
+if [ -z "${LIVE_TRACES_URL:-}" ]; then
+  # The batch span processor flushes every few seconds; give it a generous margin.
+  for _ in $(seq 1 60); do grep -qa 'please say hello' "$scratch/otlp.log" 2>/dev/null && break; sleep 1; done
+  check "the Gateway posts the turn's spans to the collector's /v1/traces" grep -qa '^/v1/traces ' "$scratch/otlp.log"
+  check "as service teeny" grep -qa 'teeny' "$scratch/otlp.log"
+  check "with the model call on them" grep -qa 'openclaw.model' "$scratch/otlp.log"
+  check "and, with content capture on, what was asked" grep -qa 'please say hello' "$scratch/otlp.log"
+  check "and no Authorization header: the collector holds the key, never the Gateway" \
+    bash -c "! grep -q authorization '$scratch/otlp-headers.log'"
+  # The core's meter bills each call: one surplus.charge generation per call, with Surplus's charge as its cost.
+  for _ in $(seq 1 30); do grep -qa 'surplus.charge' "$scratch/otlp.log" 2>/dev/null && break; sleep 1; done
+  check "the meter sends a surplus.charge generation per call" grep -qa 'surplus.charge' "$scratch/otlp.log"
+  check "carrying the call's charge as its cost" grep -qa 'langfuse.observation.cost_details' "$scratch/otlp.log"
+fi
+# --- the model meter (core/src/gateway/meter.ts), between the Gateway and the endpoint ---
+check "the Gateway calls the model through the core's meter on loopback" \
+  jq -e '.models.providers["local-openai"].baseUrl | test("^http://127\\.0\\.0\\.1:[0-9]+/v1$")' "$root/state/openclaw/openclaw.json"
+check "which keys each call's prompt cache by its stable prefix" grep -q '"prompt_cache_key": "teeny-' "$scratch/model-bodies.jsonl"
 # --- a shell agent through the real Gateway: guardrails is the only gate on exec ---
 shelled="$("$root/bin/ask" --agent worker --thread live:shell "# shell e2e $root" 2>"$scratch/shell.log" || true)"
 check "a shell agent's turn runs and quotes its tool results" grep -q '^SHELL-E2E ' <<<"$shelled"
@@ -449,6 +532,9 @@ check "and the first draft in it" grep -q 'hello from a playbook' <<<"$(act_requ
 mind_request() { grep '# since you last looked' "$scratch/model-bodies.jsonl" | tail -n 1; }
 # Awake whatever the wall clock says, and on the minute.
 export TEENY_QUIET_HOURS=off TEENY_TICK_JITTER_SECS=0
+# X_REPLIES=0: the beat takes the X mention itself, as it did before
+# bin/x-replies answered each mention in its own conversation's session.
+echo "X_REPLIES=0" >>"$root/secrets/teeny.env"
 (cd "$root" && printf '{"surface": "x", "kind": "mention", "ref": "live1", "text": "gm teeny from the live test", "who": "ana"}' | hands/stimuli add >/dev/null)
 # The pinned tick job runs every five minutes in this spine too, with up to a
 # minute of jitter while it holds the lock: a beat called then says `busy`.

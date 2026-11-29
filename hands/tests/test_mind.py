@@ -88,8 +88,29 @@ class MindAgentTest(unittest.TestCase):
         # 7 s on the box, so the cap sits above what the turn deadline allows.
         teeny_sh = (REPO / "bin" / "lib" / "teeny.sh").read_text()
         secs = int(re.search(r"^TEENY_AGENT_TURN_SECS=(\d+)$", teeny_sh, re.M).group(1))
-        self.assertEqual(secs, 1800, "a wake may fill the half hour to the next one")
+        self.assertEqual(secs, 1500, "a wake ends 5 minutes before the next 30-minute slot")
+        self.assertLess(secs, 30 * 60, "a wake must end before the next slot, or two would overlap")
         self.assertGreaterEqual(_doc()["max_iterations"], secs // 7)
+
+    def test_the_prompt_opens_a_wake_with_a_bounded_inbox_pass(self):
+        prompt = (MIND.parent / "mind.md").read_text()
+        spend = prompt[prompt.index("## How to spend a wake"):prompt.index("## Lines you do not cross")]
+        pass_ = spend[spend.index("**First, the inbox pass.**"):].split("\n\n")[0]
+        for needle in ("at most 3 X and 2 mail replies", "hands/x mark", "skipped", "hands/stimuli close"):
+            self.assertIn(needle, pass_)
+        self.assertLess(len(pass_), 800, "the inbox pass stays a short block, not a second prompt")
+        self.assertLess(spend.index("**First, the inbox pass.**"), spend.index("1. Read the last 40 lines"))
+
+    def test_the_cron_message_itself_opens_with_the_inbox_pass(self):
+        # 2026-11-28: the mind ignored an inbox block that only the plugin's
+        # context carried; the wake's own message now says it first.
+        import tomllib
+        pinned = tomllib.loads((MIND.parents[2] / "evals" / "cron.pinned.toml").read_text())["jobs"]["mind"]
+        prompt = pinned["prompt"]
+        self.assertTrue(prompt.startswith("You are awake. First, the inbox pass"), prompt)
+        self.assertLess(prompt.index("inbox pass"), prompt.index("Read your notes") if "Read your notes" in prompt else prompt.index("read your notes"))
+        for needle in ("at most 3 X replies and 2 mail replies", "[inbox pass]", "nothing is owed this wake"):
+            self.assertIn(needle, prompt)
 
     def test_the_prompt_has_it_write_the_journal_first_and_as_it_goes(self):
         prompt = (MIND.parent / "mind.md").read_text()
@@ -109,9 +130,21 @@ class MindAgentTest(unittest.TestCase):
 
     def test_the_prompt_keeps_checks_learnings_and_a_distilled_memory(self):
         prompt = (MIND.parent / "mind.md").read_text()
-        for needle in ("notes/CHECKS.md", "notes/LEARNINGS.md", "notes/MEMORY.md", "nothing to do: <what you are waiting on>",
-                       "When a line reaches three", "Every few days, distil", "Check a thing before you call it done"):
+        for needle in ("notes/CHECKS.md", "notes/LEARNINGS.md", "notes/MEMORY.md", "nothing to do: <what you wait on>",
+                       "at a count of three it becomes a skill or a script", "Every few days, distil",
+                       "Check a thing before calling it done"):
             self.assertIn(needle, prompt)
+
+    def test_waiting_on_someone_else_never_ends_a_wake(self):
+        # 2026-11-28: 12 of 30 wakes ended "nothing owed and nothing
+        # fileable", waiting on the operator, a cap or a full dispatch queue,
+        # with one X reply sent in 14 hours.
+        prompt = (MIND.parent / "mind.md").read_text()
+        self.assertIn("**Waiting is not a wake.**", prompt)
+        self.assertIn("take another toward X and ship one thing a stranger there can see", prompt)
+        self.assertIn("a full queue is theirs to drain, never a reason to end a wake", prompt)
+        # Its pulse ran 119 times in 14 hours, each over 10 s.
+        self.assertIn("`bin/teeny pulse` is slow: once a wake, `> work/pulse.json`", prompt)
 
     def test_it_runs_on_a_model_of_its_own_whose_window_the_boot_registers(self):
         # On the scripts' small model its first live wakes looped and wrote
@@ -123,7 +156,11 @@ class MindAgentTest(unittest.TestCase):
         self.assertIs(agent_check.check(MIND) is not None, True)
         windows = (REPO / "bin" / "lib" / "model_windows.sh").read_text()
         self.assertIn('"agents", "*.toml"', windows)
-        self.assertNotIn("model", tomllib.loads(WORKER.read_text()), "the worker inherits the mind's model")
+        # The worker names its own (cheaper) model since 2026-11-28; the boot
+        # registers its window too, since it reads every agents/*.toml.
+        worker_model = tomllib.loads(WORKER.read_text()).get("model")
+        self.assertIsInstance(worker_model, str)
+        self.assertTrue(worker_model and not worker_model.startswith("hint:"), worker_model)
 
     def test_the_prompt_names_the_shell_rules_that_end_a_wake(self):
         # Until openhuman#8776 a jailed shell was refused for naming a parent

@@ -1,9 +1,11 @@
 # Tiny Drops: the diary contract
 
 The giveaway hand (`hands/giveaway`) publishes every round to the public diary
-repository (`teenydroid/diary`) under `giveaways/`. The `/rewards` page reads
-those files and nothing else from Teeny's side. This document and the types in
-`web/src/lib/drops.ts` describe the same contract, so change them together.
+repository (`teenydroid/diary`) under `giveaways/`. The site's `/rewards`
+page, which read these files and ran the claim in the browser, was taken off
+GitHub Pages on 2026-11-28 and has no home yet; until it has one, a round's
+claim needs another way in. `hands/tests/giveaway/contract.py` keeps the
+page's parser, so this document and that port describe the same contract.
 
 The page treats the repository as public input. It checks every field again,
 and it does not show a round whose file doesn't parse. It never fills a gap
@@ -85,6 +87,12 @@ of the wins was that.
 - `amount_atomic` is the u64 amount in the mint's smallest unit, as a decimal
   string, and must be greater than 0.
 - The sum of all claims must be no more than the pool.
+- Once the round is `settled` or `clawed_back`, each leaf is exactly its
+  prize: a `random` leaf is `(pool - best_reply) // winners`, a `best_reply`
+  leaf is the best-reply prize, and one address holding both gets their sum
+  (a `best_reply` leaf); a handle among the first `winners` of `draw_order`
+  holds both. The remainder of the division stays unclaimed, so
+  the sum check above stays as the backstop.
 - `proof` is the list of sibling hashes from leaf to root, as 64-hex strings.
 - Every leaf uses the Immediate vesting schedule, so the whole amount is
   claimable at once.

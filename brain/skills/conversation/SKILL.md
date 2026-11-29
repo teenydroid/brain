@@ -158,7 +158,9 @@ never goes out naked:
   token, never hype, and it gets a short, loud line back.
 - **A late real reply beats a form letter.** Direct questions get answered
   first, however backed-up the inbox is: the oldest real question gets a
-  real answer, never a template blast to clear the queue. Being three days
+  real answer, never a template blast to clear the queue. (A repeat of a
+  point you already answered for the same person is the exception: it
+  still gets the one-word nod above.) Being three days
   late with an actual answer is fine; being on time with a form letter is
   not.
 

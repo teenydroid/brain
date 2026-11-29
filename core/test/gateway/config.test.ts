@@ -65,6 +65,11 @@ describe("generated OpenClaw config: the lockdown", () => {
     expect(withPlugin.plugins.entries["teeny-guardrails"].enabled).toBe(true);
   });
 
+  it("lets teeny-guardrails register before_prompt_build and agent_end: the Gateway blocks both typed hooks of a non-bundled plugin without allowConversationAccess, so the mind's inbox block was never injected (2026-11-28)", () => {
+    const withPlugin = buildGatewayConfig(input({ guardrailsPath: "/srv/core/plugins/teeny-guardrails" })) as Cfg;
+    expect(withPlugin.plugins.entries["teeny-guardrails"].hooks).toEqual({ allowConversationAccess: true });
+  });
+
   it("names the model key's environment variable and never carries a secret", () => {
     const text = JSON.stringify(cfg);
     expect(cfg.models.providers["local-openai"].apiKey).toEqual({ source: "env", provider: "default", id: "LOCAL_OPENAI_API_KEY" });
@@ -142,8 +147,8 @@ describe("generated OpenClaw config is valid for the pinned openclaw", () => {
 describe("generated OpenClaw config: agent models and hand skills", () => {
   const cfg = buildGatewayConfig(input({ skillDirs: ["/srv/brain/skills/hands"] })) as Cfg;
 
-  it("pins the mind to its own model and lets its helpers inherit it, while the scripts keep the default", () => {
-    expect(cfg.agents.entries.mind.model).toEqual({ primary: "local-openai/glm-5.3-flash" });
+  it("pins the mind to its own model, keeps a helper on the model it names, and leaves the scripts on the default", () => {
+    expect(cfg.agents.entries.mind.model).toEqual({ primary: "local-openai/kimi-k3" });
     expect(cfg.agents.entries.worker.model).toEqual({ primary: "local-openai/glm-5.3-flash" });
     expect(cfg.agents.entries.babysitter.model).toEqual({ primary: "local-openai/glm-5.3-flash" });
     expect(cfg.agents.entries.simple).not.toHaveProperty("model");
@@ -215,5 +220,130 @@ describe("the Gateway's log file", () => {
     const withLog = buildGatewayConfig(input({ logFile: "/srv/teeny/state/openclaw/logs/openclaw-YYYY-MM-DD.log" })) as Record<string, unknown>;
     expect(withLog.logging).toEqual({ file: "/srv/teeny/state/openclaw/logs/openclaw-YYYY-MM-DD.log" });
     expect(buildGatewayConfig(input()) as Record<string, unknown>).not.toHaveProperty("logging");
+  });
+});
+
+describe("tracing turns to the private Langfuse", () => {
+  const otel = { endpoint: "http://otel-collector:4318", captureContent: true };
+
+  it("is off unless asked: no diagnostics block, no exporter plugin", () => {
+    const cfg = buildGatewayConfig(input()) as Cfg;
+    expect(cfg).not.toHaveProperty("diagnostics");
+    expect(cfg.plugins.allow).not.toContain("diagnostics-otel");
+    expect(cfg.plugins.entries).not.toHaveProperty("diagnostics-otel");
+  });
+
+  it("allows the official diagnostics-otel (never a load path: only the official install gets the diagnostic events) and sends every turn's spans, traces only, with no headers", () => {
+    const cfg = buildGatewayConfig(input({ guardrailsPath: "/srv/core/plugins/teeny-guardrails", otel })) as Cfg;
+    expect(cfg.plugins.allow).toEqual(["browser", "teeny-guardrails", "diagnostics-otel"]);
+    expect(cfg.plugins.load.paths).toEqual(["/srv/core/plugins/teeny-guardrails"]);
+    expect(cfg.plugins.entries["diagnostics-otel"]).toEqual({ enabled: true });
+    expect(cfg.diagnostics).toEqual({
+      enabled: true,
+      otel: {
+        enabled: true,
+        endpoint: "http://otel-collector:4318",
+        protocol: "http/protobuf",
+        serviceName: "teeny",
+        traces: true,
+        metrics: false,
+        logs: false,
+        sampleRate: 1,
+        captureContent: true,
+      },
+    });
+    expect(cfg.diagnostics.otel).not.toHaveProperty("headers");
+  });
+
+  it("reports as teeny-metered only while the meter is in front of the model, so the collector strips the Gateway's token counts only then", () => {
+    const name = (o: object) => (buildGatewayConfig(input({ otel: o as typeof otel })) as Cfg).diagnostics.otel.serviceName;
+    expect(name(otel)).toBe("teeny");
+    expect(name({ ...otel, metered: true })).toBe("teeny-metered");
+  });
+
+  it("passes `openclaw config validate` with the exporter in", { timeout: 90_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-validate-otel-"));
+    const file = join(dir, "openclaw.json");
+    writeFileSync(file, JSON.stringify(buildGatewayConfig(input({ otel }))));
+    const { cmd, args } = openclawCommand({});
+    const out = execFileSync(cmd, [...args, "config", "validate"], {
+      env: { PATH: process.env.PATH ?? "", HOME: dir, OPENCLAW_STATE_DIR: dir, OPENCLAW_CONFIG_PATH: file },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    expect(out).toMatch(/Config valid/);
+  });
+});
+
+// teeny-lanes (agents/lanes.ts, brain/lanes.toml): each session's model, and the token ledger.
+describe("generated OpenClaw config: the lanes plugin", () => {
+  const lanes = {
+    path: join(REPO, "core", "plugins", "teeny-lanes"),
+    config: { provider: "local-openai", ledgerDir: "/srv/state/lanes", lanes: [{ id: "free", model: "kimi-k3", fallbacks: ["glm-5.3-flash"], match: ["agent:mind:*"] }] },
+  };
+
+  it("is absent unless asked", () => {
+    const cfg = buildGatewayConfig(input()) as Cfg;
+    expect(cfg.plugins.allow).not.toContain("teeny-lanes");
+    expect(cfg.plugins.entries).not.toHaveProperty("teeny-lanes");
+  });
+
+  it("is allowed, loaded from its path, and given brain/lanes.toml and conversation access for its typed hooks", () => {
+    const cfg = buildGatewayConfig(input({ lanes })) as Cfg;
+    expect(cfg.plugins.allow).toContain("teeny-lanes");
+    expect(cfg.plugins.load.paths).toEqual([lanes.path]);
+    expect(cfg.plugins.entries["teeny-lanes"]).toEqual({ enabled: true, hooks: { allowConversationAccess: true }, config: lanes.config });
+  });
+
+  it("passes `openclaw config validate` with the real plugin's manifest", { timeout: 90_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-validate-lanes-"));
+    const file = join(dir, "openclaw.json");
+    writeFileSync(file, JSON.stringify(buildGatewayConfig(input({ lanes }))));
+    const { cmd, args } = openclawCommand({});
+    const out = execFileSync(cmd, [...args, "config", "validate"], {
+      env: { PATH: process.env.PATH ?? "", HOME: dir, OPENCLAW_STATE_DIR: dir, OPENCLAW_CONFIG_PATH: file },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    expect(out).toMatch(/Config valid/);
+  });
+});
+
+describe("generated OpenClaw config: the captcha plugin and the browser proxy", () => {
+  const captcha = {
+    path: join(REPO, "core", "plugins", "teeny-captcha"),
+    config: { agents: ["operator"], cdpUrl: "http://127.0.0.1:18800", enabled: true, provider: "surplus", model: "jev-1.14", keyFile: "/srv/state/openclaw/captcha.key", maxAttempts: 3, tabs: { cmd: "/usr/bin/node", args: ["/srv/openclaw.mjs"], profile: "teeny" } },
+  };
+  const extra = ["--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,ZnVuY3Rpb24gRmluZFByb3h5Rm9yVVJMKCl7cmV0dXJuICJESVJFQ1QiO30="];
+
+  it("is allowed and loaded from its path, with no conversation access, and is absent unless asked", () => {
+    expect(buildGatewayConfig(input()).plugins).not.toHaveProperty("entries.teeny-captcha");
+    const cfg = buildGatewayConfig(input({ captcha, browserExtraArgs: extra })) as Cfg;
+    expect(cfg.plugins.allow).toContain("teeny-captcha");
+    expect(cfg.plugins.load.paths).toEqual([captcha.path]);
+    expect(cfg.plugins.entries["teeny-captcha"]).toEqual({ enabled: true, config: captcha.config });
+    expect(cfg.browser.extraArgs).toEqual(extra);
+  });
+
+  it("passes `openclaw config validate` with the real plugin's manifest", { timeout: 90_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-validate-captcha-"));
+    const file = join(dir, "openclaw.json");
+    writeFileSync(file, JSON.stringify(buildGatewayConfig(input({ captcha, browserExtraArgs: extra }))));
+    const { cmd, args } = openclawCommand({});
+    const out = execFileSync(cmd, [...args, "config", "validate"], {
+      env: { PATH: process.env.PATH ?? "", HOME: dir, OPENCLAW_STATE_DIR: dir, OPENCLAW_CONFIG_PATH: file },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    expect(out).toMatch(/Config valid/);
+  });
+});
+
+describe("generated OpenClaw config: the browser can start in the container", () => {
+  it("launches Chromium without its own sandbox, which needs user namespaces Docker refuses", () => {
+    // Regression: without noSandbox every launch in the spine container died with "No usable sandbox!".
+    const cfg = buildGatewayConfig(input()) as Cfg;
+    expect(cfg.browser.noSandbox).toBe(true);
+    expect(cfg.browser.headless).toBe(true);
   });
 });

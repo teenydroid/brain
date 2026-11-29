@@ -12,14 +12,75 @@ than one answer or was not written into it beforehand.
 
 The **conscious** part is the agentic mind (`brain/agents/mind.toml`). It
 wakes every 30 minutes with a shell, the file tools and its memory, decides
-for itself what to work on, and keeps going for up to 30 minutes (the turn
-deadline; its 300 model calls are set above what that allows). It is off
+for itself what to work on, and keeps going for up to 25 minutes (the turn
+deadline, 1500 s; its 250 model calls are set above what that allows). It is off
 until the operator sets `MIND=1` in `secrets/teeny.env`.
 
 The scripts are kept on purpose: a post a script writes costs one small
 model call, and the same post from the mind costs a working session. So the
 mind does not take their work over. It watches them, steers them and does
 what they cannot ("Conscious and subconscious", below).
+
+## The wake's inbox pass
+
+Every wake opens with a bounded pass over what waits (2026-11-27, the
+operator's decision), then goes on to its own notes and projects as before.
+`bin/reply-queue` (`bin/lib/reply_pass.py`) prints a block of at most 1,500
+characters: how many X mentions are `offered`, the five most worth answering
+(id, author, one line) and the mail waiting. teeny-guardrails puts it in front
+of each mind turn (`wake.ts`; it fails open), so the pass does not spend tool
+calls listing. The caps are code, not prompt: in one mind run teeny-guardrails
+refuses a fourth `hands/x reply` (or `reply_x`) and a third `hands/mail reply`
+(`reply_mail`), counted when the call is made. The hands' daily caps and the
+guard are untouched, and replies stay on `hands/x reply` and `hands/mail
+reply`. The mind may mark up to about ten mentions it will not answer with
+`hands/x mark ID --status skipped` (mail: `hands/stimuli close`) so the backlog
+drains.
+
+While the heartbeat drains X mentions and mail (`TEENY_HEARTBEAT_DRAIN`, default
+on, and only while `MIND=1`; `0` in `secrets/teeny.env` gives them back), the
+tick leaves those stimuli pending and never offers them to its own model
+(`stimuli.DRAINED`), so nothing is answered twice. A wake that finds one
+answered closes it for the tick as well.
+
+## X replies
+
+Since 2026-11-28, X mentions are not the wake's (`X_REPLIES`, default on; `0`
+in `secrets/teeny.env` hands them back to the inbox pass and the tick).
+`bin/x-replies` (`bin/lib/x_replies.py`, every five minutes in
+`evals/cron.pinned.toml`) answers them, a few a run, one per conversation,
+each as a turn of the tool-less `x-reply` agent in the OpenClaw session of
+its X conversation (`bin/ask --agent x-reply --thread x:<conversation id>`).
+So a thread Teeny already spoke in resumes with what it said there.
+teeny-guardrails runs `bin/x-thread <conversation id>` before each such turn
+(`policy.threadContext`, keyed on the session key) and puts in front of it
+the thread as the ledgers know it (everyone's posts, oldest first, with what
+Teeny replied under each), who the people in it are to Teeny, the words its
+replies have worn out and what it said on X lately; teeny-cortexdb recalls
+memory into the same turn. The agent's prompt is SOUL.md and
+`brain/agents/x-reply.md`, nothing else. Its answer goes out through `hands/x
+reply` (the guard, the voice check, the posting rules, DRY_RUN); a refusal
+that asks for a rewrite gets one more turn in the same session, told why.
+Run records: `state/x-replies/runs.jsonl`.
+
+Since 2026-11-29 a run answers only mentions under a day old (`MAX_AGE_HOURS`;
+older ones are marked skipped, "too old to answer"), at most three replies to
+one author a UTC day (`PER_AUTHOR_PER_DAY`), and nothing once the day's
+replies reach the hand's `X_REPLIES_MAX_PER_DAY` (50). A two-week backlog had
+gone out at 129 replies before 10:00Z that day, 27 of them to one account.
+
+Before this the wake answered mentions from a 90-character excerpt in its
+inbox-pass block, between grepping its notes, and three paths could answer
+the same mention. OpenClaw's own X channel plugin was looked at and left off:
+it is built as a repository help desk (every guest turn is told to "answer
+from the OpenClaw repo only"), it gives each guest mention a fresh session,
+and it posts around `hands/x`.
+
+**Overlap.** OpenClaw refuses a scheduled run of a job whose previous run is
+still going (the run request is rejected as `already-running`, not queued), so
+a late wake is skipped. The deadline keeps that from happening anyway: the core
+gives every agent cron job a run deadline equal to `agent_timeout_secs`
+(`core/src/cron/scheduler.ts`), 1500 s, under the 1800 s slot.
 
 ## Why it exists
 
@@ -36,7 +97,7 @@ manages, projects it picks, skills it writes for itself.
 | | Subconscious | Conscious |
 |---|---|---|
 | What | the cron scripts: the tick, the posting slots, Moltbook, dream, evolve, the watchers and the money jobs | the agentic mind and its worker |
-| How it runs | a fixed pipeline around one tool-less model call (`bin/act` and a playbook), or no model at all | an agent with a shell and file tools, up to 30 minutes a wake |
+| How it runs | a fixed pipeline around one tool-less model call (`bin/act` and a playbook), or no model at all | an agent with a shell and file tools, up to 25 minutes a wake |
 | Decides | nothing it was not written to decide | what to work on, and when to wake next |
 | Cost | one small model call a run | a working session a wake |
 | Changed by | a pull request to `brain/cron.toml` or a playbook (Teeny's), or to pinned code (the operator's) | its own prompt, notes, skills and tools |
@@ -380,6 +441,33 @@ deploy it also opens the revert itself: a pull request `teeny/revert-N-<sha>`
 that puts back the tree the box ran before. That pull request touches the
 held paths, so it waits for the operator like any other change to them.
 
+## Its diary
+
+`state/home/diary/` is a copy of my diary, `teenydroid/diary`
+(`hands/lib/teeny_hands/build/diaryclone.py`). Code writes almost all of it:
+the receipts, stats, wallet, world, `memory/`, `days/` (`bin/receipts`) and
+`self/`, the files I rewrite myself (`bin/lib/diary_self.py`). One folder is
+the mind's: `mind/`, for what it wants people to read, a project log or a
+write-up.
+
+```
+bin/teeny diary                                       a fresh copy of the diary's main (left alone while it holds edits)
+bin/teeny diary-commit '{"message": "mind: ..."}'     its edits under mind/ as one commit on main
+```
+
+The copy is hostile input, as `repo/` is: its git directory is
+`state/mind-diary/repo.git`, outside the jail, and a `.git` in the tree, a
+link, a hard link or a file git read differently is refused. A commit is
+refused for any path outside `mind/`, a file that is not UTF-8 text, more
+than 20 files or 2,000 lines, what the secret scan finds, and what the guard
+holds or refuses (surface github, on the message and every file). It is laid
+on the diary's main as it is when pushed, under the receipts' lock, with
+git's lease, so it is always a fast-forward of what code pushed and never
+overwrites it; then the copy is checked out afresh. The token is the
+receipts' and never enters the jail. `MIND_DIARY_COMMITS_PER_DAY` caps it
+(0, the default, is off; at most 24), counted in
+`state/broker/diary-commits.json`.
+
 ## Skills
 
 A skill is a folder the mind writes in its home: `skills/<name>/SKILL.md`,
@@ -436,13 +524,13 @@ For a page that only shows its content in a real browser, the mind and its
 worker have the `browser` tool, view-only: `open` a page, then `read_page`,
 `snapshot`, `get_text`, `scroll`, `find` (to read or hover), and `close`.
 
-The core has one browser profile, and Teeny's is signed in to its accounts;
-the operator agent clicks and types in it. A browser in the mind's hands
-would therefore be a way to speak as Teeny past the guard. So both
-definitions set `browser_view_only`, and the core then gives the run a
-throwaway profile with no logins and refuses every action but the ones that
-open and read a page: no click, no typing, no key press, no browser task,
-no download. A helper cannot clear the setting, and `bin/doctor` refuses a
+The Gateway's browser has two profiles. `teeny` is signed in to Teeny's
+accounts, and only the operator agent clicks and types in it. A browser in
+the mind's hands there would be a way to speak as Teeny past the guard. So
+teeny-guardrails pins the mind and its worker to `view`, a separate profile
+with no logins (shared by the readers, and kept between runs), and refuses
+every action but the ones that open and read a page: no click, no typing, no
+key press, no captcha, no download. A helper cannot lift that pin, and `bin/doctor` refuses a
 mind or worker without it. The host deny list (`deploy/browser-deny.txt`)
 and the public-https-only rule apply as they do to the operator.
 
@@ -460,7 +548,7 @@ helpers of its own, and no tool that schedules or spends. Like the mind, it
 can run `bin/teeny` from its shell, so it reaches the broker exactly as the
 mind does, under the same guard, caps and rehearsal; it holds no key and no
 token of its own. The mind's run waits for its workers before
-it ends, and the run's 30 minutes cover all of them.
+it ends, and the run's 25 minutes cover all of them.
 
 It is held exactly as the mind is. The core runs a spawned agent in its
 parent's workspace with its parent's file tools, so the worker's shell is

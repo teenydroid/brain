@@ -1,0 +1,57 @@
+# Checks that web/ still builds into the static site, a single page with no
+# data fetched in the browser.
+#
+# This job runs the build on every pull request and push to main that touches
+# web/. Nothing here publishes and nothing runs on a schedule.
+
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "web/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Build the static site
+        run: npm run build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # Without it Pages runs Jekyll, which drops _next/ and .well-known/.
+      - run: touch out/.nojekyll
+      # What would be served: the page and the discovery files Pages must not
+      # drop, and no /rewards.
+      - name: Check the export
+        run: |
+          set -euo pipefail
+          for f in index.html sitemap.xml robots.txt .nojekyll icon.png .well-known/agent-card.json; do
+            test -s "out/$f" || test "$f" = .nojekyll -a -e "out/$f" || { echo "missing out/$f"; exit 1; }
+          done
+          test ! -e out/rewards || { echo "out/rewards must not exist"; exit 1; }

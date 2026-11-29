@@ -24,6 +24,14 @@ describe("parsePolicy rejects a malformed nested policy at registration", () => 
     const c = good();
     c.agents.mind!.execRw = "x";
     expect(() => parsePolicy({ policy: c })).toThrow(/execRw/);
+    for (const bad of [3, "3", [3], null]) {
+      const e = good();
+      e.agents.mind!.replyCaps = bad;
+      expect(() => parsePolicy({ policy: e }), JSON.stringify(bad)).toThrow(/replyCaps/);
+    }
+    const g = good();
+    g.agents.mind!.replyCaps = { x: 3 };
+    expect(() => parsePolicy({ policy: g })).not.toThrow();
     // an absent optional policy stays valid
     const d = good();
     delete d.agents.operator!.browser;
@@ -54,15 +62,17 @@ describe("the policy generated from brain/agents/*.toml", () => {
   const f = makeFixture();
 
   it("covers exactly the agents that hold a tool", () => {
-    expect(Object.keys(f.policy.agents).sort()).toEqual(defs.filter((d) => d.tools.length > 0).map((d) => d.id).sort());
-    expect(Object.keys(f.policy.agents).sort()).toEqual(["babysitter", "evolver", "mind", "operator", "worker"]);
+    // plus the agents of the playbooks that run natively (pb-<name>), which hold a shell
+    const native = ["pb-gm", "pb-moltbook-general"];
+    expect(Object.keys(f.policy.agents).sort()).toEqual([...defs.filter((d) => d.tools.length > 0).map((d) => d.id), ...native].sort());
+    expect(Object.keys(f.policy.agents).sort()).toEqual(["babysitter", "evolver", "mind", "operator", ...native, "worker"]);
   });
 
   it("gives each agent exactly the OpenClaw tools its toml maps to, nothing more", () => {
     for (const def of defs.filter((d) => d.tools.length > 0)) {
       expect(f.agent(def.id).tools.sort(), def.id).toEqual(toolIds(def.tools).sort());
     }
-    expect(f.agent("operator").tools.sort()).toEqual(["browser", "read", "tool_search", "write"]);
+    expect(f.agent("operator").tools.sort()).toEqual(["browser", "captcha", "read", "tool_search", "write"]);
     expect(f.agent("evolver").tools.sort()).toEqual(["edit", "read", "write"]);
     expect(f.agent("babysitter").tools.sort()).toEqual(["exec", "process", "read"]);
     expect(f.agent("mind").tools).toContain("sessions_spawn");
@@ -78,7 +88,7 @@ describe("the policy generated from brain/agents/*.toml", () => {
       const raw = parse(readFileSync(join(REPO, "brain", "agents", `${def.id}.toml`), "utf8")) as { max_iterations?: number };
       expect(f.agent(def.id).maxToolCalls, def.id).toBe(raw.max_iterations);
     }
-    expect(f.agent("mind").maxToolCalls).toBe(300);
+    expect(f.agent("mind").maxToolCalls).toBe(250);
   });
 
   it("only the mind and its worker may run hands and the broker; money hands are closed to both", () => {
@@ -121,15 +131,32 @@ describe("the policy generated from brain/agents/*.toml", () => {
   });
 });
 
+describe("the thread block for X replies", () => {
+  it("is in the policy for the x-reply agent once bin/x-thread exists, keyed on x: sessions", () => {
+    const f = makeFixture();
+    const input = { defs, paths: f.paths, env: {}, workspaceOf: (id: string) => `/w/${id}` };
+    expect(buildGuardrailsPolicy(input).threadContext).toBeUndefined(); // the fixture's bin/ has no x-thread
+    mkdirSync(join(f.root, "bin"), { recursive: true });
+    symlinkSync("/bin/true", join(f.root, "bin", "x-thread"));
+    const raw = buildGuardrailsPolicy(input);
+    expect(raw.threadContext).toEqual({
+      agents: ["x-reply"], argv: [join(f.root, "bin", "x-thread")], cwd: f.root, sessionPrefix: "x:", maxChars: 8000, timeoutMs: 8000,
+    });
+    expect(parsePolicy({ policy: raw }).threadContext?.agents).toEqual(["x-reply"]);
+    // Without the agent there is nothing to key it on.
+    expect(buildGuardrailsPolicy({ ...input, defs: defs.filter((d) => d.id !== "x-reply") }).threadContext).toBeUndefined();
+  });
+});
+
 describe("the Gateway config that carries it", () => {
   const base = { port: 1, modelUrl: undefined, model: undefined, models: [], compactionTriggerTokens: 1, keepRecentTokens: 1, agentTimeoutSecs: 1, defaultWorkspace: "/w", agents: {} };
 
-  it("loads the plugin by path with its policy, and asks for no conversation access: recall is the memory plugin's", () => {
+  it("loads the plugin by path with its policy, and the hook flag the Gateway needs for the wake block and a run's record: recall is the memory plugin's", () => {
     const cfg = buildGatewayConfig({ ...base, guardrailsPath: "/x/teeny-guardrails", guardrailsPolicy: { root: "/r" } }) as { plugins: Record<string, unknown> };
     expect(cfg.plugins.load).toEqual({ paths: ["/x/teeny-guardrails"] });
     expect(cfg.plugins.entries).toEqual({
       "memory-core": { enabled: false, config: { dreaming: { enabled: false } } },
-      "teeny-guardrails": { enabled: true, config: { policy: { root: "/r" } } },
+      "teeny-guardrails": { enabled: true, hooks: { allowConversationAccess: true }, config: { policy: { root: "/r" } } },
     });
     expect(cfg.plugins.allow).toEqual(["browser", "teeny-guardrails"]);
   });

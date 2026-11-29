@@ -451,8 +451,14 @@ def make_room(idea: str, fmt: str, turns: int, brain: Path, models: dict[str, st
     systems = {name: fill(text, idea=table, format=f"{fmt}: {what}", lore=lore, format_rules=rules)
                for name, text in agent_prompts(brain).items()}
     voice = prompts._read(brain / "narrative" / "VOICE.md")
-    if voice:
-        for role in ("dreamer", "distiller"):
+    # SOUL.md is the one voice (2026-11-28): the two roles that write as
+    # Teeny read it first, as every speaking agent does, then VOICE.md's
+    # scene craft.
+    soul = prompts._read(brain / "SOUL.md").strip()
+    for role in ("dreamer", "distiller"):
+        if soul:
+            systems[role] = soul + "\n\n" + systems[role]
+        if voice:
             systems[role] += "\n\n" + voice
     return Room(idea=idea, fmt=fmt, turns=turns, models=models, systems=systems, wildcard=wildcard)
 

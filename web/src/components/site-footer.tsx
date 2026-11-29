@@ -3,8 +3,7 @@ import { PresenceIcon } from "@/components/icons/brand"
 import { PRESENCE, X_FOLLOW_URL } from "@/lib/presence"
 
 /**
- * The footer jumps down the home page (from /rewards too, hence "/#…"), and
- * links the one other page, /rewards.
+ * The footer jumps down the home page.
  */
 const SECTIONS = [
   { href: "/#x", label: "me on x" },
@@ -12,7 +11,6 @@ const SECTIONS = [
   { href: "/#brain", label: "what i'm made of" },
   { href: "/#find", label: "find me" },
   { href: "/#receipts", label: "my receipts" },
-  { href: "/rewards", label: "tiny drops" },
 ]
 
 /** The foot of the page: with no header, the way back up it, where I live, and the follow button once more. */

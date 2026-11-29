@@ -61,6 +61,10 @@ CATEGORIES = ("computer-gigs", "creative-gigs", "crew-gigs", "domestic-gigs", "e
 PROOF_TYPES = ("photo", "video", "text", "link")
 VERDICTS = ("approve", "redo", "reject")
 MIN_PAY_CENTS = 100
+#: A post says what the money buys, in a sentence: the goal or the post it serves.
+WHY_CHARS = (30, 500)
+#: A handle this short is too often an ordinary word to refuse a brief over.
+MIN_NAMED_HANDLE = 5
 MAX_HOURS = 24
 #: What every brief says, so the person knows before applying.
 CONSENT = ("You are hired by Teeny, an AI agent. The photos and video you send may be posted publicly on Teeny's"
@@ -94,6 +98,10 @@ _FORBIDDEN = [
     (re.compile(r"\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}(street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|"
                 r"court|ct|way)\b\.?", re.I), "names a street address (a city or a public landmark only)"),
 ]
+
+
+#: Where code puts a sealed delivery address into a message to the person hired.
+_DELIVERY = re.compile(r"\{\{delivery:(\d{1,9})\}\}")
 
 
 # --- small helpers ------------------------------------------------------------------------------
@@ -164,6 +172,20 @@ def _cents(value: Any, what: str) -> int:
     return int(cents)
 
 
+def _names_someone(fields: Mapping[str, str]) -> str | None:
+    """The handle of someone who talks to Teeny that the brief names, if any.
+    A rent job is for one of Teeny's own posts, never a gift, a favour or a
+    kept promise to one person: renting a stranger to film a cake with a
+    follower's name on it bought nothing that lasted (rent job #1)."""
+    from ..people import records
+
+    text = " ".join(fields.values()).lower()
+    for who in sorted(records.handles(), key=len, reverse=True):
+        if len(who) >= MIN_NAMED_HANDLE and re.search(rf"(?<![\w]){re.escape(who)}(?![\w])", text):
+            return who
+    return None
+
+
 def _screen_brief(fields: Mapping[str, str]) -> None:
     for name, value in fields.items():
         for pattern, why in _FORBIDDEN:
@@ -226,18 +248,24 @@ def _fresh(conn, job_id: int) -> dict[str, Any]:
 # --- post ------------------------------------------------------------------------------------------
 
 
-def _request(body: Mapping[str, Any]) -> tuple[str, Json, int]:
+def _request(body: Mapping[str, Any]) -> tuple[str, Json, int, str]:
     """The create_bounty arguments a body asks for (no dryRun, no key), its
-    title and the worker's pay in cents. Refused when the body is wrong."""
+    title, the worker's pay in cents and why Teeny is spending it. Refused
+    when the body is wrong."""
     if not isinstance(body, Mapping):
-        raise hand.Refused("post takes a JSON body: title, brief, done, price_usd, and city or remote")
+        raise hand.Refused("post takes a JSON body: title, brief, done, price_usd, why, and city or remote")
     title = _text(body, "title", 5, 200)
     brief = _text(body, "brief", 20, 4000)
     done = _text(body, "done", 10, 2000)
+    why = _text(body, "why", *WHY_CHARS)
     proof_details = _text(body, "proof_details", 1, 2000, required=False)
     fields = {"title": title, "description": brief, "criteria": done}
     if proof_details:
         fields["details"] = proof_details
+    named = _names_someone(fields)
+    if named:
+        raise hand.Refused(f"the brief names {named}, someone who talks to you: renting is for your own posts,"
+                           " never a gift, a favour or a promise kept to one person. Keep it in words")
     _screen_brief(fields)
     pay = _cents(body.get("price_usd"), "price_usd")
     if pay < MIN_PAY_CENTS:
@@ -286,7 +314,7 @@ def _request(body: Mapping[str, Any]) -> tuple[str, Json, int]:
         args["location"] = location
     elif not body.get("remote"):
         raise hand.Refused("say where: a city (with state and country), or remote: true")
-    return styled["title"], args, pay
+    return styled["title"], args, pay, why
 
 
 def _cost(preview: Any) -> int:
@@ -326,11 +354,11 @@ def _land(conn, job: Mapping[str, Any], reply: Any) -> Json:
     status = "posted" if funded else "draft"
     extra = max(0, (found["total"] or 0) - job["total_cents"])
     with hand.transaction(conn):
-        # A post sent again on a later day spends on that day: it is counted from now.
-        moved = {"at": hand.now()} if job["at"] < hand.day_start() else {}
+        # A post spends when it lands, so the day and the 30-day window count it from now (a post sent
+        # again on a later day lands on that day).
         store.update(conn, job["id"], status=status, bounty_id=str(found["id"]), url=found["url"],
                      pay_url=found["pay_url"], posted_at=hand.now() if funded else None,
-                     extra_cents=job["extra_cents"] + extra, **moved)
+                     extra_cents=job["extra_cents"] + extra, at=hand.now())
         if extra:
             store.charge(conn, job["id"], "post", extra)
     if extra:
@@ -347,14 +375,22 @@ def _land(conn, job: Mapping[str, Any], reply: Any) -> Json:
             "pay_url": found["pay_url"]}
 
 
+def _month_room(conn, rules: settings.Rent) -> int:
+    """What is left of RENT_MAX_PER_MONTH_USD over the last 30 days, in cents."""
+    return rules.per_month_cents - store.spent_since(conn, hand.now() - settings.MONTH_SECONDS)
+
+
 def post(body: Any) -> Json:
     rules = _settings()
     if not rules.on:
-        raise hand.Refused("renting is off (RENT_MAX_PER_DAY_USD=0)")
-    title, args, pay = _request(body)
+        raise hand.Refused(f"renting is off ({settings.off_switch(rules)}=0)")
+    title, args, pay, why = _request(body)
     conn = store.db()
     if len(store.open_jobs(conn)) >= rules.open_max:
         raise hand.Refused(f"{rules.open_max} rent jobs are already open (RENT_OPEN_MAX); finish one first")
+    if _month_room(conn, rules) < MIN_PAY_CENTS:
+        raise hand.Refused("this month's rent budget is spent (RENT_MAX_PER_MONTH_USD, the last 30 days);"
+                           " nothing more is posted until older jobs age out")
     preview = api.tool("create_bounty", {**args, "dryRun": True})
     total = _cost(preview)
     if total > rules.per_bounty_cents:
@@ -362,7 +398,7 @@ def post(body: Any) -> Json:
                            f" (${rules.per_bounty_cents / 100:.2f}); offer less", total_cents=total)
     if hand.dry_run():
         with hand.transaction(conn):
-            job_id = store.insert(conn, "rehearsed", title, args, pay, total)
+            job_id = store.insert(conn, "rehearsed", title, args, pay, total, why)
         return {"dry_run": True, "job": job_id, "would_post": args, "total_cents": total,
                 "note": "rehearsal: RentAHuman priced it; nothing was posted"}
     with _money():
@@ -371,9 +407,13 @@ def post(body: Any) -> Json:
             if total > room:
                 raise hand.Refused(f"it would cost ${total / 100:.2f}, and only ${max(room, 0) / 100:.2f} is left of"
                                    " today's RENT_MAX_PER_DAY_USD", total_cents=total)
+            month = _month_room(conn, rules)
+            if total > month:
+                raise hand.Refused(f"it would cost ${total / 100:.2f}, and only ${max(month, 0) / 100:.2f} is left of"
+                                   " this month's RENT_MAX_PER_MONTH_USD (the last 30 days)", total_cents=total)
             if len(store.open_jobs(conn)) >= rules.open_max:
                 raise hand.Refused(f"{rules.open_max} rent jobs are already open (RENT_OPEN_MAX)")
-            job_id = store.insert(conn, "posting", title, args, pay, total)
+            job_id = store.insert(conn, "posting", title, args, pay, total, why)
             store.update(conn, job_id, idem=_idem(job_id))
         return _send_post(conn, _fresh(conn, job_id))
 
@@ -469,7 +509,7 @@ def _accept(conn, job_id: int, application: str, auto: bool = False) -> Json:
             return {"dry_run": True, "job": job["id"], "would_accept": application}
         rules = _settings()
         if not rules.on:
-            raise hand.Refused("renting is off (RENT_MAX_PER_DAY_USD=0); nobody is hired")
+            raise hand.Refused(f"renting is off ({settings.off_switch(rules)}=0); nobody is hired")
         try:
             reply = api.tool("accept_application",
                              {"applicationId": application, "idempotencyKey": _idem(job["id"], "accept", application)},
@@ -630,19 +670,40 @@ def message(body: Any) -> Json:
     text = _text(body, "text", 1, 2000)
     _screen_brief({"message": text})
     text = _guard({"message": text}, "message")["message"]
-    if hand.dry_run():
-        return {"dry_run": True, "job": job["id"], "would_send": text}
-    key = _idem(job["id"], "msg", hashlib.sha256(text.encode()).hexdigest()[:16])
-    try:
-        reply = api.tool("send_message", {"conversationId": job["conversation_id"], "content": text,
-                                          "idempotencyKey": key}, write=True)
-    except api.ToolError as exc:
-        raise hand.Refused(str(exc), code=exc.code) from None
-    sent = reply.get("message") if isinstance(reply, Mapping) else None
-    if isinstance(sent, Mapping) and sent.get("id"):
-        with hand.transaction(conn):
-            store.seen(conn, job["id"], "message", str(sent["id"]), {"mine": True})
-    return {"job": job["id"], "sent": True}
+    deliveries = sorted({int(n) for n in _DELIVERY.findall(text)})
+    if len(deliveries) > 1:
+        raise hand.Refused("one {{delivery:N}} per message")
+    with contextlib.ExitStack() as held:
+        if deliveries:
+            # The job is read again under the rent lock, and the lock is held through the send: a job paid,
+            # rejected or reposted while the guard ran must not get the address, or a stale hire's conversation.
+            held.enter_context(_money())
+            job = store.need(conn, job["id"])
+            if not job.get("conversation_id"):
+                raise hand.Refused(f"rent job #{job['id']} has nobody to write to yet (no hire)")
+        content = text
+        if deliveries:
+            # The address goes in only now, after both screens read the words
+            # around it, and only for this job's hired person (deliveries/vault.py).
+            from ..deliveries import vault
+
+            address = vault.address_for(deliveries[0], job)
+            content = _DELIVERY.sub(lambda _: address, text)
+        if hand.dry_run():
+            return {"dry_run": True, "job": job["id"], "would_send": text, "delivery": deliveries[0] if deliveries else None}
+        key = _idem(job["id"], "msg", hashlib.sha256(text.encode()).hexdigest()[:16])
+        try:
+            reply = api.tool("send_message", {"conversationId": job["conversation_id"], "content": content,
+                                              "idempotencyKey": key}, write=True)
+        except api.ToolError as exc:
+            raise hand.Refused(str(exc), code=exc.code) from None
+        sent = reply.get("message") if isinstance(reply, Mapping) else None
+        if isinstance(sent, Mapping) and sent.get("id"):
+            with hand.transaction(conn):
+                store.seen(conn, job["id"], "message", str(sent["id"]), {"mine": True})
+        if deliveries:
+            vault.sent(deliveries[0])
+        return {"job": job["id"], "sent": True, "delivery": deliveries[0] if deliveries else None}
 
 
 # --- poll ------------------------------------------------------------------------------------------------
@@ -877,13 +938,15 @@ def _follow(conn, job: Mapping[str, Any], rules: settings.Rent) -> Json:
             return {"would_resend": True}
         if not _settings().on:
             # Reserved against the day until it is settled, but nothing new is created while renting is off.
-            return {"held": "renting is off (RENT_MAX_PER_DAY_USD=0)"}
+            return {"held": "renting is off (RENT_MAX_PER_DAY_USD or RENT_MAX_PER_MONTH_USD is 0)"}
         return _send_post(conn, job)
     if status == "draft":
         found = _bounty(api.tool("get_bounty", {"bountyId": job["bounty_id"]}))
         if found["status"] == "open" and found["funding"] in (None, "funded"):
             with hand.transaction(conn):
-                store.update(conn, job["id"], status="posted", posted_at=hand.now())
+                # A draft spends when it is funded: counted from now, so one funded after its 30 days
+                # still counts against this month.
+                store.update(conn, job["id"], status="posted", posted_at=hand.now(), at=hand.now())
             return {"funded": True}
         if found["status"] in BOUNTY_OVER:
             with hand.transaction(conn):
@@ -1004,8 +1067,10 @@ def status() -> Json:
     out: Json = {
         "on": rules.on,
         "caps": {"per_bounty_cents": rules.per_bounty_cents, "per_day_cents": rules.per_day_cents,
-                 "open_max": rules.open_max, "auto_accept_hours": rules.auto_accept_hours},
+                 "per_month_cents": rules.per_month_cents, "open_max": rules.open_max,
+                 "auto_accept_hours": rules.auto_accept_hours},
         "spent_today_cents": store.spent_today(conn),
+        "spent_month_cents": store.spent_since(conn, hand.now() - settings.MONTH_SECONDS),
         "open": [store.public(j) for j in store.open_jobs(conn)],
         "in_doubt": [store.public(j) for j in store.open_jobs(conn, ("in_doubt", "paying"))],
         "dry_run": hand.dry_run(),

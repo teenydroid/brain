@@ -17,16 +17,17 @@ mkdir -p secrets && chmod 700 secrets
 cp deploy/spine.env.example secrets/spine.env    # the model; CortexDB if wanted
 cp deploy/teeny.env.example secrets/teeny.env    # the hands' keys; DRY_RUN=1
 chmod 600 secrets/*.env
-TEENY_UID=$(id -u) TEENY_GID=$(id -g) docker compose -f deploy/compose.yaml --profile web up -d --build
+TEENY_UID=$(id -u) TEENY_GID=$(id -g) docker compose -f deploy/compose.yaml up -d --build spine cortexdb xhook
 docker compose -f deploy/compose.yaml logs -f spine      # "[spine] ready" once seeded
 ```
 
-That starts three services: `spine` (the core), `xhook` (the X webhook on
-`127.0.0.1:3110`) and `web` (the landing page on `127.0.0.1:3120`, behind
-the `web` profile). Run anything below inside the container with
+That starts `spine` (the core), `cortexdb` (its memory) and `xhook` (the X
+webhook on `127.0.0.1:3110`). The `web` redirect and the `tunnel` (profile
+`tunnel`) only matter on the box that answers X's webhook; the site itself is `web/`, run
+with `npm run dev` and published to GitHub Pages by CI. Run anything below inside the container with
 `docker compose -f deploy/compose.yaml exec spine <command>`.
 [`deploy/README.md`](../deploy/README.md) covers the server: updates, backups,
-the webhook and the landing page.
+the webhook and the tunnel.
 
 ### On a laptop
 
@@ -196,7 +197,7 @@ environment forces a rehearsal.
 | `DRY_RUN` | On unless set to `0`. |
 | `TEENY_INBOX` | `mind` (the default): mentions and mail go to the one inbox `bin/tick` reads. `core`: the older per-surface path. |
 | `X_BOT_USERNAME`, `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`, `X_BEARER_TOKEN` | X API v2: OAuth 1.0a for writes, the bearer for reads. `X_API_SECRET` also signs the webhook. |
-| `POST_MIN_GAP_HOURS`, `X_QUOTES_MAX_PER_DAY`, `QUOTE_MIN_GAP_HOURS`, `QUOTE_AFTER_POST_MINUTES`, `REPLY_MIN_INTERVAL_MS`, `REPLY_MAX_INTERVAL_MS`, ... | The posting rules (quotes have their own lane: docs/hands.md, "x"). |
+| `POST_MIN_GAP_HOURS`, `X_QUOTES_MAX_PER_DAY`, `X_REPLIES_MAX_PER_DAY`, `QUOTE_MIN_GAP_HOURS`, `QUOTE_AFTER_POST_MINUTES`, `REPLY_MIN_INTERVAL_MS`, `REPLY_MAX_INTERVAL_MS`, ... | The posting rules (quotes have their own lane: docs/hands.md, "x"). |
 | `SAFETY_JUDGE`, `LINK_ALLOWLIST`, `X_MAX_POST_LENGTH` | The guard (and hands/x, for the length). |
 | `SURPLUS_API_KEY` | `hands/image` and `hands/video` (Surplus Intelligence). `MEDIA_*` keys set the models and the daily caps. |
 | `RENTAHUMAN_API_KEY`, `RENT_*` | `hands/rent`: the box's own RentAHuman key and the caps on what renting people may cost (docs/hands.md, "rent"). |
@@ -263,7 +264,7 @@ hands/               one launcher per hand (x, guard, gh, moltbook, hn, chan, tr
 brain/               SOUL.md, CONTEXT.md, MEMORY.seed.md (MEMORY.md, the live page, is gitignored), skills/, playbooks/, agents/, narrative/, assets/, calendar.json, cron.toml
 evals/               frozen: what Teeny cannot edit about itself (tasks/, judge.md, invariants.md, cron.pinned.toml, frozen.txt: every frozen path, checked by bin/frozen-check)
 deploy/              compose.yaml, spine.env.example, teeny.env.example, browser-allow.txt, browser-deny.txt, the nginx vhost
-web/                 the landing page and the /rewards page (Next.js), its own image
+web/                 the landing page (Next.js), its own image
 docs/                architecture, hands, evolve, governance, roadmap, upstream gaps, the drops schema, research and audit notes
 
 Each of spine/, hands/, bin/, deploy/, evals/ and web/ has a README.md with a file table and how to build or test it.

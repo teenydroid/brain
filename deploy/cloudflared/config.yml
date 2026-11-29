@@ -1,0 +1,29 @@
+# The Cloudflare Tunnel for X's webhook (the `tunnel` service in
+# deploy/compose.yaml, profile `tunnel`), on Teeny's own Cloudflare account
+# (teeny@agentmail.to). cloudflared dials out to Cloudflare, so nothing on
+# the box takes a public port for it.
+#
+# The tunnel has no public hostname and needs no domain. X's deliveries
+# reach the Worker `teeny-xhook` on workers.dev (deploy/cloudflared/worker.js),
+# which forwards X's webhook path alone through a Workers VPC service fixed
+# to xhook at 10.231.42.10:3110 on the compose network `edge`. That is
+# private routing (warp-routing below), not ingress, so the ingress list
+# holds only the catch-all 404.
+#
+# The tunnel sits on `edge` with xhook alone, so it has no route to the
+# spine, cortexdb, the Gateway or the core, and xhook verifies X's
+# signature on every delivery. teeny.enamakel.com/api/webhooks/x keeps
+# working through the host's nginx (deploy/nginx/teeny.enamakel.com.conf).
+#
+# A locally managed tunnel: this file is the routing, reviewed like any other
+# change. Its secret is secrets/cloudflared/creds.json, never here.
+# bin/test/tunnel_test.sh holds these rules in place.
+tunnel: 471a265b-c8ab-453b-98d2-ac0ba50785a4
+credentials-file: /etc/cloudflared/creds.json
+no-autoupdate: true
+
+warp-routing:
+  enabled: true
+
+ingress:
+  - service: http_status:404

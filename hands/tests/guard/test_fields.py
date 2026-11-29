@@ -24,11 +24,19 @@ class SurfacesTest(support.Scratch):
         self.assertEqual(verdict.kind, "hold")
         self.assertEqual(holds.get(verdict.hold_id)["context"]["surface"], "hn")
 
+    def test_an_x_dm_is_an_inbound_hold_surface(self):
+        self.assertIn("x_dm", holds.SURFACES)
+        verdict = gate.inbound("what a retard", surface="x_dm", context={"conversation_id": "1-2", "event_id": "e1"})
+        self.assertEqual(verdict.kind, "hold")
+        self.assertEqual(holds.get(verdict.hold_id)["context"]["surface"], "x_dm")
+
     def test_limits_per_surface_and_field(self):
         # X Premium's long post since 2026-11-22; 280 is a target.
         self.assertEqual(field_limit("x", "text"), 25000)
         # Telegram's own message limit; a surface with none named has X's.
         self.assertEqual(field_limit("telegram", "text"), 4096)
+        # An X DM: X takes far more, but a DM from Teeny is a few lines.
+        self.assertEqual(field_limit("x_dm", "text"), 2000)
         # A browser task's goal is a private brief for the browser agent, not a post.
         self.assertEqual(field_limit("task", "text"), 1000)
         self.assertEqual(field_limit("calendar", "text"), 25000)

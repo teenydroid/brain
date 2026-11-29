@@ -37,6 +37,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       curl jq sqlite3 python3 python3-cryptography python3-pil git \
       chromium fonts-liberation bubblewrap \
  && rm -rf /var/lib/apt/lists/*
+# X's Chat XDK (chatxdk, imported as chat_xdk), which hands/x/xchat.py uses to
+# decrypt and encrypt the account's DMs (XChat). One abi3 wheel with no
+# dependencies, so it is fetched by exact version and sha256 and unpacked into
+# Debian's Python, with no pip. Bump the version and both hashes together.
+ARG TARGETARCH
+ARG CHATXDK_VERSION=0.7.7
+ARG CHATXDK_AMD64_SHA256=324924bbe79409a41373c6148a10b09b80bc04f4768d1489fc86a46b8f6ca657
+ARG CHATXDK_ARM64_SHA256=26509dabbc0b3252f604bfcf2f69bd06a7e4c519ab7de2adc637af7a4448f1fa
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) arch=x86_64; sha="${CHATXDK_AMD64_SHA256}" ;; \
+      arm64) arch=aarch64; sha="${CHATXDK_ARM64_SHA256}" ;; \
+      *) echo "no chatxdk wheel for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    wheel="chatxdk-${CHATXDK_VERSION}-cp310-abi3-manylinux2014_${arch}.manylinux_2_17_${arch}.whl"; \
+    curl -fsSL -o "/tmp/${wheel}" "https://files.pythonhosted.org/packages/cp310/c/chatxdk/${wheel}"; \
+    echo "${sha}  /tmp/${wheel}" | sha256sum -c -; \
+    python3 -m zipfile -e "/tmp/${wheel}" /usr/lib/python3/dist-packages/; \
+    rm "/tmp/${wheel}"; \
+    python3 -c "import chat_xdk; chat_xdk.Chat()"
 # git for whoever runs it in the container without the hands (an operator's
 # `exec`, a job's shell): the uid has no passwd entry and HOME is /tmp, so
 # without this `git commit` cannot work out who it is, and a checkout owned

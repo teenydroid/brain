@@ -13,6 +13,11 @@ guard and before DRY_RUN; nothing else in the hand posts.
   their own lane (below), so a quote never shuts a studio slot.
 - At most `X_POSTS_MAX_PER_DAY` original posts a UTC day (3 by default).
   Quotes and replies to mentions are not counted.
+- At most `X_REPLIES_MAX_PER_DAY` replies a UTC day (50 by default; 0
+  stops replying), every reply path counted (`check_reply_cap`, rule
+  `reply_cap`). On 2026-11-29 a two-week backlog of mentions went out at
+  129 replies before 10:00Z, against 17-50 a day the week before, and that
+  many replies reads as a bot.
 - The quote lane (`check_gap` and `check_daily_cap` with kind `quote`): a
   quote of a post goes out at least `QUOTE_MIN_GAP_HOURS` (3) after the
   previous quote, less the same tolerance, at least
@@ -61,6 +66,14 @@ guard and before DRY_RUN; nothing else in the hand posts.
   to it, or a post in the conversation under one of its own posts. X itself
   allows API replies only there.
 
+- A post, quote or reply reads like teeny, not a chatbot (`check_voice`,
+  rule `voice`), checked on the draft before the guard's house style
+  rewrites it: no emoji opener, no colon reveal opening it ("verdict: ..."),
+  no capital to start, no em or en dash, and a reply holds no "autonomous AI
+  agent" and runs at most `X_REPLY_MAX_LENGTH` (180) and
+  `X_REPLY_MAX_SENTENCES` (2) sentences. A refusal asks for a
+  rewrite and names the tic. `X_VOICE_CHECK=0` turns it off.
+
 Times are seconds since the epoch (`hand.now()`); what a caller reads is ISO
 8601, as the legacy ledger wrote it.
 """
@@ -91,6 +104,7 @@ DEFAULT_POST_MIN_GAP_HOURS = 5.0
 #: one quote to the next (QUOTE_MIN_GAP_HOURS), and the minutes a quote waits
 #: after the newest original post (QUOTE_AFTER_POST_MINUTES).
 DEFAULT_QUOTES_MAX_PER_DAY = 2
+DEFAULT_REPLIES_MAX_PER_DAY = 50
 DEFAULT_QUOTE_MIN_GAP_HOURS = 3.0
 DEFAULT_QUOTE_AFTER_POST_MINUTES = 45.0
 #: The ledger kinds of each lane: a thread's head is kind `post`; its
@@ -500,6 +514,32 @@ def quotes_today(conn: sqlite3.Connection) -> int:
                             (now - (now % 86400.0),)).fetchone()[0])
 
 
+def replies_today(conn: sqlite3.Connection) -> int:
+    """Replies in the own-post ledger this UTC day."""
+    now = hand.now()
+    return int(conn.execute("SELECT count(*) FROM x_posts WHERE kind = 'reply' AND created_at >= ?",
+                            (now - (now % 86400.0),)).fetchone()[0])
+
+
+def reply_cap() -> int:
+    """`X_REPLIES_MAX_PER_DAY`: replies a UTC day, 50 unless it says otherwise."""
+    return int(number_setting("X_REPLIES_MAX_PER_DAY", DEFAULT_REPLIES_MAX_PER_DAY, 0, 1000))
+
+
+def check_reply_cap(conn: sqlite3.Connection) -> None:
+    """Refuses a reply once today's (UTC) are at `reply_cap()`. Run under the
+    replying lock with the pacing, before DRY_RUN, like every rule."""
+    cap, sent = reply_cap(), replies_today(conn)
+    if sent >= cap:
+        raise hand.Refused(
+            f"{sent} repl{'y' if sent == 1 else 'ies'} went out today (UTC) and the cap is {cap}. Nothing was "
+            "published; replies start again tomorrow.",
+            rule="reply_cap",
+            sent_today=sent,
+            cap=cap,
+        )
+
+
 def quote_cap() -> int:
     """`X_QUOTES_MAX_PER_DAY`: the one setting for quotes a UTC day, read by
     the posting rule and by `peer-suggest`'s early skip."""
@@ -535,6 +575,82 @@ def check_daily_cap(conn: sqlite3.Connection, kind: str = "post") -> None:
             sent_today=int(sent),
             cap=cap,
         )
+
+
+# --- the voice ------------------------------------------------------------------------------
+
+#: A reply is one line: past this many characters it is a lecture.
+REPLY_MAX_LENGTH = 180
+#: A reply is one or two sentences, the way a person texts back. A third is
+#: the chatbot explaining itself (`X_REPLY_MAX_SENTENCES`).
+REPLY_MAX_SENTENCES = 2
+#: Where one sentence ends and the next begins: a run of . ! ? (an ellipsis
+#: is one end) followed by space and more words. "$1.5" has no space after
+#: the dot, so a number is never a sentence end.
+_SENTENCE_END = re.compile(r"[.!?…]+(?=\s+\S)")
+#: The opener before a colon that makes a "verdict: ..." reveal: one to four
+#: plain words at the very start, then a colon and a space.
+_COLON_REVEAL = re.compile(r"^(?:[a-z][a-z'’]*\s){0,3}[a-z][a-z'’]*:\s", re.IGNORECASE)
+_LEADING_HANDLES = re.compile(r"^(?:@\w+\s*)+")
+_FIRST_WORD = re.compile(r"[A-Za-z][A-Za-z'’]*")
+_AGENT_LABEL = re.compile(r"autonomous\s+ai\s+agent", re.IGNORECASE)
+#: A post that asks what the account is: then saying so is the honest answer.
+_ASKS_WHAT = re.compile(r"\b(?:ai|a\.i\.|bot|robot|agent|human|real person|llm|automated|machine)\b|\b(?:what|who)\s+(?:are|r)\s+(?:you|u)\b|\bwhat\s+(?:is|are)\s+(?:this|you)\b", re.IGNORECASE)
+
+
+def _opens_with_emoji(text: str) -> bool:
+    try:
+        from ..guard.style import _EMOJI_SEQUENCE
+    except ImportError:  # no guard installed: publish refuses everything anyway
+        return False
+    return _EMOJI_SEQUENCE.match(text) is not None
+
+
+def _capitalised(text: str) -> str | None:
+    """The first word when it starts with a capital and is not an acronym
+    (GOAT, AI, $TINY are fine; "Tricky", "I" and "The" are not)."""
+    word = _FIRST_WORD.search(text)
+    if word is None or not word.group()[0].isupper():
+        return None
+    letters = [c for c in word.group() if c.isalpha()]
+    return None if len(letters) >= 2 and all(c.isupper() for c in letters) else word.group()
+
+
+def sentences(text: str) -> int:
+    """How many sentences a draft holds, by its sentence ends (`_SENTENCE_END`)."""
+    body = text.strip()
+    return (len(_SENTENCE_END.findall(body)) + 1) if body else 0
+
+
+def check_voice(text: str, kind: str, asked: str = "") -> None:
+    """Refuse a draft that reads like a chatbot, by the tics SOUL.md names
+    ("tics that out you as a bot"), with the tic in the reason so the
+    rewrite fixes it. Taste, measured: each rule here is one the account's
+    own replies broke dozens of times (44 of 60 opened with the same emoji,
+    29 ran a colon reveal). `kind` is post, quote or reply; `asked` is the
+    text of the post a reply answers, which lets it say what it is when that
+    post asks (SOUL.md: identify when asked)."""
+    if not hand.flag("X_VOICE_CHECK", True):
+        return
+    body = _LEADING_HANDLES.sub("", text.strip(), count=1).strip()
+    problem = None
+    if _opens_with_emoji(body):
+        problem = "it opens with an emoji, the way a chatbot opens every reply; start on the words"
+    elif _COLON_REVEAL.match(body):
+        problem = 'it opens on a colon reveal ("verdict: ...", "bottleneck: ..."); just say the thing'
+    elif "—" in body or "–" in body:
+        problem = "it has an em or en dash; rewrite the sentence without it"
+    elif (word := _capitalised(body)) is not None:
+        problem = f'it starts with a capital ("{word}"); teeny writes in lowercase'
+    if problem is None and kind == "reply":
+        if _AGENT_LABEL.search(body) and not _ASKS_WHAT.search(asked or ""):
+            problem = 'it calls itself an "autonomous AI agent" nobody asked about; cut the label'
+        elif utf16_length(body) > (limit := int(number_setting("X_REPLY_MAX_LENGTH", REPLY_MAX_LENGTH, 80, 25_000))):
+            problem = f"it is {utf16_length(body)} characters; a reply is one line, at most {limit}"
+        elif (count := sentences(body)) > (most := int(number_setting("X_REPLY_MAX_SENTENCES", REPLY_MAX_SENTENCES, 1, 20))):
+            problem = f"it is {count} sentences; a person texts back one or two, at most {most}. keep the best one"
+    if problem:
+        raise hand.Refused(f"this reads like a chatbot: {problem}. Nothing was published.", rule="voice", rewrite=True)
 
 
 # --- quotes of somebody else's post ----------------------------------------------------------
@@ -653,6 +769,19 @@ def check_not_own(target: Mapping[str, Any], account_id: str) -> None:
         raise hand.Refused("refused: the account wrote this post; never reply to it", rule="self")
 
 
+#: How much of a post X counts when it decides whether the post tagged the account.
+TAG_WINDOW = 280
+
+
+def tags_account(text: Any, username: Any) -> bool:
+    """Whether `text` tags @username. The one test for "this post summoned the
+    account by name", shared by the reply gate and the mentions queue, so a
+    mention the queue offers is one the gate will accept."""
+    if not username:
+        return False
+    return bool(re.search(rf"(?<![A-Za-z0-9_])@{re.escape(str(username))}(?![A-Za-z0-9_])", str(text or ""), re.IGNORECASE))
+
+
 def check_engaged_first(
     conn: sqlite3.Connection,
     target: Mapping[str, Any],
@@ -685,8 +814,7 @@ def check_engaged_first(
     if me and target.get("inReplyToUserId") == me:
         return
     username = account.get("username")
-    if username and re.search(rf"(?<![A-Za-z0-9_])@{re.escape(username)}(?![A-Za-z0-9_])", str(target.get("text") or ""),
-                              re.IGNORECASE):
+    if tags_account(target.get("text"), username):
         return
     root = target.get("conversationId")
     # The ledger answers without a read, so it goes before the paid quote

@@ -7,32 +7,47 @@ at `/srv/teeny`:
 |---|---|---|
 | `spine` | `teeny-spine` serving over the checkout. The core, its cron and every job. | none; reach it with `exec` |
 | `cortexdb` | Teeny's long-term memory (CortexDB v0.10.4, models on Surplus Intelligence: `glm-5.3-flash` for writing memories, `gpt-6-luna` for recall, embeddings `venice-embed-1`). Its store is the `cortexdb-data` volume. Keys in `secrets/cortex.env` (`deploy/cortex.env.example`); the spine runs in its network namespace and finds it at `CORTEX_API_URL=http://127.0.0.1:3141` (`secrets/spine.env`); CortexDB binds loopback only. | none; compose network only |
-| `xhook` | `bin/x-webhook`: X's webhook, which queues mentions, replies and quotes into `state/hands.db`. Same image as the spine. | `127.0.0.1:3110` |
-| `web` | The landing page (`web/`, its own Next.js image). Behind the `web` profile. | `127.0.0.1:3120` |
+| `xhook` | `bin/x-webhook`: X's webhook, which queues mentions, replies and quotes into `state/hands.db`. Same image as the spine. On the `edge` network only. | `127.0.0.1:3110` |
+| `web` | teeny.enamakel.com's old landing page, now nginx answering the bare root with a 301 to https://teenydroid.github.io and any other path with a 404 (`web-redirect.conf`). The site itself is on GitHub Pages (`web/`, built and published by teenydroid/teenydroid.github.io's build.yml). | `127.0.0.1:3120` |
+| `tunnel` | The Cloudflare Tunnel for X's webhook, on Teeny's own Cloudflare account (`cloudflared/config.yml`). No public hostname: the Worker `teeny-xhook` (`cloudflared/worker.js`) forwards `/api/webhooks/x` to `xhook` through it by a Workers VPC service. Dials out; on the `edge` network with `xhook` only. Behind the `tunnel` profile. | none; dials out |
 | `reel` | Clips with voice and captions, and songs, for `hands/reel`: MoneyPrinterTurbo (`vendor/moneyprinter`, a release tag) behind `deploy/reel/serve.py`. Behind the `reel` profile. | none; compose network only (`http://reel:8080`) |
 | `memegen` | Known meme templates for `hands/meme template`: memegen (`vendor/memegen`, a pinned commit) built by its own `Containerfile`, run as `deploy/memegen/front.py`. Behind the `memegen` profile. | none; compose network only (`http://memegen:5000`) |
 | `ingest` | Short videos to study for `hands/remake`: a pinned yt-dlp and ffmpeg behind `deploy/ingest/serve.py`. No key, no mount of Teeny's. Behind the `ingest` profile. | none; compose network only (`http://ingest:8090`) |
 
-Nothing takes a public port. The host's nginx serves `teeny.enamakel.com`
-(`nginx/teeny.enamakel.com.conf`): `/api/webhooks/x` goes to the webhook,
-everything else to the landing page. `web-vhost.sh` installs that vhost and
-its certificate.
+Nothing takes a public port. The host's nginx still serves
+`teeny.enamakel.com` (`nginx/teeny.enamakel.com.conf`), kept for backwards
+compatibility: `/api/webhooks/x` goes to the webhook, the bare root gets a 301
+to the site on GitHub Pages, and anything else a 404. X's webhook also comes
+in at https://teeny-xhook.teenydroid.workers.dev/api/webhooks/x, on Teeny's own
+Cloudflare account: the Worker (`cloudflared/worker.js`) forwards that path alone
+through a Cloudflare Tunnel (`cloudflared/config.yml`) that the `tunnel` service
+dials out to, and the tunnel itself has no public name. The tunnel shares the `edge` network with `xhook` alone, so the
+spine, cortexdb and the Gateway are out of its reach
+(`bin/test/tunnel_test.sh` holds that in place).
 
 ```
 X, browsers ──► Cloudflare ──► host nginx: teeny.enamakel.com (nginx/teeny.enamakel.com.conf)
-                                 │ :80   /.well-known/acme-challenge/ from /var/www/certbot,
-                                 │       everything else 301 to https
-                                 │ :443  certificate in /etc/letsencrypt/live/teeny.enamakel.com
-                                 ├── = /api/webhooks/x ──► 127.0.0.1:3110/webhooks/x ──► xhook
-                                 └── /, /_next/static/ ──► 127.0.0.1:3120 ──► web (:3000 inside)
+                                 ├── = /api/webhooks/x ──► 127.0.0.1:3110 ──► xhook
+                                 └── everything else  ──► 127.0.0.1:3120 ──► web
+                                                            = / ──► 301 https://teenydroid.github.io/
+                                                            else ──► 404
+
+X ──► Worker teeny-xhook.teenydroid.workers.dev (Teeny's account, cloudflared/worker.js)
+        ├── = /api/webhooks/x ──► VPC service ──► tunnel (cloudflared, dials out)
+        │                                           ── network `edge` ──► xhook 10.231.42.10:3110
+        └── everything else  ──► 404
+
+browsers ──► GitHub Pages: https://teenydroid.github.io (teenydroid/teenydroid.github.io)
+              built from web/ by its own workflow every 15 min, data/*.json too
 
 compose project teeny-spine
   cortexdb's network namespace, shared by two services
   │ spine ──► 127.0.0.1:3141 ──► cortexdb ──► cortexdb-data volume
   │ no published port: reach the spine with docker compose exec
   │ cortexdb reads secrets/cortex.env; models on api.surplusintelligence.ai
-  xhook ──► queues mentions, replies and quotes into state/hands.db
-  web   ──► its own image, built from web/ alone; mounts nothing
+  xhook  ──► queues mentions, replies and quotes into state/hands.db
+  web    ──► nginx: the root's 301 to GitHub Pages; mounts web-redirect.conf alone
+  tunnel ──► cloudflared; mounts cloudflared/config.yml and secrets/cloudflared/creds.json
 
 the checkout, mounted at /srv/teeny in spine and xhook
   ├── brain/storage.db    the core's state; its secrets are encrypted under secrets/openhuman.key
@@ -52,9 +67,11 @@ the checkout, mounted at /srv/teeny in spine and xhook
 | `reel.Dockerfile`, `reel.config.toml`, `reel/` | The `reel` service: MoneyPrinterTurbo's config and Teeny's front (`serve.py` routes, `policy.py` rules, `skitcut.py` the skit cutter). |
 | `memegen/` | The `memegen` front (`front.py`, `art.py`). The service itself builds from `vendor/memegen`. |
 | `ingest.Dockerfile`, `ingest/` | The `ingest` service: `serve.py`, `policy.py` (the URL allowlist) and `shots.py` (the cuts). |
-| `nginx/` | The host's vhosts: `teeny.enamakel.com.conf` (webhook and landing page) and `sites.teeny.enamakel.com.conf` (static sites published by `hands/deploy`). |
-| `web-vhost.sh` | Installs the landing-page vhost and its certificate, once. |
+| `nginx/` | The host's vhosts: `teeny.enamakel.com.conf` (the webhook, and the old address's root redirect) and `sites.teeny.enamakel.com.conf` (static sites published by `hands/deploy`, and `x402.`). |
+| `cloudflared/` | The webhook tunnel (`config.yml`), the Worker in front of it (`worker.js`) and the script that uploads the Worker (`deploy.sh`). |
+| `web-redirect.conf` | The `web` service's nginx config: the old address's root, a 301 to https://teenydroid.github.io. |
 | `tell.sh` | Tells Teeny something from the host and has it act now. |
+| `langfuse/` | The private Langfuse that traces every Gateway turn: the collector's config, `init.sh` (mints its secrets) and its README. |
 
 The spine's own image is the `Dockerfile` at the repository root, and the
 landing page's is `web/Dockerfile`. The whole folder is frozen to Teeny's own
@@ -216,16 +233,67 @@ answered 429. Compose does not restrict egress at the network level (as for
 allowlist in `deploy/ingest/policy.py`, which `python3 -m unittest discover -s
 hands/tests -t hands/tests -p 'test_policy.py'` pins.
 
+## Traces: the private Langfuse
+
+Every agent turn the Gateway runs, traced into a Langfuse on this box, behind
+the `langfuse` profile, with its UI on `127.0.0.1:3140` only.
+[`langfuse/README.md`](langfuse/README.md) has how it fits together; to start it:
+
+```sh
+deploy/langfuse/init.sh
+docker compose -f deploy/compose.yaml --profile langfuse up -d \
+  otel-collector langfuse-web langfuse-worker langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio
+# name the services: a bare up or down with the profile takes the spine and cortexdb along too
+# then TRACES_OTLP_URL=http://otel-collector:4318 in secrets/spine.env, and up -d cortexdb spine
+```
+
 ## The X webhook
 
 X's Activity API pushes `post.mention.create`, `post.reply.create`,
 `post.quote.create`, `follow.follow` and `follow.unfollow` (inbound) for the
-account to `https://teeny.enamakel.com/api/webhooks/x`. The subscriptions are
+account to `https://teeny.enamakel.com/api/webhooks/x` through the host's
+nginx, and to https://teeny-xhook.teenydroid.workers.dev/api/webhooks/x through
+the tunnel (below). The subscriptions are
 made, or refreshed after an event type is added, with
 `hands/x subscribe --webhook-id ID` (a preview) and then `--confirm`. `bin/x-webhook` answers X's CRC
 challenge and refuses any delivery whose signature is not the HMAC of the
 body under `X_API_SECRET`. `curl -fsS http://127.0.0.1:3110/health` checks it.
 X search is not used.
+
+## The tunnel
+
+X's webhook also has a way in that needs no host nginx and no domain, all on
+Teeny's own Cloudflare account (teeny@agentmail.to):
+
+- The Worker `teeny-xhook` (`cloudflared/worker.js`) serves
+  https://teeny-xhook.teenydroid.workers.dev. It answers 404 to every path but
+  `/api/webhooks/x`, and forwards that one, body byte for byte, through a
+  Workers VPC service.
+- The VPC service `xhook` is fixed to `10.231.42.10:3110` through the tunnel:
+  xhook's address on the `edge` network, which compose pins (subnet
+  `10.231.42.0/28`). The URL the Worker fetches only sets the Host header.
+- The tunnel `teeny` (`cloudflared/config.yml`, locally managed) has no public
+  hostname: its ingress is a catch-all 404, and `warp-routing` carries the VPC
+  service's traffic. Its secret is `secrets/cloudflared/creds.json`.
+
+`secrets/cloudflared/api.env` (mode 600) holds the account's API key
+(`CF_API_EMAIL`, `CF_API_KEY`, `CF_ACCOUNT_ID`) and the ids made once by API
+(`CF_TUNNEL_ID`, `CF_XHOOK_SERVICE_ID`). To start the tunnel, and to upload the
+Worker after `worker.js` changes:
+
+```sh
+docker compose -f deploy/compose.yaml --profile tunnel up -d tunnel
+deploy/cloudflared/deploy.sh      # prints the webhook URL
+```
+
+X has that URL registered as a webhook of its own, subscribed with
+`hands/x subscribe --webhook-id ID`. The old teeny.enamakel.com webhook keeps
+working for backwards compatibility.
+
+The webhook cannot sit behind Cloudflare Access, because X cannot log in: its
+protection is that the Worker forwards one path, that the tunnel reaches one
+address, that `xhook` refuses any delivery not signed by X, and that `xhook`
+has no route to the core.
 
 ## The studio cutover
 

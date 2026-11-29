@@ -149,6 +149,7 @@ GOOD = {
     "brief": "Stand at a busy public square for ten minutes holding a sign that says I am a robot's assistant.",
     "done": "Ten minutes with the sign, filmed, people walking past.",
     "price_usd": 18,
+    "why": "For tomorrow's post on what people say to a robot's assistant: goal 3, replies from strangers.",
     "city": "Austin", "state": "TX", "country": "US",
 }
 
@@ -187,6 +188,10 @@ class Scratch(unittest.TestCase):
             "RENTAHUMAN_API_BASE": self.rah.base,
             "DRY_RUN": "0",
             "SAFETY_JUDGE": "0",
+            # The caps these tests were written against; test_money checks the shipped defaults.
+            "RENT_MAX_PER_BOUNTY_USD": "25",
+            "RENT_MAX_PER_DAY_USD": "50",
+            "RENT_MAX_PER_MONTH_USD": "1000",
         }
         values.update(self.settings)
         values.update(overrides)

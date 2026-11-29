@@ -143,6 +143,13 @@ def add(surface: str, kind: str, ref: str, text: str, who: str | None = None,
     return cur.rowcount == 1
 
 
+def has(surface: str, kind: str, ref: str) -> bool:
+    """Whether the inbox already holds this event, whatever its status: a
+    caller that pays to screen an event (hands/hn) asks first."""
+    row = db().execute("SELECT 1 FROM stimuli WHERE id = ?", (f"{surface}:{kind}:{ref.strip()}",)).fetchone()
+    return row is not None
+
+
 def again(surface: str, kind: str, ref: str, payload: Mapping[str, Any]) -> bool:
     """Puts a settled stimulus back to pending, in its old place (its `at`),
     with new details: something a beat read and left that is still owed
@@ -165,6 +172,50 @@ def again(surface: str, kind: str, ref: str, payload: Mapping[str, Any]) -> bool
 #: of the beat that answered them never reached the next, which took them as
 #: sent.
 FIRST = ("hand",)
+
+
+#: What the mind's 15-minute heartbeat answers itself (docs/mind.md, "The beat"):
+#: X mentions and mail. While it does, the tick leaves them pending in their
+#: place and never offers them to the tick's model, so nothing is answered twice.
+DRAINED = (("x", "mention"), ("mail", "message"))
+
+
+def heartbeat_drains() -> bool:
+    """Whether the mind's heartbeat drains the inbox (`DRAINED`), so the tick
+    leaves those kinds alone. Missing TEENY_HEARTBEAT_DRAIN means yes; `0` in
+    secrets/teeny.env (the environment cannot set it) gives them back to the
+    tick. Only while the mind is on (MIND=1): with no mind awake, the tick
+    keeps answering."""
+    return hand.flag("TEENY_HEARTBEAT_DRAIN", True) and hand.flag("MIND", False)
+
+
+def x_replies() -> bool:
+    """Whether X mentions are answered by bin/x-replies, one OpenClaw session
+    per conversation (bin/lib/x_replies.py), and by nothing else. On unless
+    secrets/teeny.env says X_REPLIES=0 (the environment cannot set it)."""
+    return hand.flag("X_REPLIES", True)
+
+
+def drained() -> tuple[tuple[str, str], ...]:
+    """The (surface, kind) pairs the tick must leave alone now: what the mind's
+    heartbeat answers, and X mentions whenever bin/x-replies answers them."""
+    left = DRAINED if heartbeat_drains() else ()
+    if x_replies() and ("x", "mention") not in left:
+        left = (*left, ("x", "mention"))
+    return left
+
+
+def close(surface: str, ref: str) -> int:
+    """The heartbeat dealt with this one (answered, or not worth an answer):
+    its pending row is done, so it is never offered again."""
+    now = hand.now()
+    conn = db()
+    with hand.transaction(conn):
+        cur = conn.execute(
+            "UPDATE stimuli SET status = 'done', updated_at = ? WHERE status = 'pending' AND surface = ? AND ref = ?",
+            (now, surface, ref),
+        )
+    return cur.rowcount
 
 
 def take(max_items: int = 20, max_chars: int = 30_000, leave: Iterable[tuple[str, str]] = ()) -> Json:
@@ -230,10 +281,17 @@ def release(tick: str) -> int:
     return _finish(tick, "pending")
 
 
-def pending(max_items: int = 200) -> list[Json]:
-    """What is waiting, oldest first, without taking it."""
+def pending(max_items: int = 200, leave: Iterable[tuple[str, str]] = ()) -> list[Json]:
+    """What is waiting, oldest first, without taking it. Those of a
+    (surface, kind) in `leave` are not counted, so a long queue the heartbeat
+    drains never crowds out the rest."""
+    left = [(str(a), str(b)) for a, b in leave]
+    clause = "".join(" AND NOT (surface = ? AND kind = ?)" for _ in left)
     conn = db()
-    rows = conn.execute("SELECT * FROM stimuli WHERE status = 'pending' ORDER BY at, rowid LIMIT ?", (max_items,)).fetchall()
+    rows = conn.execute(
+        f"SELECT * FROM stimuli WHERE status = 'pending'{clause} ORDER BY at, rowid LIMIT ?",
+        (*[v for pair in left for v in pair], max_items),
+    ).fetchall()
     return [_row(r) for r in rows]
 
 

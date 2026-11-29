@@ -27,7 +27,7 @@
         "command": "string, shell jobs (read by evolve cron failure evidence)",
         "created_ms": "integer, preferred over the column when present (catch_up)"
       },
-      "readers": ["bin/crons", "bin/lib/pulse.py:55", "bin/lib/evolve.py:3327,3359,3390", "bin/lib/health.py:351,396", "bin/lib/catch_up.py:272", "hands/lib/teeny_hands/desk.py:134", "hands/lib/teeny_hands/tasks/queue.py:559"]
+      "readers": ["bin/crons", "bin/lib/pulse.py:55", "bin/lib/evolve.py:3334,3366,3397", "bin/lib/health.py:351,396", "bin/lib/catch_up.py:272", "hands/lib/teeny_hands/desk.py:134", "hands/lib/teeny_hands/tasks/queue.py:559"]
     },
     "cron.runs": {
       "filter": "coll = 'cron.runs' and deleted = 0 and json_valid(body) and body != '{}'",
@@ -40,7 +40,7 @@
         "seq": "integer, ordering within a job (row_number() over partition by job_id order by seq desc picks the last run)",
         "output": "string, the run's output; the error is in its tail (last 2000 chars kept by evolve)"
       },
-      "readers": ["bin/crons", "bin/lib/pulse.py:58,84", "bin/lib/evolve.py:3330,3365,3394", "bin/lib/health.py:354", "bin/lib/catch_up.py:295", "hands/lib/teeny_hands/desk.py:136", "hands/lib/teeny_hands/tasks/queue.py:561"]
+      "readers": ["bin/crons", "bin/lib/pulse.py:58,84", "bin/lib/evolve.py:3337,3372,3401", "bin/lib/health.py:354", "bin/lib/catch_up.py:295", "hands/lib/teeny_hands/desk.py:136", "hands/lib/teeny_hands/tasks/queue.py:561"]
     },
     "tsd.leases": {
       "filter": "coll = 'tsd.leases' and id = ? and deleted = 0",

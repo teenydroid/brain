@@ -434,7 +434,9 @@ if __name__ == "__main__":
     unittest.main()
 
 
-THIN = ('schedule = "5 9-21/2 * * *"', 'schedule = "45 9,13,17,21 * * *"')
+# world-scan, enabled and twice a day: the Moltbook jobs it used were turned
+# off on 2026-11-29, and thinning a job that never runs runs nothing less.
+THIN = ('schedule = "5 13,22 * * *"', 'schedule = "5 22 * * *"')
 REVISE = {"verdict": "revise", "findings": [{"file": "brain/playbooks/moltbook-daily.md",
                                              "problem": "the bullet restates the learning without a step",
                                              "fix": "say what to check, and where"}]}

@@ -156,7 +156,7 @@ class MemoryLogPostureTest(DraftingAgentIterationsTest):
     helper turns sat in CortexDB, recalled by nobody and turning up in the
     mind's recall. The agents that speak as Teeny log and recall both."""
 
-    QUIET = ("writer", "editor", "judge", "querier", "reviewer", "operator", "worker", "evolver")
+    QUIET = ("writer", "editor", "judge", "querier", "reviewer", "operator", "worker", "evolver", "teeny-dm")
     SPEAKING = ("teeny", "act", "teeny-mentions", "teeny-mail")
 
     def test_every_memoryless_agent_keeps_its_turns_out_of_memory(self):

@@ -7,11 +7,12 @@ samples (docs.x.com/x-api/activity/event-payloads, "Follow events" and
 from __future__ import annotations
 
 import json
+from unittest import mock
 
 from .support import T0, Scratch, me
 from .test_webhook import ME, SECRET, signed
 from teeny_hands import hand
-from teeny_hands.x import cache, follows, mentions, webhook
+from teeny_hands.x import cache, follows, mentions, oauth2, webhook
 from teeny_hands.x.client import XApi
 
 
@@ -185,25 +186,30 @@ class SubscriptionsTest(Scratch):
         super().setUp()
         self.configure(X_BOT_USER_ID="1000", X_BOT_USERNAME="teenydroid")
 
-    def test_the_subscriptions_cover_posts_and_inbound_follows(self):
+    def test_the_subscriptions_cover_posts_inbound_follows_and_dms(self):
         bodies = {b["event_type"]: b for b in webhook.subscription_requests("1000", "wh1")}
         self.assertEqual(set(bodies), {"post.mention.create", "post.reply.create", "post.quote.create",
-                                       "follow.follow", "follow.unfollow"})
+                                       "follow.follow", "follow.unfollow", "chat.received"})
         self.assertEqual(bodies["follow.follow"]["filter"], {"user_id": "1000", "qualifiers": {"direction": "inbound"}})
+        self.assertEqual(bodies["chat.received"]["filter"],
+                         {"user_id": "1000", "qualifiers": {"conversation_type": "direct"}})
         self.assertEqual(bodies["post.reply.create"]["filter"], {"user_id": "1000"})
         self.assertTrue(all(b["webhook_id"] == "wh1" for b in bodies.values()))
 
     def test_subscribe_previews_without_confirm_and_signs_as_the_account_with_it(self):
         preview = webhook.subscribe("wh1")
-        self.assertEqual(len(preview["preview"]), 5)
+        self.assertEqual(len(preview["preview"]), 6)
         self.assertEqual(self.x.requests(), [])
         route = self.x.route("POST", "/2/activity/subscriptions", {"data": {"subscription_id": "s1"}})
-        out = webhook.subscribe("wh1", confirm=True)
+        with mock.patch.object(oauth2, "access_token", lambda post=None: "u-token-FAKE"):
+            out = webhook.subscribe("wh1", confirm=True)
         self.assertTrue(all(r["ok"] for r in out["subscriptions"]))
-        self.assertEqual(route.times[0], 5)
-        sent = self.x.requests("POST", "/2/activity/subscriptions")
-        self.assertTrue(all(s.is_oauth() for s in sent))
-        self.assertIn("follow.unfollow", [s.json()["event_type"] for s in sent])
+        self.assertEqual(route.times[0], 6)
+        sent = {s.json()["event_type"]: s for s in self.x.requests("POST", "/2/activity/subscriptions")}
+        self.assertIn("follow.unfollow", sent)
+        # The DM subscription goes out on the OAuth 2.0 user token, everything else signed with OAuth 1.0a.
+        self.assertEqual(sent["chat.received"].authorization, "Bearer u-token-FAKE")
+        self.assertTrue(all(s.is_oauth() for kind, s in sent.items() if kind != "chat.received"))
 
 
 def x_user(user_id: str, followed_by: bool) -> dict:

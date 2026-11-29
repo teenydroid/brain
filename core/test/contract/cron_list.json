@@ -2,7 +2,7 @@
   "method": "openhuman.cron_list",
   "call_sites": [
     "bin/doctor:93",
-    "bin/lib/broker.py:491",
+    "bin/lib/broker.py:527",
     "bin/lib/cron_store.py:138",
     "bin/seed-cron:85"
   ],
@@ -49,6 +49,11 @@
           "type": "string",
           "required": false,
           "note": "agent jobs"
+        },
+        "timeout_secs": {
+          "type": "number",
+          "required": false,
+          "note": "agent jobs: the run deadline the job holds; seed-cron compares it with config_get_agent_settings"
         },
         "enabled": {
           "type": "boolean",

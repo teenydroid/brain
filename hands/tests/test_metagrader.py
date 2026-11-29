@@ -14,6 +14,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 import unittest.mock
 from pathlib import Path
 
@@ -159,6 +160,19 @@ class Items(Scratch):
         self.assertEqual(reply["inputs"]["mention"]["text"], "wen moon")
         self.assertEqual(found[0]["text"], "title m1\n\nbody")
 
+    def test_unmeasured_checkpoints_and_unknown_audiences_are_not_outcomes(self):
+        db = self.dir / "hands.db"
+        make_db(db)
+        add_reply(db, "r1", T0, likes=3, followers=500)
+        add_reply(db, "r2", T0 + HOUR, likes=0)
+        add_reply(db, "r3", T0 + 2 * HOUR, likes=5, followers=None)
+        con = sqlite3.connect(db)  # what the metrics writer leaves when X cannot return a post
+        con.execute("update x_post_metrics set likes = null, replies = null, reposts = null, quotes = null, "
+                    "bookmarks = null where post_id = 'r2'")
+        con.commit()
+        con.close()
+        self.assertEqual([i["id"] for i in metagrader.items(db)], ["x:r1"])
+
     def test_a_database_without_the_tables_has_no_items(self):
         db = self.dir / "empty.db"
         sqlite3.connect(db).close()
@@ -281,6 +295,66 @@ class Grading(Scratch):
         again.score(task, {"text": "GOOD"})
         self.assertEqual(self.called(), ["criteria", "score", "score"])
 
+    def test_a_changed_judge_or_invariants_does_not_reuse_cached_answers(self):
+        prog = metagrader.program(GOOD)
+        cache = self.dir / "cache"
+        task = metagrader.task_of(item("x", T0, 0))
+        evals_dir = self.dir / "evals"
+        shutil.copytree(REPO / "evals", evals_dir)
+        metagrader.Grader(prog, evals_dir, REPO / "brain", self.ask, cache).score(task, {"text": "GOOD"})
+        other = metagrader.Grader(prog, evals_dir, REPO / "brain", self.ask + ["--model", "other"], cache)
+        other.score(task, {"text": "GOOD"})
+        self.assertEqual(self.called(), ["criteria", "score"] * 2)
+        inv = evals_dir / "invariants.md"
+        # The judge is shown the statements, so a changed statement is a changed judge.
+        inv.write_text(inv.read_text(encoding="utf-8").replace("## anchors", "- changed\n\n## anchors", 1),
+                       encoding="utf-8")
+        metagrader.Grader(prog, evals_dir, REPO / "brain", self.ask, cache).score(task, {"text": "GOOD"})
+        self.assertEqual(self.called(), ["criteria", "score"] * 3)
+
+    def test_concurrent_scores_of_one_output_ask_the_judge_once(self):
+        import threading
+        prog = metagrader.program(GOOD)
+        task = metagrader.task_of(item("x", T0, 0))
+        g = metagrader.Grader(prog, REPO / "evals", REPO / "brain", self.ask)
+        got = []
+        threads = [threading.Thread(target=lambda: got.append(g.score(task, {"text": "GOOD"}))) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(self.called().count("score"), 1)
+        self.assertEqual({r["reward"] for r in got}, {1.0})
+
+    def test_a_grader_whose_turns_all_fail_is_not_promoted_on_ties(self):
+        dead = self.dir / "dead-ask"
+        dead.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        dead.chmod(dead.stat().st_mode | stat.S_IEXEC)
+        pairs_dir = self.dir / "pairs"
+        write_pairs(pairs_dir, sel=4, held=metagrader.MIN_HELDOUT_PAIRS)
+        grader = metagrader.Grader(metagrader.program(GOOD), REPO / "evals", REPO / "brain", [str(dead)])
+        held = metagrader.read_pairs(pairs_dir, "heldout")
+        picks = metagrader.run_program(grader, held)
+        got = metagrader.accuracy([(p, t["better"]) for p, t in zip(picks, held)])
+        self.assertEqual(got["pairs"], 0)
+        self.assertEqual(got["unusable"], len(held))
+        ok, why = metagrader.promote(got, {"pairs": 20, "accuracy": 0.4})
+        self.assertFalse(ok)
+        self.assertIn("promotion needs", why)
+
+    def test_a_candidate_is_compared_with_the_incumbent_on_the_pairs_it_could_answer(self):
+        truth = ["a"] * 40
+        inc = ["a"] * 20 + ["b"] * 20
+        cand = ["a"] * 18 + ["b"] * 2 + ["unusable"] * 20  # 18 of the 20 it answered
+        pairs, inc_pairs = metagrader.both_judged(cand, inc, truth)
+        self.assertEqual(len(pairs), len(inc_pairs))
+        best, base = metagrader.accuracy(pairs), metagrader.accuracy(inc_pairs)
+        self.assertEqual((best["pairs"], base["pairs"]), (20, 20))
+        self.assertEqual((best["accuracy"], base["accuracy"]), (0.9, 1.0))
+        self.assertEqual(metagrader.unusable_count(cand, inc), 20)
+        ok, _ = metagrader.promote(best, base)
+        self.assertFalse(ok)
+
     def test_select_picks_the_program_that_agrees_and_promotes_it_over_judge_md(self):
         pairs_dir = self.dir / "pairs"
         write_pairs(pairs_dir, sel=12, held=metagrader.MIN_HELDOUT_PAIRS)
@@ -343,6 +417,13 @@ class Grading(Scratch):
         self.assertEqual(cand, [("a", "a"), ("a", "b")])
         self.assertEqual(inc, [("a", "a"), ("tie", "b")])
         self.assertEqual(metagrader.accuracy(inc)["pairs"], 2)
+
+    def test_select_stops_when_every_incumbent_comparison_is_skipped(self):
+        pairs_dir = self.dir / "pairs"
+        write_pairs(pairs_dir, sel=2, held=1)
+        with mock.patch.object(metagrader, "run_incumbent", lambda *a: [metagrader.SKIPPED] * 2):
+            with self.assertRaises(metagrader.MetagraderError):
+                metagrader.select(REPO / "evals", REPO / "brain", pairs_dir, [GOOD], self.dir / "out", self.ask)
 
     def test_propose_keeps_only_valid_programs(self):
         pairs_dir = self.dir / "pairs"

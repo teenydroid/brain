@@ -159,14 +159,18 @@ class XApi:
         query: Sequence[tuple[str, str]] = (),
         body: Any = None,
         user: bool = False,
+        token: str | None = None,
     ) -> Json:
         """Sends one request and reads its JSON object. `path` starts with
         `/2/`. `user` signs as the account; otherwise the app bearer is used
-        when there is one."""
+        when there is one. `token`, an OAuth 2.0 user token (oauth2.py), is
+        used instead of both: the X Chat API takes nothing else."""
         url = self._base + path
         if query:
             url += "?" + "&".join(f"{percent_encode(k)}={percent_encode(v)}" for k, v in query)
-        if not user and self._bearer:
+        if token:
+            authorization = f"Bearer {token}"
+        elif not user and self._bearer:
             authorization = f"Bearer {self._bearer}"
         else:
             authorization = self._oauth.header(method, url)

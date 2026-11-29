@@ -36,7 +36,7 @@ from teeny_hands import hand  # noqa: E402
 STUB_SPINE = r"""#!/usr/bin/env python3
 import http.server, json, os, signal, sys, threading, time
 env = {k: os.environ.get(k) for k in ("TEENY_ROOT", "OPENHUMAN_WORKSPACE", "TEENY_STATE", "TEENY_SECRETS",
-                                      "TEENY_STORAGE", "OPENHUMAN_CORE_PORT", "DRY_RUN", "SPINE_LAB",
+                                      "TEENY_STORAGE", "OPENHUMAN_CORE_PORT", "OPENCLAW_GATEWAY_PORT", "DRY_RUN", "SPINE_LAB",
                                       "SPINE_LAB_EDIT", "GITHUB_TOKEN", "CORTEX_API_URL")}
 with open(os.environ["FAKE_SPINE_LOG"], "a") as fh:
     fh.write(json.dumps({"pid": os.getpid(), "at": time.time(), **env}) + "\n")
@@ -238,6 +238,9 @@ class LabSpine(LabCase):
             self.assertEqual(env["TEENY_STATE"], str(folder / "state"))
             self.assertEqual(env["TEENY_STORAGE"], str(folder / "storage.db"))
             self.assertEqual((env["DRY_RUN"], env["SPINE_LAB"], env["SPINE_LAB_EDIT"]), ("1", "1", None))
+            # Its own gateway, never the live core's default 18789 (2026-11-28).
+            self.assertEqual(env["OPENCLAW_GATEWAY_PORT"], str(self.port + lab.GATEWAY_OFFSET))
+            self.assertNotEqual(env["OPENCLAW_GATEWAY_PORT"], "18789")
             self.assertIsNone(env["GITHUB_TOKEN"])  # nothing of the live box's keys
             secrets = folder / "secrets"
             self.assertEqual((secrets / "teeny.env").read_text().strip().splitlines()[-1], "DRY_RUN=1")

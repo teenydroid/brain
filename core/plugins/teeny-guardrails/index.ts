@@ -15,9 +15,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
-import { maskSecrets, picturePaths, savePicture } from "./browser.js";
+import { keepPagePicture, maskSecrets, PICTURED_ACTIONS, picturePaths, savePicture } from "./browser.js";
 import { Guardrails } from "./guard.js";
 import { parsePolicy } from "./policy.js";
+import { threadContext, wakeContext } from "./wake.js";
 
 export const PLUGIN_ID = "teeny-guardrails";
 
@@ -61,12 +62,34 @@ export default definePluginEntry({
 
     api.on(
       "after_tool_call",
-      (event) => {
+      (event, ctx) => {
+        const tool = event.toolName.toLowerCase();
+        // A native playbook's hand that refused (exit 2) gives its day's reservation back (native.ts). Observation
+        // only: the count and the lock are taken in before_tool_call, and a lost hook leaves the count where it was.
+        if (tool === "exec") {
+          const runId = event.runId ?? ctx.runId;
+          guard?.observe({ toolName: event.toolName, params: (event.params ?? {}) as Record<string, unknown>, result: event.result }, { ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(runId ? { runId } : {}) });
+          return;
+        }
         const policy = guard?.policy;
-        if (!policy?.picturesDir || event.toolName.toLowerCase() !== "browser") return;
-        if ((event.params as { action?: unknown } | undefined)?.action !== "screenshot") return;
+        if (!policy?.picturesDir || tool !== "browser" || !guard) return;
+        const params = (event.params ?? {}) as { action?: unknown; targetId?: unknown; request?: { targetId?: unknown } };
+        // The operator's browser: a picture of the page after each open and each act, taken here, as OpenHuman's
+        // browser did. Detached, so the agent's next step never waits for it; never of a page a password was typed into.
+        const profile = ctx.agentId ? policy.agents[ctx.agentId]?.browser?.profile : undefined;
+        const cdpUrl = profile ? policy.pictureCdp?.[profile] : undefined;
+        if (cdpUrl) {
+          if (typeof params.action !== "string" || !PICTURED_ACTIONS.includes(params.action)) return;
+          const target = typeof params.targetId === "string" ? params.targetId : typeof params.request?.targetId === "string" ? params.request.targetId : undefined;
+          const tabs = policy.openclaw && profile ? { ...policy.openclaw, profile } : undefined;
+          void keepPagePicture({ cdpUrl, targetId: target, dir: policy.picturesDir, keep: policy.picturesKeep, state: guard.browserState, denyFile: policy.browserDenyFile, ...(tabs ? { tabs } : {}) }).catch((e: unknown) => {
+            api.logger.debug?.(`teeny-guardrails: no picture of the page: ${e instanceof Error ? e.message : String(e)}`);
+          });
+          return;
+        }
+        if (params.action !== "screenshot") return;
         // Never keep a picture of a page a password was just typed into.
-        if (guard && guard.browserState.secrets.size > 0) return;
+        if (guard.browserState.secrets.size > 0) return;
         for (const path of picturePaths(event.result)) {
           try {
             savePicture(policy.picturesDir, path, policy.picturesKeep);
@@ -75,8 +98,22 @@ export default definePluginEntry({
           }
         }
       },
-      { matcher: ["browser"] },
+      { matcher: ["browser", "exec"] },
     );
+
+    api.on("before_prompt_build", async (_event, ctx) => {
+      const queue = await wakeContext(guard?.policy.wakeContext, ctx.agentId, undefined, (line) => api.logger.info(line));
+      if (queue) guard?.blockGiven({ ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) });
+      // An X reply turn: the thread it is in, from the ledgers (bin/x-thread), keyed on the session's conversation.
+      const thread = queue ? undefined : await threadContext(guard?.policy.threadContext, ctx.agentId, ctx.sessionKey, undefined, (line) => api.logger.info(line));
+      const block = queue ?? thread;
+      return block ? { prependContext: block } : undefined;
+    });
+
+    // The run is over: its lock is released and its record written (native.ts).
+    api.on("agent_end", (event, ctx) => {
+      guard?.runEnded(event, { ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) });
+    });
 
     // Last: the hooks above are registered. The core's supervisor stops a Gateway that has not written this
     // (an agent's exec runs with OpenClaw's own check off, so a Gateway without the gate must not serve).

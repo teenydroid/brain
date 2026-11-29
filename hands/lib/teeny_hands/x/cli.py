@@ -35,12 +35,20 @@ and are safe to expose to a drafting agent; acting verbs (A) only go through
   J  ingest [--max N] [--no-offer] [--poll]   queued mentions screened and offered; X's timeline read once a day, or now with --poll
   J  mentions [--status S]  the mentions queue
   J  mark ID --status S [--note T]   what became of a mention after its draft
+  J  skip-unreplyable       offered mentions with no @tag in their text (X refuses a reply), marked skipped
   J  requests [--max N]     asks to build something in the stored mentions, into build_requests
   J  metrics refresh        own posts and replies due a checkpoint (1h, 24h, 72h) into x_post_metrics
   R  metrics list [--days N]  the latest row per own post measured in the last N days (7)
   O  twitr-connect HANDLE   start linking HANDLE to the wallet on twitr.sh: a link for the operator
   O  twitr-accounts         the X accounts linked to the wallet on twitr.sh
   O  subscribe --webhook-id ID [--confirm]   subscribe the webhook to the X Activity events it reads
+  A  dm-send                stdin {"conversation_id", "text", "reply_to"?, "via"?}: one DM, encrypted, only into a
+                            conversation the other person wrote in (never cold), guarded and capped (x/dms.py)
+  J  dms [list|ingest|pending] [--status S] [--poll] [--limit N]
+                            the DM queue; decrypt, screen and queue new DMs; the conversations waiting for their thread
+  J  dm-mark                stdin {"conversation_id", "event_ids", "status", "note"?, "echoed"?}: what a thread did
+  O  dm-connect [--redirect-uri U]   start a fresh OAuth 2.0 authorization for DMs: a link for the operator
+  O  dm-callback URL        finish it with the address X sent the operator back to
 
 Job verbs (J) keep the mentions queue. They answer nobody, but they write
 state and call the core, so no drafting agent is given them. Operator verbs
@@ -54,7 +62,7 @@ import argparse
 from typing import Any, Mapping
 
 from .. import hand
-from . import cache, media, mentions, metrics, peers, publish, twitr, webhook
+from . import cache, dms, media, mentions, metrics, oauth2, peers, publish, twitr, webhook
 from .client import MAX_USER_IDS, number_setting
 from .model import SearchOptions
 
@@ -161,6 +169,10 @@ def _mark(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
     return mentions.mark(args.id, args.status, args.note)
 
 
+def _skip_unreplyable(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
+    return mentions.skip_unreplyable()
+
+
 def _requests(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
     return mentions.note_requests(args.max)
 
@@ -234,6 +246,30 @@ def _twitr_connect(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
 
 def _twitr_accounts(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
     return twitr.TwitrApi.from_settings().accounts()
+
+
+def _dm_send(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
+    return dms.send(body)
+
+
+def _dm_mark(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
+    return dms.mark(body)
+
+
+def _dms(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
+    if args.action == "ingest":
+        return dms.ingest(poll=args.poll)
+    if args.action == "pending":
+        return dms.pending(limit=min(args.limit, 20))
+    return dms.messages(status=args.status, limit=args.limit)
+
+
+def _dm_connect(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
+    return oauth2.connect(args.redirect_uri)
+
+
+def _dm_callback(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
+    return oauth2.callback(args.url)
 
 
 def _max(value: str) -> int:
@@ -319,6 +355,7 @@ def parser() -> argparse.ArgumentParser:
     marking.add_argument("id")
     marking.add_argument("--status", required=True, choices=mentions.MARKS)
     marking.add_argument("--note", default=None)
+    verb("skip-unreplyable", _skip_unreplyable, "offered mentions X would refuse a reply to (no tag in text), marked skipped")
     noting = verb("requests", _requests, "asks to build something in the stored mentions, into build_requests")
     noting.add_argument("--max", type=_bounded_scan, default=200)
     measuring = verb("metrics", _metrics, "how the account's own posts and replies landed")
@@ -329,6 +366,15 @@ def parser() -> argparse.ArgumentParser:
     subscribing = verb("subscribe", _subscribe, "subscribe the webhook to the X Activity events it reads")
     subscribing.add_argument("--webhook-id", required=True)
     subscribing.add_argument("--confirm", action="store_true")
+    verb("dm-send", _dm_send, "one DM, only into a conversation the other person wrote in (JSON on stdin)", body=True)
+    verb("dm-mark", _dm_mark, "what a DM thread did with its messages (JSON on stdin)", body=True)
+    listing_dms = verb("dms", _dms, "the DM queue; ingest decrypts and screens new DMs; pending is what threads answer")
+    listing_dms.add_argument("action", nargs="?", choices=("list", "ingest", "pending"), default="list")
+    listing_dms.add_argument("--status", choices=dms.STATUSES, default=None)
+    listing_dms.add_argument("--poll", action="store_true", help="read each conversation's newest events now")
+    listing_dms.add_argument("--limit", type=_max, default=50)
+    verb("dm-connect", _dm_connect, "start a fresh OAuth 2.0 authorization for DMs").add_argument("--redirect-uri")
+    verb("dm-callback", _dm_callback, "finish the authorization with the address X redirected to").add_argument("url")
     return root
 
 
