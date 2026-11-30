@@ -33,6 +33,11 @@ export interface ExecPolicy {
   writers: string[];
   /** Programs that build or fetch (git, npm, make ...): allowed by name, their path arguments read-checked. */
   tools: string[];
+  /**
+   * Absolute paths of interpreters this agent may run, by exactly that path (/opt/ml/bin/python, a venv's python in
+   * its home): judged as a tool, their path arguments read-checked. Absent: none.
+   */
+  interpreters?: string[];
 }
 
 export interface BrowserPolicy {
@@ -170,6 +175,9 @@ export function parsePolicy(config: unknown): GuardrailsPolicy {
       if (typeof e !== "object" || e === null || typeof e.hands !== "boolean") throw new Error(`teeny-guardrails: agents.${id}.exec.hands must be a boolean`);
       for (const k of ["handsDeny", "teenyBins", "readOnly", "writers", "tools"]) {
         if (!isStringArray(e[k])) throw new Error(`teeny-guardrails: agents.${id}.exec.${k} must be a list`);
+      }
+      if (e.interpreters !== undefined && (!isStringArray(e.interpreters) || !e.interpreters.every((x) => x.startsWith("/")))) {
+        throw new Error(`teeny-guardrails: agents.${id}.exec.interpreters must be a list of absolute paths`);
       }
       if (e.native !== undefined) parseNative(id, e.native);
     }
