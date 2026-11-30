@@ -246,17 +246,31 @@ def _key(rel: str, text: str) -> str:
     return hashlib.sha256(f"{rel}\0{text}".encode("utf-8")).hexdigest()
 
 
+#: How long the guard's pass on a waiting piece holds: past this it is
+#: screened again, under whatever rules the guard has by then.
+APPROVAL_SECS = 24 * 3600
+
+
 def _cached(folder: Path, rel: str, text: str) -> str | None:
-    """What the guard made of TEXT at REL on an earlier run, if it passed it."""
+    """What the guard made of TEXT at REL on an earlier run, if it passed it
+    within APPROVAL_SECS."""
+    path = folder / f"{_key(rel, text)}.txt"
     try:
-        return (folder / f"{_key(rel, text)}.txt").read_text(encoding="utf-8")
+        if hand.now() - path.stat().st_mtime > APPROVAL_SECS:
+            return None
+        return path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return None
 
 
 def _cache(folder: Path, rel: str, text: str, screened: str) -> None:
+    """Written whole or not at all: an interrupted write leaves no approval."""
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{_key(rel, text)}.txt").write_text(screened, encoding="utf-8")
+    path = folder / f"{_key(rel, text)}.txt"
+    tmp = folder / f".{path.name}.tmp"
+    tmp.write_text(screened, encoding="utf-8")
+    os.utime(tmp, (hand.now(), hand.now()))
+    tmp.replace(path)
 
 
 def _prune(folder: Path, keep: set[str]) -> None:
@@ -268,6 +282,8 @@ def _prune(folder: Path, keep: set[str]) -> None:
     for path in found:
         if path.stem not in keep:
             path.unlink(missing_ok=True)
+    for path in folder.glob(".*.tmp"):  # a write that never finished
+        path.unlink(missing_ok=True)
 
 
 def screens() -> int:
