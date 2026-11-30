@@ -64,9 +64,10 @@ the operator's notes and the inbox pass:
 - how many replies and operator notes wait.
 
 The wake's kind follows: `owed`, `work` or `quiet`. A quiet wake is told so
-in plain words, with how many quiet wakes ran in a row. It writes one
-journal line and ends, or on the third in a row starts a project, as
-`brain/agents/mind.md` says. The last wake is kept in
+in plain words, with how many quiet wakes ran since its last project. It
+writes one journal line and ends, or on the third starts a project, as
+`brain/agents/mind.md` says. The count starts again after that wake, so a
+long quiet stretch goes end, end, project, end, end, project. The last wake is kept in
 `state/wake/digest.json`, outside the mind's home, so the mind cannot move
 it. Under `state/home/` the digest never follows a link, and only names,
 times and the mind's own one-line `what` fields reach the block, at most

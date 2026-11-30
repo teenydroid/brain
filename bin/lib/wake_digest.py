@@ -22,8 +22,10 @@ bin/lib/reply_pass.py puts the answer in front of each mind turn:
 
 The wake's kind follows: `owed` (replies or operator notes wait), `work`
 (something above changed or is due), or `quiet` (nothing did). A quiet wake
-is told so in plain words, with how many quiet wakes ran in a row, so it can
-end in a call or two, or start a project on the third, as mind.md says.
+is told so in plain words, with how many quiet wakes ran since its last
+project, so it can end in a call or two, or start a project on the third, as
+mind.md says. The count starts again after that third wake, so a long quiet
+stretch goes end, end, project, end, end, project.
 
 The last wake is state/wake/digest.json, outside the mind's home: the mind
 cannot move it. Everything under state/home/ is read without following a
@@ -54,6 +56,8 @@ MAX_CHARS = 800
 MAX_BYTES = 64 * 1024
 #: How many names of each kind are listed before "and N more".
 SHOWN = 4
+#: The quiet wake that starts a project (mind.md: "Two in a row: the third starts a project").
+PROJECT_EVERY = 3
 #: How long one listed name or `what` runs.
 NAME_CHARS = 60
 #: Babysitter writes that are about the pull request itself, not the deploy.
@@ -293,7 +297,9 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
     streak = int(last.get("quiet_streak") or 0) + 1 if kind == "quiet" else 0
     digest = Digest(kind=kind, since=since, quiet_streak=streak, new_notes=new_notes, due_checks=due,
                     unblocked=unblocked, soonest_until=soonest, pr_activity=activity, owed=owed)
-    record = {"at": now, "kind": kind, "quiet_streak": streak, "inbox": notes}
+    # The wake told to start a project starts the count again, or every quiet
+    # wake after the third would be a project wake too.
+    record = {"at": now, "kind": kind, "quiet_streak": 0 if streak >= PROJECT_EVERY else streak, "inbox": notes}
     return digest, record
 
 
@@ -315,11 +321,11 @@ def render(d: Digest, now: float, limit: int = MAX_CHARS) -> str:
                      "no babysitter activity on pull requests.")
         if d.soonest_until:
             lines.append(f"Soonest blocked until: {d.soonest_until}.")
-        if d.quiet_streak >= 3:
-            lines.append(f"Quiet wakes in a row: {d.quiet_streak}. Your rule: the third starts a project. Pick one from "
+        if d.quiet_streak >= PROJECT_EVERY:
+            lines.append(f"Quiet wakes since your last project: {d.quiet_streak}. Your rule: the third starts a project. Pick one from "
                          "notes/PROJECTS.md and do a real piece of it.")
         else:
-            lines.append(f"Quiet wakes in a row: {d.quiet_streak}. Do not re-read your notes, the ledger or "
+            lines.append(f"Quiet wakes since your last project: {d.quiet_streak}. Do not re-read your notes, the ledger or "
                          "`bin/teeny pulse` to confirm this: write one journal line `nothing to do: <what you wait on>` "
                          "and end the wake.")
     else:

@@ -87,17 +87,27 @@ class Kinds(Scratch):
         text = self.wake()
         self.assertIn("Nothing new", text)
         self.assertIn("nothing to do:", text)
-        self.assertIn("Quiet wakes in a row: 2", text, "the first wake on record found nothing too")
+        self.assertIn("Quiet wakes since your last project: 2", text, "the first wake on record found nothing too")
         self.assertIn("(60 min ago)", text)
         self.assertLessEqual(len(text), wd.MAX_CHARS)
 
     def test_the_third_quiet_wake_in_a_row_is_told_to_start_a_project(self):
-        for i in range(3, 0, -1):
+        for i in range(2, 0, -1):
             self.wake(at=NOW - i * 3600)
         text = self.wake()
-        self.assertIn("Quiet wakes in a row: 4", text)
+        self.assertIn("Quiet wakes since your last project: 3", text)
         self.assertIn("starts a project", text)
         self.assertNotIn("end the wake", text)
+
+    def test_a_long_quiet_stretch_starts_a_project_every_third_wake(self):
+        # Without the restart every quiet wake after the third was told to
+        # start a project, so a quiet day cost nearly what it did before.
+        told = []
+        for i in range(9, 0, -1):
+            text = self.wake(at=NOW - i * 3600)
+            told.append("project" if "starts a project" in text else "end")
+        self.assertEqual(told, ["end", "end", "project"] * 3)
+        self.assertEqual(wd.load_last()["quiet_streak"], 0)
 
     def test_waiting_replies_make_it_owed_and_reset_the_streak(self):
         self.wake(at=NOW - 7200)
