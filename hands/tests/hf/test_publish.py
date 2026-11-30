@@ -249,6 +249,18 @@ class ReviewFixesTest(Scratch):
         self.assertEqual(self.release()[1]["rule"], "cap")
         self.assertEqual(self.fakes.uploads(), [])
 
+    def test_a_lowered_cap_holds_the_releases_already_queued(self):
+        self.configure(HF_UPLOADS_PER_DAY="3", HF_REPOS="embryo,fetus")
+        self.bundle()
+        self.bundle(name="fetus")
+        self.publish()
+        self.publish(repo="fetus", dir="fetus")
+        self.configure(HF_UPLOADS_PER_DAY="1", HF_REPOS="embryo,fetus")
+        self.assertEqual(self.release()[1]["released"], 1)
+        code, out = self.release()
+        self.assertEqual((code, out["released"]), (0, None), out)
+        self.assertEqual(len(self.fakes.uploads()), 1)
+
     def test_a_release_queued_for_a_repo_since_removed_is_not_uploaded(self):
         self.bundle()
         self.publish()

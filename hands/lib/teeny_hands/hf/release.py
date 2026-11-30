@@ -330,6 +330,16 @@ def release() -> Json:
             conn.close()
         if found is None:
             return {"released": None}
+        cap = uploads_per_day()
+        if cap > 0:
+            conn = _db()
+            try:
+                sent = conn.execute("SELECT COUNT(*) FROM hf_releases WHERE at >= ? AND status = 'uploaded'",
+                                    (hand.day_start(),)).fetchone()[0]
+            finally:
+                conn.close()
+            if sent >= cap:  # the cap was lowered after these were queued: they wait, unsent
+                return {"released": None, "held": f"today's {cap} model release(s) are spent (HF_UPLOADS_PER_DAY)"}
         row = dict(found)
         staged = staging(row["id"])
         try:
