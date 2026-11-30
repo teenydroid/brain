@@ -2005,13 +2005,43 @@ class NotesAppendTest(BrokerCase):
 
     def test_two_overlapping_wakes_appending_at_once_both_land_intact(self):
         texts = [f"wake {w} entry {i} " + (chr(65 + w) * 6000) for w in range(2) for i in range(12)]
-        procs = [subprocess.Popen([str(self.home / "bin" / "teeny"), "journal", t], stdout=subprocess.PIPE,
+        # LEARNINGS, not the journal: the journal refuses a loop of near-identical entries.
+        procs = [subprocess.Popen([str(self.home / "bin" / "teeny"), "note", json.dumps({"file": "LEARNINGS", "text": t})],
+                                  stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, env={"PATH": os.environ["PATH"]}) for t in texts]
         for proc in procs:
             out, err = proc.communicate(timeout=60)
             self.assertEqual(proc.returncode, 0, out + err)
-        got = [b for _, b in self.entries((self.notes / "JOURNAL.md").read_text())]
+        got = [b for _, b in self.entries((self.notes / "LEARNINGS.md").read_text())]
         self.assertEqual(sorted(got), sorted(texts))
+
+    def test_a_journal_entry_that_repeats_the_last_one_is_refused_and_writes_nothing(self):
+        # 2026-11-30 00:00 UTC: a finished wake wrote "quiet wake complete / final / end / done" 160 times.
+        self.assertEqual(self.client("journal", "quiet wake complete: nothing to do, waiting on the cap").returncode, 0)
+        before = (self.notes / "JOURNAL.md").read_text()
+        for again in ("quiet wake complete: nothing to do, waiting on the cap", "Quiet wake complete. Nothing to do; waiting on the cap!",
+                      "quiet wake complete: nothing to do, waiting on the cap. final"):
+            proc = self.client("journal", again)
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            answer = json.loads(proc.stdout)
+            self.assertEqual(answer["status"], "refused")
+            self.assertIn("end the turn", answer["reason"])
+        self.assertEqual((self.notes / "JOURNAL.md").read_text(), before)
+        # A different entry still lands, and the same words in another notes file are not a loop.
+        self.assertEqual(self.client("journal", "picked the follower-quality thread").returncode, 0)
+        for _ in range(2):
+            proc = self.client("note", json.dumps({"file": "LEARNINGS", "text": "same note"}))
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_a_burst_of_journal_entries_in_a_minute_is_refused_even_when_each_one_differs(self):
+        words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima"]
+        for w in words:
+            proc = self.client("journal", f"step {w}: " + w * 20)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        proc = self.client("journal", "a thirteenth, quite different line about wallets")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("within 60 seconds", json.loads(proc.stdout)["reason"])
+        self.assertEqual(len(self.entries((self.notes / "JOURNAL.md").read_text())), 12)
 
     def test_a_path_an_unknown_name_or_a_bad_entry_is_refused_and_writes_nothing(self):
         outside = self.scratch / "outside.md"
