@@ -147,10 +147,12 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual((book["output"], book["max_per_day"]), ("post", 1))
         self.assertEqual([i["name"] for i in book["inputs"]][0], "slot")
         self.assertTrue(book["inputs"][0]["required"])
+        # A quote counts in the quote lane, not as an original: no builders search, no quote_of.
+        self.assertNotIn("builders", [i["name"] for i in book["inputs"]])
         path = BRAIN / "playbooks" / "evening.md"
         text = path.read_text()
         self.assertLess(len(text), 4000)
-        for rule in ("last 3 hours", "last 20 originals", '"quote_of"', "Pick the format my last evening post did not use"):
+        for rule in ("last 3 hours", "last 20 originals", "never a quote of someone's post", "never a thread"):
             self.assertIn(rule, text, rule)
 
     def test_the_old_x_slots_are_kept_switched_off(self):
