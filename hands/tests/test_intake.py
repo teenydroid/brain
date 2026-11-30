@@ -178,7 +178,8 @@ class IntakeTest(unittest.TestCase):
         # The replaced jobs are gone from cron: their slots are the studio's,
         # and each studio job names the old playbook it runs with STUDIO=0.
         # brief and peer-quote were taken out of cron on 2026-11-27 (the operator's call).
-        for gone in ("brief", "peer-quote", "episode", "goals", "giveaway-plan", "reddit-browse"):
+        # goals came back on 2026-11-30 (#708, test_goals_daily).
+        for gone in ("brief", "peer-quote", "episode", "giveaway-plan", "reddit-browse"):
             self.assertNotIn(gone, jobs)
         for gone in ("x-quote", "morning", "take", "show", "growth"):
             self.assertNotIn(gone, jobs)

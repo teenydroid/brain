@@ -301,6 +301,15 @@ tz = "Asia/Kolkata"
 command = "bin/act speculate"
 catch_up = true
 
+# Sets a goal each morning when none is open (brain/playbooks/goals.md), after
+# goals-check's hourly run has failed any goal past its deadline, so a failed
+# goal is replaced the same day.
+[jobs.goals]
+schedule = "10 6 * * *"
+tz = "Asia/Kolkata"
+command = "bin/act goals"
+catch_up = true
+
 # --- the pipelines that are yours to move (docs/mind.md) ---------------------------
 #
 # Until 2026-11-22 (the dreams, the episode, the prune) and 2026-11-23
