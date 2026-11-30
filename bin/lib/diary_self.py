@@ -1,13 +1,24 @@
-"""The files I rewrite myself, in public: my mind's notes and skills, and any
-page OpenClaw keeps for an agent, published to the diary repository's
-`self/` beside the receipts, so its history shows how I change.
+"""The files I rewrite myself, in public: my mind's working notes, its model
+work and skills, and any page OpenClaw keeps for an agent, published to the
+diary repository's `self/` beside the receipts, so its history shows how I
+change and anyone can read along as I work.
 
 bin/lib/receipts.py calls `add(root, live, check_secrets, repo, commit)` on
-the checkout it is about to push (or on the preview folder). It mirrors:
+the checkout it is about to push (or on the preview folder): twice a day
+with the receipts, and every hour on its own (`bin/receipts self`). It
+mirrors:
 
-    self/notes/<NAME>.md              state/home/notes/<NAME>.md, for NAME in
-                                      NOTES (not the journal, the inbox,
-                                      drafts, patches or backups)
+    self/notes/<path>                 state/home/notes/<path>: my mind's whole
+                                      working folder, the journal, the inbox
+                                      and its done/, the outbox and drafts,
+                                      two folders deep. Not the backups
+                                      (*.bak*, *.before-*), not .keep/ or any
+                                      folder starting with a dot, not
+                                      compiled files
+    self/models/<name>/<file>         state/home/work/models/<name>/<file>:
+                                      the notes, logs, loss curves, scripts
+                                      and data/MANIFEST.json of each model I
+                                      train. Never the weights or the data
     self/skills/INDEX.md              state/home/skills/INDEX.md
     self/skills/<name>/SKILL.md       state/home/skills/<name>/SKILL.md
     self/workspaces/<agent>/<FILE>    state/openclaw/workspaces/<agent>/<FILE>,
@@ -20,16 +31,23 @@ and, live, commits what changed as one commit, `self: 2026-11-28 (+1 ~3 -0)`.
 A run with nothing changed makes no commit. A source that is gone is
 removed from self/.
 
+A text file longer than the guard judges in one piece (PART_UNITS, under the
+github surface's 20,000) is published in parts at line ends,
+`JOURNAL.part-001.md`, `JOURNAL.part-002.md`, …; the journal only grows, so
+only its last part changes. Any other file that long is left out.
+
 Each file takes the memory page's road (bin/lib/diary_memory.py): code
 redacts it (chat ids, email addresses, foreign wallet addresses, URL
 queries, links off the guard's allowlist), the receipts' secret gate checks
 it, and the guard screens it (surface github, the model judge included).
-A file the gate or the guard stops is withheld: its last published copy
-stays as it was, and it is tried again next run (the file is my own and
-changes; nothing is remembered about it). Only plain files are read, never
-through a link, each at most MAX_BYTES. Under DRY_RUN (the preview) the
-files are redacted but not screened, marked `would_screen`. Off unless
-DIARY_SELF=1 in secrets/teeny.env: it publishes in public.
+A file whose redacted text is already what self/ holds is not screened
+again; at most DIARY_SELF_SCREENS files are screened a run, and the rest
+wait for the next. A file the gate or the guard stops is withheld: its last
+published copy stays as it was, and it is tried again next run (the file is
+my own and changes; nothing is remembered about it). Only plain files are
+read, never through a link, each at most MAX_BYTES. Under DRY_RUN (the
+preview) the files are redacted but not screened, marked `would_screen`.
+Off unless DIARY_SELF=1 in secrets/teeny.env: it publishes in public.
 """
 
 from __future__ import annotations
@@ -48,12 +66,29 @@ Json = dict[str, Any]
 
 FLAG = "DIARY_SELF"
 SELF_DIR = "self"
-#: The notes files my mind distils and keeps (brain/agents/mind.md).
+#: The notes files my mind distils and keeps (brain/agents/mind.md); always
+#: mirrored when present, whatever their folder holds besides.
 NOTES = ("SELF", "MEMORY", "LEARNINGS", "CHECKS", "PROJECTS")
+#: The kinds of working file mirrored from notes/ and work/models/.
+WORK_SUFFIXES = (".md", ".txt", ".csv", ".log", ".py", ".toml", ".yml", ".yaml", ".json", ".patch")
+#: The kinds that may be split into parts; any other kind over PART_UNITS is left out.
+PART_SUFFIXES = (".md", ".txt", ".csv", ".log")
+#: How deep under notes/ the mirror reads: notes/inbox/done/ is two folders down.
+NOTES_DEPTH = 2
 #: The pages OpenClaw lets an agent rewrite in its workspace.
 WORKSPACE_FILES = ("SOUL.md", "MEMORY.md", "IDENTITY.md", "USER.md")
-MAX_BYTES = 256 * 1024
+#: The largest file read; the journal is about half of this.
+MAX_BYTES = 1024 * 1024
+#: The longest piece published whole, in UTF-16 code units: under the guard's
+#: 20,000 for a github body (teeny_hands/guard/gate.py LIMITS), with room for
+#: what redaction adds.
+PART_UNITS = 18_000
+#: A folder's name: lowercase, as a skill or an agent is named.
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+#: A working file's or folder's name: no leading dot, nothing a path could abuse.
+FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+#: Copies my mind keeps of a file before it rewrites it.
+BACKUP = re.compile(r"\.bak|\.before-|\.orig$|~$")
 
 
 def enabled() -> bool:
@@ -77,21 +112,45 @@ def _read(path: Path) -> str | None:
             return None
 
 
-def _dirs(folder: Path) -> list[Path]:
+def _dirs(folder: Path, name: re.Pattern[str] = NAME) -> list[Path]:
     """FOLDER's own subfolders with a plain name, never through a link."""
     try:
-        return sorted(p for p in folder.iterdir() if NAME.fullmatch(p.name) and p.is_dir() and not p.is_symlink())
+        return sorted(p for p in folder.iterdir() if name.fullmatch(p.name) and p.is_dir() and not p.is_symlink())
     except OSError:
         return []
 
 
+def _files(folder: Path) -> list[Path]:
+    """FOLDER's own working files: a plain name of a WORK_SUFFIXES kind, not
+    a backup, not a link."""
+    try:
+        found = sorted(folder.iterdir())
+    except OSError:
+        return []
+    return [p for p in found if FILE_NAME.fullmatch(p.name) and p.suffix.lower() in WORK_SUFFIXES
+            and not BACKUP.search(p.name) and not p.is_symlink() and p.is_file()]
+
+
+def _tree(folder: Path, rel: str, depth: int, out: dict[str, Path]) -> None:
+    for path in _files(folder):
+        out[f"{rel}/{path.name}"] = path
+    if depth > 0:
+        for sub in _dirs(folder, FILE_NAME):
+            _tree(sub, f"{rel}/{sub.name}", depth - 1, out)
+
+
 def sources() -> dict[str, Path]:
-    """Where each file under self/ comes from."""
+    """Where each file under self/ comes from (before any is split into parts)."""
     state = hand.state_dir()
     home = state / "home"
     out: dict[str, Path] = {}
+    _tree(home / "notes", f"{SELF_DIR}/notes", NOTES_DEPTH, out)
     for name in NOTES:
         out[f"{SELF_DIR}/notes/{name}.md"] = home / "notes" / f"{name}.md"
+    for model in _dirs(home / "work" / "models", FILE_NAME):
+        for path in _files(model):
+            out[f"{SELF_DIR}/models/{model.name}/{path.name}"] = path
+        out[f"{SELF_DIR}/models/{model.name}/data/MANIFEST.json"] = model / "data" / "MANIFEST.json"
     out[f"{SELF_DIR}/skills/INDEX.md"] = home / "skills" / "INDEX.md"
     for skill in _dirs(home / "skills"):
         out[f"{SELF_DIR}/skills/{skill.name}/SKILL.md"] = skill / "SKILL.md"
@@ -99,6 +158,47 @@ def sources() -> dict[str, Path]:
         for name in WORKSPACE_FILES:
             out[f"{SELF_DIR}/workspaces/{agent.name}/{name}"] = agent / name
     return out
+
+
+def units(text: str) -> int:
+    """TEXT's length as the guard counts it: UTF-16 code units."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def parts(rel: str, text: str) -> list[tuple[str, str]]:
+    """(path, text) to publish for one file: itself when it fits in
+    PART_UNITS, else pieces cut at line ends (a line longer than a piece is
+    cut where it must be) named <stem>.part-NNN<suffix>; [] for a file too
+    long whose kind is not split."""
+    if units(text) <= PART_UNITS:
+        return [(rel, text)]
+    stem, dot, suffix = rel.rpartition(".")
+    if not dot or f".{suffix.lower()}" not in PART_SUFFIXES or "/" in suffix:
+        return []
+    pieces: list[str] = []
+    current: list[str] = []
+    size = 0
+    for line in text.splitlines(keepends=True):
+        while units(line) > PART_UNITS:
+            cut = PART_UNITS // 2  # a character is at most two units
+            head, line = line[:cut], line[cut:]
+            if current:
+                pieces.append("".join(current))
+                current, size = [], 0
+            pieces.append(head)
+        if size + units(line) > PART_UNITS and current:
+            pieces.append("".join(current))
+            current, size = [], 0
+        current.append(line)
+        size += units(line)
+    if current:
+        pieces.append("".join(current))
+    return [(f"{stem}.part-{i:03d}.{suffix}", piece) for i, piece in enumerate(pieces, 1)]
+
+
+def screens() -> int:
+    """How many files one run may hand the guard's judge."""
+    return hand.number("DIARY_SELF_SCREENS", 60, 0, 1000)
 
 
 def _screen(text: str, repo: str, path: str) -> Json:
@@ -140,33 +240,39 @@ def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str 
     wanted = sources()
     before = _published(root)
     kept: set[str] = set()
-    for rel, source in sorted(wanted.items()):
-        text = _read(source)
-        if text is None or not text.strip():
+    budget = screens()
+    for source_rel, source in sorted(wanted.items()):
+        whole = _read(source)
+        if whole is None or not whole.strip():
             continue
-        text = diary_memory.redact(text)
-        try:
-            check_secrets("\n".join("+" + line for line in text.splitlines()))
-        except hand.Refused:
-            out["withheld"].append({"path": rel, "why": "secret"})
-            kept.add(rel)
-            continue
-        if live:
-            screened = _screen(text, repo, rel)
-            if screened["kind"] != "allow":
-                out["withheld"].append({"path": rel, "why": screened["kind"],
-                                        **({"category": screened["category"]} if screened.get("category") else {})})
+        for rel, text in parts(source_rel, diary_memory.redact(whole)):
+            try:
+                check_secrets("\n".join("+" + line for line in text.splitlines()))
+            except hand.Refused:
+                out["withheld"].append({"path": rel, "why": "secret"})
                 kept.add(rel)
                 continue
-            text = screened["text"]
-        target = root / rel
-        kept.add(rel)
-        old = target.read_text(encoding="utf-8") if target.is_file() and not target.is_symlink() else None
-        if old == text:
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-        out["added" if old is None else "changed"].append(rel)
+            target = root / rel
+            old = target.read_text(encoding="utf-8") if target.is_file() and not target.is_symlink() else None
+            kept.add(rel)
+            if old == text:
+                continue  # already published as it is: screened when it went out
+            if live:
+                if budget <= 0:
+                    out["withheld"].append({"path": rel, "why": "deferred"})
+                    continue
+                budget -= 1
+                screened = _screen(text, repo, rel)
+                if screened["kind"] != "allow":
+                    out["withheld"].append({"path": rel, "why": screened["kind"],
+                                            **({"category": screened["category"]} if screened.get("category") else {})})
+                    continue
+                text = screened["text"]
+                if old == text:
+                    continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            out["added" if old is None else "changed"].append(rel)
     for rel in sorted(before - kept):
         (root / rel).unlink()
         out["removed"].append(rel)
