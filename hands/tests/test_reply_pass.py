@@ -114,7 +114,15 @@ class OnlyAnswerable(Scratch):
         (Path(self.tmp.name) / "secrets" / "teeny.env").write_text("MIND=1\nX_REPLIES=0\nTEENY_HEARTBEAT_DRAIN=0\n")
         hand._ENV_CACHE = None
         self.mention(5)
-        self.assertEqual(reply_pass.build(), "")
+        text = reply_pass.build()
+        self.assertNotIn("[inbox pass]", text)
+        self.assertIn("[since your last wake]", text, "the digest is the mind's, drained or not")
+
+    def test_the_digest_sits_between_the_operator_notes_and_the_inbox_pass_and_counts_what_waits(self):
+        self.mention(5)
+        text = reply_pass.build()
+        self.assertLess(text.index("[since your last wake]"), text.index("[inbox pass]"))
+        self.assertIn("waiting for you: 1", text)
 
 
 class TickLeavesTheDrain(unittest.TestCase):
