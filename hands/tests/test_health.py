@@ -270,7 +270,7 @@ class HealthTest(unittest.TestCase):
         self.gh.route("POST", ISSUES, {"message": "Server Error"}, status=500)
         out = self.outage(2)[-1]
         self.assertEqual((out["alarm"], out["issue"]), ("raised", None))
-        self.assertIn("GitHub answered 500", out["issue_error"])
+        self.assertIn("GitHub POST /repos/teenydroid/brain/issues answered 500", out["issue_error"])
         self.gh.routes.pop(0)
         self.at(2 * QUARTER)
         out = health.check()

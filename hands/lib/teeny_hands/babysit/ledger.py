@@ -20,7 +20,9 @@
                       (its head_sha is the new commit), `sitter_reply`,
                       `sitter_resolve`, `sitter_failed`, `sitter_left` to the
                       operator and `sitter_left_comment`. What it wrote is in
-                      state/sitter/decisions.jsonl, not here
+                      state/sitter/decisions.jsonl, not here. And `skipped`:
+                      a pull request whose call answered 403 or 404, with
+                      the method, path and status (audit.skip)
 
 No row carries a pull request's words. The dream and the audit read these
 tables, and a payload kept here would reach the model it was written for.

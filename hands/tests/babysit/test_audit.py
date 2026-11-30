@@ -278,5 +278,53 @@ class QueueTest(BabysitScratch):
     def test_any_other_listing_failure_still_stops_the_sweep(self):
         self.pull_request(number=7)
         self.gh.route("GET", f"/repos/{DIARY}/pulls", {"message": "Server Error"}, status=500)
-        with self.assertRaises(GitHubError):
+        with self.assertRaises(GitHubError) as caught:
             audit.queue(None, 20)
+        # It says which call: before, only "GitHub answered 500".
+        self.assertEqual(str(caught.exception), f"GitHub GET /repos/{DIARY}/pulls answered 500: Server Error")
+
+    def skips(self) -> list[tuple[str, int, dict]]:
+        conn = ledger.connect()
+        try:
+            return [(r["repo"], r["number"], json.loads(r["detail"])) for r in conn.execute(
+                "SELECT repo, number, detail FROM babysit_actions WHERE verb = 'skipped' ORDER BY id")]
+        finally:
+            conn.close()
+
+    def test_one_pull_request_that_404s_is_skipped_and_recorded_and_the_rest_audited(self):
+        self.pull_request(number=7)
+        self.pull_request(number=8, repo=DIARY)
+        self.gh.route("GET", f"/repos/{DIARY}/pulls/8/files", {"message": "Not Found"}, status=404)
+        out = audit.queue(None, 20)
+        self.assertEqual([(p["repo"], p["number"], p.get("verdict")) for p in out["pulls"]],
+                         [(REPO, 7, "ready"), (DIARY, 8, None)])
+        self.assertEqual(out["pulls"][1]["skipped"], f"GET /repos/{DIARY}/pulls/8/files")
+        self.assertEqual(self.skips(), [(DIARY, 8, {"method": "GET", "path": f"/repos/{DIARY}/pulls/8/files",
+                                                    "status": 404})])
+
+    def test_a_pull_request_out_of_the_tokens_reach_is_skipped_too(self):
+        self.pull_request(number=7)
+        self.pull_request(number=8, repo=DIARY)
+        self.gh.route("GET", f"/repos/{DIARY}/pulls/8", {"message": "Resource not accessible"}, status=403)
+        out = audit.queue(None, 20)
+        self.assertEqual([p.get("verdict") for p in out["pulls"]], ["ready", None])
+        self.assertEqual([(r, n, d["path"], d["status"]) for r, n, d in self.skips()],
+                         [(DIARY, 8, f"/repos/{DIARY}/pulls/8", 403)])
+
+    def test_a_pull_request_gone_from_its_own_endpoint_is_skipped(self):
+        # `pull` takes a 404 for no pull request, a refusal rather than an error.
+        self.pull_request(number=7)
+        self.gh.route("GET", f"/repos/{DIARY}/pulls", [{"number": 9}])
+        out = audit.queue(None, 20)
+        self.assertEqual(out["pulls"][1]["skipped"], f"GET /repos/{DIARY}/pulls/9")
+        self.assertEqual([(r, n, d["status"]) for r, n, d in self.skips()], [(DIARY, 9, 404)])
+
+    def test_the_run_fails_when_every_pull_request_failed_and_names_the_call(self):
+        self.pull_request(number=7)
+        self.gh.route("GET", f"/repos/{DIARY}/pulls", [])
+        self.gh.route("GET", f"/repos/{REPO}/pulls/7/files", {"message": "Not Found"}, status=404)
+        with self.assertRaises(GitHubError) as caught:
+            audit.queue(None, 20)
+        self.assertIn(f"GET /repos/{REPO}/pulls/7/files answered 404", str(caught.exception))
+        self.assertEqual((caught.exception.status, caught.exception.path), (404, f"/repos/{REPO}/pulls/7/files"))
+        self.assertEqual([n for _, n, _ in self.skips()], [7])
