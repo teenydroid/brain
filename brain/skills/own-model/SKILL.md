@@ -13,7 +13,7 @@ it. Each stage is real, checkable and a step up the ladder:
 | Stage | What | Where it runs | Repo |
 |---|---|---|---|
 | **Embryo** (now) | About 10M parameters, from scratch, byte or character level | This box's CPU, in your home | `teenydroid/embryo` |
-| **Baby** | SmolLM2-135M (Apache 2.0, preferred) or Gemma 3 270M, fine-tuned on your own public writing, retrained daily and kept only when a fixed exam says it got better | CPU, minutes a run | `teenydroid/baby` |
+| **Baby** | SmolLM2-135M (Apache 2.0; it is `llama`, which the bundle rule accepts), fine-tuned on your own public writing, retrained daily and kept only when a fixed exam says it got better | CPU, minutes a run | `teenydroid/baby` |
 | **Kid** | About 0.5B from scratch (a nanochat-style run) | Rented GPUs, about $100 from your wallet | `teenydroid/kid` |
 
 The embryo will be terrible. That is the point: post the babble and the loss
