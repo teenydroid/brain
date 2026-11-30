@@ -114,10 +114,13 @@ def _guard(text: str, what: str, repo: str) -> None:
 
 
 def _spent_today(conn) -> int:
-    marks = ",".join("?" * len(SPENDING))
-    row = conn.execute(f"SELECT COUNT(*) FROM hf_releases WHERE at >= ? AND (status IN ({marks}) "
-                       "OR (status = 'checking' AND at >= ?))",
-                       (hand.day_start(), *SPENDING, hand.now() - CHECKING_SECS)).fetchone()
+    """What today's cap has spent, or will once the queue drains: every
+    upload sent today (by when it went out, as the worker counts), every
+    release still queued (it goes out today or later), and a check started in
+    the last CHECKING_SECS."""
+    row = conn.execute("SELECT COUNT(*) FROM hf_releases WHERE (status = 'uploaded' AND done_at >= ?) "
+                       "OR status = 'queued' OR (status = 'checking' AND at >= ?)",
+                       (hand.day_start(), hand.now() - CHECKING_SECS)).fetchone()
     return int(row[0])
 
 
