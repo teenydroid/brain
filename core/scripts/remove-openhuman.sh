@@ -20,6 +20,7 @@
 #                               that reads OpenHuman's source)
 #   .dockerignore               the `spine` line (`vendor` stays: it keeps the other submodules out)
 #   docs/architecture.md        the notes saying the Rust core is still in the tree
+#   docs/README.md              the index rows for the two removed docs
 #
 # It does NOT touch evals/frozen.txt (a frozen list only gains paths: its
 # spine/** and vendor/** lines are harmless once the folders are gone), nor
@@ -44,6 +45,7 @@ if [ "${1:-}" = --list ]; then
   printf 'edit   .github/workflows/check.yml (the openhuman-removal block)\n'
   printf 'edit   .dockerignore (spine)\n'
   printf 'edit   docs/architecture.md (the note that the Rust core is still in the tree)\n'
+  printf 'edit   docs/README.md (the oh-defects.md and oh-gaps.md rows)\n'
   printf 'edit   .gitmodules (the vendor/openhuman section)\n'
   exit 0
 fi
@@ -81,6 +83,10 @@ text = arch.read_text()
 text = re.sub(r"\(Until the removal commit lands.*?contract fixtures in `core/test/contract/`\.\)\n\n", "", text, flags=re.S)
 text = re.sub(r"`docs/oh-gaps.md` and `docs/oh-defects.md` are the history.*?removal commit\.\n\n", "", text, flags=re.S)
 arch.write_text(text)
+
+# Its row in the docs index would be a dead link once the file is gone.
+index = Path("docs/README.md")
+index.write_text(re.sub(r"^\| \[`oh-(?:defects|gaps)\.md`\].*\n", "", index.read_text(), flags=re.M))
 PY
 git add -A .github .dockerignore docs
 
