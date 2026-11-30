@@ -162,7 +162,7 @@ class IntakeTest(unittest.TestCase):
         path = BRAIN / "playbooks" / "evening.md"
         text = path.read_text()
         self.assertLess(len(text), 4000)
-        for rule in ("last 3 hours", "the newest 10", "never a quote of someone's post", "never a thread"):
+        for rule in ("last 3 hours", "every post it shows", "never a quote of someone's post", "never a thread"):
             self.assertIn(rule, text, rule)
 
     def test_a_gm_that_never_went_out_gets_one_catch_up_that_cannot_double_post(self):
