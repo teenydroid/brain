@@ -710,6 +710,13 @@ restart:
 Under `DRY_RUN` nothing moves: `deploy_dry_run` records the plan once and
 the deploy stays pending.
 
+After the deploy, every sweep also looks for a live checkout that fell
+behind (`lag`, in `out["lag"]`): when `origin/main` has commits the checkout
+lacks and has had them for `BABYSIT_LAG_GRACE_MINUTES` (30), it writes one
+`deploy_behind` row per main commit and says so on stderr. It deploys
+nothing, so a merge a person made, or a deploy that never queued, is not
+left unseen. State is `state/deploy-lag.json`.
+
 | Verb | | Does |
 |---|---|---|
 | `queue [--repo OWNER/REPO] [--max N]` | R | Every open pull request on the watched repositories (20 each), audited, worst verdict first, with `counts`. |

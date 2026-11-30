@@ -311,4 +311,10 @@ def sweep(max_results: int = 20, api: PullsApi | None = None) -> Json:
         out["deploy"] = deploy.run()
     except hand.HandError as exc:
         out["deploy"] = {"error": str(exc)}
+    try:
+        behind = deploy.lag()
+    except (hand.HandError, OSError, ValueError) as exc:
+        behind = {"error": str(exc)}
+    if behind:
+        out["lag"] = behind
     return out
