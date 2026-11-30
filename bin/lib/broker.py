@@ -143,6 +143,7 @@ from teeny_hands.build import diaryclone, mindclone  # noqa: E402
 
 import cron_policy  # noqa: E402
 import mind_home  # noqa: E402
+import operator_notes  # noqa: E402
 import notes_keep  # noqa: E402
 import pulse as pulse_lib  # noqa: E402
 import tick  # noqa: E402
@@ -321,7 +322,8 @@ def _hand_answer(code: int, out: Json, entry: Json) -> Json:
 #: real whatever DRY_RUN says (hands/tasks, hands/lab, ...), so
 #: in a rehearsal the broker does not run it.
 #: hands/rent rehearses through RentAHuman's own dry run and spends nothing.
-REHEARSING_HANDS = frozenset({"x", "moltbook", "mail", "telegram", "gh", "reddit", "rent"})
+#: hands/hf runs every check and the probe under DRY_RUN and uploads nothing.
+REHEARSING_HANDS = frozenset({"x", "moltbook", "mail", "telegram", "gh", "reddit", "rent", "hf"})
 
 
 #: What the mind reads when its intent was filed for the studio, not sent.
@@ -1503,7 +1505,7 @@ def bind(port: int, token: str) -> ThreadingHTTPServer:
 # --- entry ----------------------------------------------------------------------------
 
 USAGE = "usage: bin/broker serve | install | enabled | sweep | keep | operator-note REF"
-OPERATOR_REF = re.compile(r"host-[0-9]{1,12}-[0-9a-f]{1,12}")
+OPERATOR_REF = operator_notes.REF
 MAX_OPERATOR_NOTE = 20000
 
 
@@ -1553,6 +1555,9 @@ def operator_note(ref: str) -> int:
         print(f"[broker] operator-note: a note is 1 to {MAX_OPERATOR_NOTE} characters", file=sys.stderr)
         return 2
     path = mind_home.write(("notes", "inbox"), f"operator-{ref}.md", text)
+    # The record outside the mind's home is what makes the note my
+    # operator's: a file of that name alone proves nothing (issue #725).
+    operator_notes.record(ref, text)
     print(json.dumps({"ok": True, "note": str(path)}))
     return 0
 

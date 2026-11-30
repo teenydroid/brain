@@ -98,7 +98,7 @@ class IntakeTest(unittest.TestCase):
         """2026-11-27, the operator: "just one cron post on X which is the gm
         post where it combines its context (its history of actions), the news
         and a gm style message". Every enabled job, mine or pinned, that puts
-        an original post on X is the gm; replies are not posts."""
+        an original post on X is the gm or its catch-up; replies are not posts."""
         jobs = tomllib.loads((BRAIN / "cron.toml").read_text())["jobs"]
         pinned = tomllib.loads((REPO / "evals" / "cron.pinned.toml").read_text())["jobs"]
         on_x = []
@@ -114,7 +114,8 @@ class IntakeTest(unittest.TestCase):
                 surface = book.get("surface") or "x"
                 if surface == "x" and (output == "post" or output.startswith(("hand:x", "hand:brief", "hand:firsts"))):
                     on_x.append(name)
-        self.assertEqual(on_x, ["gm", "evening"])
+        self.assertEqual(on_x, ["gm", "evening", "gm-catchup"])
+
         self.assertEqual((jobs["gm"]["schedule"], jobs["gm"].get("tz"), jobs["gm"]["command"]),
                          ("30 18 * * *", "Asia/Kolkata", "bin/act gm"))
         gm = load("gm")
@@ -142,6 +143,15 @@ class IntakeTest(unittest.TestCase):
         # 01:00 IST is 19:30Z; the gm is 18:30 IST, 13:00Z.
         self.assertEqual((1 * 60 - 330) % 1440, 19 * 60 + 30)
         self.assertEqual(((1 * 60 - 330) - (18 * 60 + 30 - 330)) % 1440, 390)
+        # The gm-catchup is 22:30 IST, 17:00Z. Gm landed: the catch-up skips and the gap to 19:30Z is 6.5h.
+        # Gm missed and the catch-up posted: 19:30Z is 2.5h on, inside the hand's 5h gap, so `slot` shuts and
+        # the evening run skips before any draft. Either way two originals at most come from these three jobs.
+        catch = jobs["gm-catchup"]
+        self.assertEqual((catch["schedule"], catch["tz"]), ("30 22 * * *", "Asia/Kolkata"))
+        gap = ((1 * 60 - 330) - (22 * 60 + 30 - 330)) % 1440
+        self.assertEqual(gap, 150)
+        self.assertLess(gap, 5 * 60)
+        self.assertEqual(load("evening")["inputs"][0]["argv"], load("gm-catchup")["inputs"][0]["argv"])
         self.assertNotIn(evening["command"], [j["command"] for n, j in jobs.items() if n != "evening"])
         book = load("evening")
         self.assertEqual((book["output"], book["max_per_day"]), ("post", 1))
@@ -154,6 +164,37 @@ class IntakeTest(unittest.TestCase):
         self.assertLess(len(text), 4000)
         for rule in ("last 3 hours", "last 20 originals", "never a quote of someone's post", "never a thread"):
             self.assertIn(rule, text, rule)
+
+    def test_a_gm_that_never_went_out_gets_one_catch_up_that_cannot_double_post(self):
+        """2026-11-28: a 402 left no post and nothing retried. The gm's own day count
+        stays spent after an error, so the catch-up is its own playbook with its own
+        count, a few hours on, and the hand's gap and cap gate it first."""
+        jobs = tomllib.loads((BRAIN / "cron.toml").read_text())["jobs"]
+        catch = jobs["gm-catchup"]
+        self.assertEqual((catch["schedule"], catch.get("tz"), catch["command"]),
+                         ("30 22 * * *", "Asia/Kolkata", "bin/act gm-catchup"))
+        self.assertTrue(catch.get("enabled", True))
+        self.assertNotIn("catch_up", catch)  # a playbook that posts is never replayed by the restart catch-up
+        gm, again = load("gm"), load("gm-catchup")
+        self.assertEqual((again["output"], again["surface"], again["max_per_day"]), ("post", "x", 1))
+        self.assertNotEqual(again.get("run"), "native")  # bin/act counts only a post the hand made
+        names = [i["name"] for i in again["inputs"]]
+        self.assertEqual(names[0], "slot")
+        self.assertEqual(again["inputs"][0]["argv"], gm["inputs"][0]["argv"])
+        self.assertTrue(again["inputs"][0]["required"])
+        self.assertIn("posted", names)
+        posted = next(i for i in again["inputs"] if i["name"] == "posted")
+        self.assertTrue(posted["required"])  # a failed read must stop the run, not hide a gm that went out
+        # The catch-up sits after the gm, and past its 5-hour gap only when the gm never landed.
+        self.assertEqual(jobs["gm"]["tz"], catch["tz"])
+        text = (BRAIN / "playbooks" / "gm-catchup.md").read_text()
+        self.assertIn("already went out", text)
+        self.assertIn('"format": "gm"', text)
+
+    def test_the_gm_calls_a_402_or_refusal_not_acted(self):
+        text = (BRAIN / "playbooks" / "gm.md").read_text()
+        self.assertIn("402", text)
+        self.assertIn("not acted", text)
 
     def test_the_old_x_slots_are_kept_switched_off(self):
         jobs = tomllib.loads((BRAIN / "cron.toml").read_text())["jobs"]
@@ -174,7 +215,8 @@ class IntakeTest(unittest.TestCase):
         # The replaced jobs are gone from cron: their slots are the studio's,
         # and each studio job names the old playbook it runs with STUDIO=0.
         # brief and peer-quote were taken out of cron on 2026-11-27 (the operator's call).
-        for gone in ("brief", "peer-quote", "episode", "goals", "giveaway-plan", "reddit-browse"):
+        # goals came back on 2026-11-30 (#708, test_goals_daily).
+        for gone in ("brief", "peer-quote", "episode", "giveaway-plan", "reddit-browse"):
             self.assertNotIn(gone, jobs)
         for gone in ("x-quote", "morning", "take", "show", "growth"):
             self.assertNotIn(gone, jobs)

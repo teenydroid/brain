@@ -36,6 +36,13 @@ come more often), more rules, none of them there with it off:
     for a later sweep. One that restarts nothing is not held
   - last-good is recorded on every deploy, not only one that restarts
 
+Falling behind is noticed too (`lag`, run by every sweep after the deploy):
+when origin/main has commits the live checkout does not, and has had them
+for BABYSIT_LAG_GRACE_MINUTES (default 30), one `deploy_behind` row is
+written for that main commit, and the sweep's output and stderr say so. It
+only looks (a fetch and two git reads); nothing is deployed by it, so a
+merge that bypassed the babysitter (a person's) is not left unseen.
+
 Under DRY_RUN nothing moves: the plan is recorded and the deploy stays
 pending. Every step that happens is a `babysit_actions` row (`deploy_*`),
 with commits, counts and rule names, never a path or a word from the pull
@@ -48,6 +55,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -69,6 +77,8 @@ ALL_BUSY_LOCKS = ("tick",)
 #: there until the operator clears it.
 FALLBACK = "spine-fallback.json"
 DEFAULT_MIN_GAP_MINUTES = 60
+LAG = "deploy-lag.json"
+DEFAULT_LAG_GRACE_MINUTES = 30
 SEED_TIMEOUT = 120
 
 #: Read once, at boot, by bin/spine or the core it starts: a change restarts.
@@ -278,6 +288,57 @@ def run() -> Json | None:
             ledger.record_action("deploy_restart_failed", repo, number, sha, reason=error)
             out["restart_error"] = error
     return out
+
+
+def lag() -> Json | None:
+    """Whether the live checkout has fallen behind origin/main for longer
+    than the grace. None when it is level or still inside the grace; else
+    {"behind": n, "main": sha, ...}. A row is written once per main
+    commit. Never deploys."""
+    if not policy.self_merge_on():
+        return None
+    live, checkout, state = _live(), hand.root(), hand.state_dir()
+    marker = state / LAG
+    if not hand.dry_run() and live.git(checkout, "fetch", "-q", "origin", "main").returncode != 0:
+        return None  # main is not known now; say nothing and keep the marker
+    main = live.git(checkout, "rev-parse", "-q", "--verify", "origin/main^{commit}").stdout.strip()
+    head = live.git(checkout, "rev-parse", "HEAD").stdout.strip()
+    if not main or not head or main == head or \
+            live.git(checkout, "merge-base", "--is-ancestor", main, head).returncode == 0:
+        marker.unlink(missing_ok=True)
+        return None
+    behind = live.git(checkout, "rev-list", "--count", f"{head}..{main}").stdout.strip()
+    ff = live.git(checkout, "merge-base", "--is-ancestor", head, main).returncode == 0
+    try:
+        seen = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    if not isinstance(seen, dict):
+        seen = {}
+    if seen.get("main") != main:
+        # The clock runs on only while the commit it started on is still missing.
+        old = str(seen.get("main", ""))
+        kept = bool(old) and live.git(checkout, "merge-base", "--is-ancestor", old, head).returncode != 0
+        seen = {"main": main, "since": seen["since"] if kept else hand.now()}
+    waited = hand.now() - float(seen["since"])
+    if waited < hand.number("BABYSIT_LAG_GRACE_MINUTES", DEFAULT_LAG_GRACE_MINUTES, 1, 24 * 60) * 60:
+        _put(marker, seen)
+        return None
+    out: Json = {"main": main, "live": head, "behind": int(behind or 0), "diverged": not ff,
+                 "minutes": int(waited // 60)}
+    if not ledger.acted("deploy_behind", "teenydroid/brain", 0, main):
+        ledger.record_action("deploy_behind", "teenydroid/brain", 0, main, live=head, behind=out["behind"],
+                             diverged=not ff, minutes=out["minutes"])
+        print(f"hands/babysit: the live checkout ({head[:12]}) is {out['behind']} commit(s) behind origin/main "
+              f"({main[:12]}) for {out['minutes']} min; deploy it by hand once bin/evolve is idle", file=sys.stderr)
+    _put(marker, seen)
+    return out
+
+
+def _put(path: Path, value: Json) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def min_gap_minutes() -> int:

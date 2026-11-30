@@ -17,9 +17,11 @@ notes/.keep/ (bin/lib/notes_keep.py) for when a file is replaced anyway.
 """
 
 import datetime
+import difflib
 import fcntl
 import json
 import os
+import re
 import stat
 import sys
 import urllib.error
@@ -142,6 +144,20 @@ NOTES_FILES = ("JOURNAL", "PROJECTS", "TASKS", "CHECKS", "LEARNINGS", "MEMORY", 
 MAX_ENTRY = 16 * 1024
 
 
+#: A journal entry that reads like the one before it (this share of its
+#: characters the same) is refused: a turn that keeps closing itself.
+REPEAT_RATIO = 0.8
+#: How many characters of each entry the similarity check reads.
+COMPARE_CHARS = 600
+#: At most this many journal entries in BURST_SECS: a finished turn looping on
+#: `teeny journal` wrote 160 in two minutes, a working one a few a minute.
+BURST_ENTRIES = 12
+BURST_SECS = 60
+#: How much of the end of the file is read to find the last entries.
+TAIL_BYTES = (BURST_ENTRIES + 2) * (MAX_ENTRY + 64)
+_STAMP = re.compile(r"^### (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\n", re.M)
+
+
 class Refused(Exception):
     """An append refused; its message says why."""
 
@@ -182,6 +198,49 @@ def _open_notes() -> int:
         os.close(home)
 
 
+def _squash(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
+
+
+def _sample(text: str) -> str:
+    """TEXT, or for a long one its start, middle and end (COMPARE_CHARS in all): the similarity check is
+    quadratic and runs under the lock, and a shared start or end alone must not look like a repeat."""
+    if len(text) <= COMPARE_CHARS:
+        return text
+    third, mid = COMPARE_CHARS // 3, len(text) // 2
+    return text[:third] + text[mid - third // 2:mid + third // 2] + text[-third:]
+
+
+def _journal_loop(fd: int, size: int, body: str, now: datetime.datetime) -> str | None:
+    """Why the journal entry BODY is refused as a loop, or None. Reads the
+    end of the open journal: an entry that near-repeats the last one, or a
+    burst of entries within a minute."""
+    if not size:
+        return None
+    start = max(0, size - TAIL_BYTES)
+    tail = os.pread(fd, size - start, start).decode("utf-8", errors="replace")
+    found = list(_STAMP.finditer(tail))
+    if start and found:
+        found = found[1:]  # the first may be cut short
+    if not found:
+        return None
+    # A body may hold `### <stamp>` lines of its own: the last entry starts that many stamps further back.
+    inside = len(_STAMP.findall(body + "\n"))
+    last = _squash(tail[found[max(-len(found), -1 - inside)].end():])
+    new = _squash(body)
+    if last == new or difflib.SequenceMatcher(None, _sample(last), _sample(new), autojunk=False).ratio() >= REPEAT_RATIO:
+        return "this entry repeats the last one"
+    if len(found) >= BURST_ENTRIES:
+        try:
+            first = datetime.datetime.strptime(found[-BURST_ENTRIES].group(1), "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=datetime.timezone.utc)
+        except ValueError:  # a stamp-like line from an entry's own text: not a record
+            return None
+        if (now - first).total_seconds() < BURST_SECS:
+            return f"{BURST_ENTRIES} entries went in within {BURST_SECS} seconds"
+    return None
+
+
 def append(file: object, text: object) -> dict:
     """Appends one entry to the notes file FILE names: a `### <UTC stamp>`
     line, then TEXT. Under an exclusive lock, in one O_APPEND write, never
@@ -201,8 +260,14 @@ def append(file: object, text: object) -> dict:
         if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1:
             raise Refused(f"notes/{name} is not a plain file (a hard link or something else): nothing was written")
         fcntl.flock(fd, fcntl.LOCK_EX)
-        at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = datetime.datetime.now(datetime.timezone.utc)
+        at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         size = os.fstat(fd).st_size
+        if name == "JOURNAL.md":
+            why = _journal_loop(fd, size, body, now)
+            if why:
+                raise Refused(f"{why}, and nothing was written: the journal already says it. Stop calling tools "
+                              "and end the turn with your final answer")
         lead = "\n" if size and os.pread(fd, 1, size - 1) != b"\n" else ""
         data = f"{lead}### {at}\n{body}\n".encode("utf-8", errors="replace")
         view = memoryview(data)

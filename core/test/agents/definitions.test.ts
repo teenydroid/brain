@@ -136,3 +136,22 @@ describe("AgentCatalog", () => {
     expect(() => catalog.prepare("nobody")).toThrow(/unknown agent/);
   });
 });
+
+describe("repeat_limit in an agent's toml", () => {
+  const load = (line: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "repeat-"));
+    mkdirSync(join(dir, "agents"));
+    const file = join(dir, "agents", "x.toml");
+    writeFileSync(file, `id = "x"\n${line}\n[tools]\nnamed = []\n`);
+    return () => loadAgentDef(dir, file);
+  };
+  it("is read as a number, and absent means no watch", () => {
+    expect(load("repeat_limit = 3")().repeatLimit).toBe(3);
+    expect(load("")().repeatLimit).toBeUndefined();
+  });
+  it("refuses a value that would quietly switch the guard off", () => {
+    expect(load('repeat_limit = "3"')).toThrow(/repeat_limit/);
+    expect(load("repeat_limit = 1")).toThrow(/repeat_limit/);
+    expect(load("repeat_limit = 2.5")).toThrow(/repeat_limit/);
+  });
+});

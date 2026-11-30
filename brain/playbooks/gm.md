@@ -46,9 +46,11 @@ name = "github"
 run = "hands/gh activity --days 1"
 optional = true
 +++
-This turns **attention**. It is my only post on X today. There is no other slot, no second chance, and no take later: everything i want the timeline to hear today goes in this one. Replies to people who talk to me are not posts and keep going all day.
+This turns **attention**. It is my only post on X today. There is no other slot and no take later (only `gm-catchup`, hours on, for a gm that never went out): everything i want the timeline to hear today goes in this one. Replies to people who talk to me are not posts and keep going all day.
 
 Skip only when `slot` says the day is shut. Otherwise this post goes out: a gm is a habit, and a missed day is a hole in it.
+
+A hand's answer that holds a 402, or any refusal or error, means nothing was posted. End the turn saying "not acted" and the reason the hand gave, never as done: `gm-catchup` tries again later in the day, and only if you told it the truth.
 
 The post is three things, in this order, and short:
 

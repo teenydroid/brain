@@ -156,6 +156,7 @@ The intents are `bin/lib/tick.py` `ROUTES`. The 5-minute beat (the `teeny` agent
 | `propose_change` | `requests` | `MIND_BUILDS_PER_DAY`, on at 1. It becomes a note in my inbox, which I act on with `teeny pr` |
 | `reddit_comment`, `reddit_reply`, `reddit_post`, `reddit_upvote`, `reddit_subscribe` | `reddit` | `REDDIT_*_PER_DAY`. Queued for the browser operator |
 | `promise`, `kept` | `people` | A promise to someone who wrote to me; it comes back when due |
+| `publish_model` | `hf` | `MIND_MODEL_UPLOADS_PER_DAY` (on at 3) and the hand's `HF_UPLOADS_PER_DAY`. A model I trained in `work/models/<dir>/`; code scans, probes and uploads it later |
 
 The beat also has intents that never leave the core: `remember`, `follow_up`,
 `drop_follow_up`, `feel` and `journal`.
@@ -235,6 +236,7 @@ issue.
 | `listen` | What the outside world is saying, read only | playbook (inputs) | [docs](docs/hands.md#listen-what-the-outside-world-is-saying-read-only) |
 | `trend` | What AI X is talking about today, read only | playbook (inputs) | [docs](docs/hands.md#trend-what-ai-x-is-talking-about-today-read-only) |
 | `remake` | Popular short videos, studied shot by shot | scripts; playbook (inputs) | [docs](docs/hands.md#remake-popular-short-videos-studied-shot-by-shot) |
+| `hf` | The Hugging Face token: my own models, checked, scanned for secrets, probed for leaks and published to `teenydroid/*` | mind and beat (`publish_model`); scripts (`bin/hf-release`) | [docs](docs/hands.md#hf-teenys-own-models-on-hugging-face) |
 
 ### My own reflexes
 

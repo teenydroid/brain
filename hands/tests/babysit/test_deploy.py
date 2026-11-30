@@ -265,3 +265,54 @@ class RuntimeFilesIgnored(unittest.TestCase):
                 # The rule that matched must be the repository's own, not a developer's global one.
                 rule = git(Path(tmp), "-c", "core.excludesFile=/dev/null", "check-ignore", "-v", f"brain/storage/{name}")
                 self.assertRegex(rule, r"^\.gitignore:\d+:[^!]")
+
+
+class LagTest(DeployScratch):
+    """The live checkout falling behind origin/main is said once, after a grace."""
+
+    def advance(self, minutes: int) -> None:
+        self.addCleanup(os.environ.pop, "TEENY_NOW", None)
+        os.environ["TEENY_NOW"] = str(1_800_000_000 + minutes * 60)
+
+    def test_level_with_main_says_nothing(self):
+        self.advance(0)
+        self.assertIsNone(deploy.lag())
+        self.assertEqual(self.verbs(), [])
+
+    def test_behind_inside_the_grace_is_quiet_then_loud_once(self):
+        sha = self.merged({"docs/notes.md": "later\n"})
+        deploy._clear()  # a merge nobody queued a deploy for
+        self.advance(0)
+        self.assertIsNone(deploy.lag())
+        self.advance(10)
+        self.assertIsNone(deploy.lag())
+        self.advance(31)
+        out = deploy.lag()
+        self.assertEqual((out["main"], out["live"], out["behind"], out["diverged"]), (sha, self.start, 1, False))
+        self.assertEqual(self.verbs(), ["deploy_behind"])
+        self.advance(60)
+        self.assertEqual(deploy.lag()["behind"], 1)
+        self.assertEqual(self.verbs(), ["deploy_behind"])
+        self.assertEqual(self.head(), self.start)  # it only looks
+
+    def test_catching_up_clears_the_marker(self):
+        self.merged({"docs/notes.md": "later\n"})
+        self.advance(0)
+        deploy.lag()
+        deploy.run()
+        self.assertIsNone(deploy.lag())
+        self.assertFalse((hand.state_dir() / deploy.LAG).exists())
+
+    def test_a_newer_main_keeps_the_clock_only_while_the_older_one_is_missing(self):
+        self.merged({"docs/notes.md": "one\n"})
+        self.advance(0)
+        deploy.lag()
+        self.merged({"docs/notes.md": "two\n"})
+        self.advance(31)
+        self.assertEqual(deploy.lag()["behind"], 2)  # the clock from the first commit still runs
+        deploy.run()  # now level with main
+        self.merged({"docs/notes.md": "three\n"})
+        self.advance(40)
+        self.assertIsNone(deploy.lag())  # a new gap starts a new clock
+        self.advance(75)
+        self.assertEqual(deploy.lag()["behind"], 1)

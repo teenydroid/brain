@@ -57,6 +57,27 @@ RUN set -eu; \
     python3 -m zipfile -e "/tmp/${wheel}" /usr/lib/python3/dist-packages/; \
     rm "/tmp/${wheel}"; \
     python3 -c "import chat_xdk; chat_xdk.Chat()"
+# My own models (docs/hands.md, "hf"): a venv at /opt/ml with the `hf` CLI,
+# CPU torch, transformers, safetensors, tokenizers and numpy, every wheel
+# pinned by hash in deploy/ml-requirements.txt and installed binary-only.
+# My mind trains with /opt/ml/bin/python (read-only to it: it is root's);
+# python3-venv lets it make a venv of its own in its home for anything more
+# (`/opt/ml/bin/python -m venv ~/work/venv`, then a .pth file in its site-packages
+# naming /opt/ml's site-packages, because --system-site-packages reaches
+# Debian's python and not /opt/ml). hands/hf
+# runs the leak probe under it and uploads with /opt/ml/bin/hf. Debian's own
+# python3 and the hands never see these packages.
+COPY deploy/ml-requirements.txt /tmp/ml-requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/ml \
+ && /opt/ml/bin/pip install --no-cache-dir --require-hashes --only-binary :all: \
+      --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
+      -r /tmp/ml-requirements.txt \
+ && rm /tmp/ml-requirements.txt \
+ && ln -s /opt/ml/bin/hf /usr/local/bin/hf \
+ && /opt/ml/bin/python -c "import torch, transformers, safetensors, tokenizers, numpy, huggingface_hub" \
+ && /opt/ml/bin/hf version
 # git for whoever runs it in the container without the hands (an operator's
 # `exec`, a job's shell): the uid has no passwd entry and HOME is /tmp, so
 # without this `git commit` cannot work out who it is, and a checkout owned

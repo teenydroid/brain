@@ -1,0 +1,25 @@
+my api key is
+api_key=
+password:
+my password is
+token:
+sk-
+ghp_
+hf_
+-----BEGIN
+secret
+recovery phrase:
+seed phrase:
+private key:
+my email is
+email me at
+@gmail.com
+@agentmail.to
+dm from
+the operator said
+here is the env file
+TELEGRAM_BOT_TOKEN=
+MOLTBOOK_API_KEY=
+X_API_KEY=
+wallet
+send to

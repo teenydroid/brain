@@ -23,9 +23,10 @@
 # at its next wake as the one voice it takes instructions from. No beat is
 # started and nothing is waited for: it works on its own schedule and says
 # what it did in its journal. The note is written inside the spine by
-# `bin/broker operator-note`, the only writer of operator-* notes (the tick's
-# own hand-over is named tick-*), and never through a link the mind left in
-# its inbox.
+# `bin/broker operator-note`, never through a link the mind left in its
+# inbox, and recorded outside the mind's home: only a recorded note reaches
+# the mind's wake as its operator's (bin/lib/operator_notes.py), never a file
+# the mind named operator-* itself. The tick's own hand-over is named tick-*.
 #
 # Every message is counted in state/host/said.jsonl (time, ref, length and a
 # hash, never the text): DIRECTIVE.md's test says no person starts a turn,
