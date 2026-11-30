@@ -132,11 +132,16 @@ catch_up = true
 # 2026-11-27 (the operator's decision): each wake opens with a bounded inbox
 # pass over what waits (X mentions at `offered`, mail): at most 3 X replies and
 # 2 mail replies, enforced per run by teeny-guardrails, then its own work
-# (brain/agents/mind.md). The turn deadline is 1500 s (bin/lib/teeny.sh), under
-# the 1800 s between slots, and OpenClaw refuses a scheduled run of a job that
-# is still running, so wakes skip rather than queue (docs/mind.md, "The wake").
+# (brain/agents/mind.md). The turn deadline is 1500 s (bin/lib/teeny.sh), well
+# under the 3600 s between slots, and OpenClaw refuses a scheduled run of a job
+# that is still running, so wakes skip rather than queue (docs/mind.md, "The wake").
+#
+# 2026-11-30: hourly, not half-hourly. In Langfuse the half-hourly wake was 96%
+# of the mind's spend ($46 of $48 in a day on kimi-k3), and most wakes found
+# nothing owed; the mind still schedules its own wakes (`teeny wake`) when it is
+# waiting on something.
 [jobs.mind]
-schedule = "*/30 * * * *"
+schedule = "0 * * * *"
 agent = "mind"
 prompt = "You are awake. First, the inbox pass, before anything else: answer the X mentions and mail that wait, at most 3 X replies and 2 mail replies, from the [inbox pass] block at the top of this turn (no block: nothing is owed this wake, the tick has it). Reply to each, or mark it skipped with a reason (`hands/x mark ID --status skipped --note why`, mail: `hands/stimuli close`); a wake that does neither is reported. Then read your notes, pick what matters most, do a real piece of it, and write down where you stopped."
 switch = "MIND"
