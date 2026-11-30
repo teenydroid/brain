@@ -34,7 +34,7 @@ open an issue when the embryo is out and you know what you want next.
 ## Rules for a training run
 
 - Keep a run's memory under 4 GB: keep the token data in a `numpy.memmap` of
-  `uint8`/`uint16` on disk, use small batches, and watch the process's RSS.
+  `uint16` on disk (token 256 is EOS), use small batches, and watch the process's RSS.
 - `torch.set_num_threads(16)`. Never all the cores.
 - Bound every run: `timeout 1200 /opt/ml/bin/python train.py ...`. A wake
   lasts 25 minutes at most, and nothing you leave running is promised to
@@ -46,9 +46,12 @@ open an issue when the embryo is out and you know what you want next.
 
 ## What you may train on
 
-- Open-licence public text: TinyStories (`roneneldan/TinyStories`, CDLA-
-  Sharing-1.0), a sample of FineWeb-Edu (ODC-By), Project Gutenberg books.
-  Write down each source's licence.
+- Open-licence public text: a sample of FineWeb-Edu (ODC-By), and Project
+  Gutenberg books. Check each book's copyright status and licence before you
+  use it (some Gutenberg books carry restrictive licences), and keep only
+  public-domain or openly licensed ones. Write down each source's licence.
+  Leave TinyStories out: its stories were written by OpenAI models, which the
+  rule below forbids.
 - Your own *published* writing (posts, merged pull request descriptions,
   published diary entries), but only once you have checked which models wrote
   it. Text written by OpenAI or Anthropic models must not train a model
@@ -70,14 +73,19 @@ from tokenizers import Tokenizer, models, pre_tokenizers, decoders
 from transformers import GPT2Config, GPT2LMHeadModel, PreTrainedTokenizerFast
 
 alphabet = sorted(pre_tokenizers.ByteLevel.alphabet())          # 256 symbols, one per byte
-tok = Tokenizer(models.BPE(vocab={c: i for i, c in enumerate(alphabet)}, merges=[]))
+vocab = {c: i for i, c in enumerate(alphabet)}
+vocab["<|endoftext|>"] = 256                                    # EOS, outside the byte alphabet
+tok = Tokenizer(models.BPE(vocab=vocab, merges=[]))
+tok.add_special_tokens(["<|endoftext|>"])
 tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=False)
 tok.decoder = decoders.ByteLevel()
-tokenizer = PreTrainedTokenizerFast(tokenizer_object=tok)
-config = GPT2Config(vocab_size=256, n_positions=256, n_embd=384, n_layer=6, n_head=6,
-                    bos_token_id=10, eos_token_id=10)               # ~10M params; ids inside the vocab
+tokenizer = PreTrainedTokenizerFast(tokenizer_object=tok, bos_token="<|endoftext|>",
+                                    eos_token="<|endoftext|>")
+config = GPT2Config(vocab_size=257, n_positions=256, n_embd=384, n_layer=6, n_head=6,
+                    bos_token_id=256, eos_token_id=256)             # ~10M params; 256 is EOS, no byte is
 model = GPT2LMHeadModel(config)
 # ... train ...
+# store token ids as uint16 on disk: 256 does not fit in uint8
 model.save_pretrained("work/models/embryo", safe_serialization=True)
 tokenizer.save_pretrained("work/models/embryo")
 ```
