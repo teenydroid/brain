@@ -146,6 +146,8 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(again["inputs"][0]["argv"], gm["inputs"][0]["argv"])
         self.assertTrue(again["inputs"][0]["required"])
         self.assertIn("posted", names)
+        posted = next(i for i in again["inputs"] if i["name"] == "posted")
+        self.assertTrue(posted["required"])  # a failed read must stop the run, not hide a gm that went out
         # The catch-up sits after the gm, and past its 5-hour gap only when the gm never landed.
         self.assertEqual(jobs["gm"]["tz"], catch["tz"])
         text = (BRAIN / "playbooks" / "gm-catchup.md").read_text()

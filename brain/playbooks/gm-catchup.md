@@ -17,11 +17,12 @@ run = "hands/x slot"
 required = true
 
 # My own posts measured in the last day (kind, format, when): a gm that went
-# out has a row here once its first hour is measured.
+# out has a row here once its first hour is measured. Required: a failed read
+# stops the run before any draft, never a catch-up that cannot see the day.
 [[inputs]]
 name = "posted"
 run = "hands/x metrics list --days 1"
-optional = true
+required = true
 
 [[inputs]]
 name = "heard"
