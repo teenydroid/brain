@@ -334,7 +334,7 @@ def release() -> Json:
         if cap > 0:
             conn = _db()
             try:
-                sent = conn.execute("SELECT COUNT(*) FROM hf_releases WHERE at >= ? AND status = 'uploaded'",
+                sent = conn.execute("SELECT COUNT(*) FROM hf_releases WHERE done_at >= ? AND status = 'uploaded'",
                                     (hand.day_start(),)).fetchone()[0]
             finally:
                 conn.close()

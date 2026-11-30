@@ -261,6 +261,18 @@ class ReviewFixesTest(Scratch):
         self.assertEqual((code, out["released"]), (0, None), out)
         self.assertEqual(len(self.fakes.uploads()), 1)
 
+    def test_the_cap_counts_uploads_by_the_day_they_were_sent_not_queued(self):
+        self.configure(HF_UPLOADS_PER_DAY="2", HF_REPOS="embryo,fetus")
+        self.bundle()
+        self.bundle(name="fetus")
+        self.publish()
+        self.publish(repo="fetus", dir="fetus")  # both queued on day one
+        self.configure(HF_UPLOADS_PER_DAY="1", HF_REPOS="embryo,fetus")
+        os.environ["TEENY_NOW"] = str(float(os.environ["TEENY_NOW"]) + 86400)  # sent on day two
+        self.assertEqual(self.release()[1]["released"], 1)
+        self.assertIsNone(self.release()[1]["released"])
+        self.assertEqual(len(self.fakes.uploads()), 1)
+
     def test_a_release_queued_for_a_repo_since_removed_is_not_uploaded(self):
         self.bundle()
         self.publish()
