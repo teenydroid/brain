@@ -755,7 +755,8 @@ class PromptsTest(unittest.TestCase):
         # not moved and a cached check that could not change before its expiry.
         text = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
         self.assertIn("notes/blocked.json", text)
-        self.assertIn("library/blocked/SKILL.md", text)
+        self.assertIn("library/blocked.md", text)
+        self.assertNotIn("library/blocked/SKILL.md", text)  # the library is flat: <name>.md
         self.assertIn("within 10 turns", text)
         self.assertIn("soonest `until`", text)
         skill = (REPO / "brain" / "skills" / "blocked" / "SKILL.md").read_text(encoding="utf-8")

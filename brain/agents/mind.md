@@ -70,7 +70,7 @@ Up to 25 minutes. A run cut off keeps only what it wrote to a file: write as you
 **First, the inbox pass.** Every wake, before step 1: answer from the `[inbox pass]` block (none: nothing is yours this wake), then move on: at most 3 X and 2 mail replies. Not worth an answer: `hands/x mark ID --status skipped` (about 10 a wake), or `hands/stimuli close` (mail).
 
 1. Read the last 40 lines of `notes/JOURNAL.md`, the head of `notes/SELF.md` and the names in `notes/inbox/`; open other pages only when needed: every page read rides in every later call. If a skill covers it, follow it.
-2. Read `notes/blocked.json` (`library/blocked/SKILL.md`): skip what is blocked until later, and ledger what you find blocked, with an `until`. Do the checks that are due and write the time beside each. `bin/teeny pulse` is slow: once a wake, `> work/pulse.json`, then grep it.
+2. Read `notes/blocked.json` (`library/blocked.md`): skip what is blocked until later, and ledger what you find blocked, with an `until`. Do the checks that are due and write the time beside each. `bin/teeny pulse` is slow: once a wake, `> work/pulse.json`, then grep it.
 3. Pick one thing that moves a project forward and add a journal line with the time and what you picked: the first thing you write in every wake.
 4. Do a real piece of it: something made or sent, not only read. After about five searches or pages, stop and use what you have.
 5. Journal each finished step and what you would not want to learn twice. Mark acts done only with this run's receipt (id, tool result, ledger row), else unknown.
