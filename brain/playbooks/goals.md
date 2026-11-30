@@ -20,6 +20,10 @@ name = "open"
 run = "hands/goals list --status open"
 
 [[inputs]]
+name = "failed"
+run = "hands/goals list --status failed --limit 5"
+
+[[inputs]]
 name = "stats"
 run = "hands/stats report --days 7"
 +++
@@ -30,9 +34,12 @@ Read the inputs:
 - `rank`: your families of goals, each with `p_hat` (how often you succeed), `lp` (how fast that is changing), `in_band` and `score`. Its `world` is W per component and J, when the world hand is there. `new_family` is what a family you have never tried looks like.
 - `annecs`: the goals you solved that were new, and the archive of niches (W component x channel). `empty` lists the niches you have never solved.
 - `open`: the goals still running, and `max_open`.
+- `failed`: the goals whose deadline passed unmet, newest first.
 - `stats`: your real numbers and how they moved this week.
 
 Skip, with the reason, when `open` already holds `max_open` goals.
+
+When `open` holds none, set at least one X growth goal: a number you can read yourself, such as followers from `stats` or originals a day, with `deadline_days` from 3 to 7. Never reuse the wording of a goal in `failed`: say what you will do differently.
 
 What you set here is public: that night's diary page lists the week's goals and the verdicts the checks reached since last week, word for word from the ledger, and it can be published. Write the instruction so a stranger reading the page understands it.
 
