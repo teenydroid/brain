@@ -366,3 +366,62 @@ describe("the memory tools of teeny-cortexdb", () => {
     expect(last).toMatch(/tool calls/);
   });
 });
+
+describe("a call repeated in a row", () => {
+  const same = { path: "pr.json" };
+  it("is refused on the third identical call, and a different call runs and resets the count", async () => {
+    const f = makeFixture();
+    expect(f.agent("babysitter").repeatLimit).toBe(3);
+    const run = { runId: "rep-1" };
+    expect(await f.call("babysitter", "read", same, run)).toBeDefined();
+    expect(blocked(await f.call("babysitter", "read", same, run))).toBeUndefined();
+    expect(blocked(await f.call("babysitter", "read", same, run))).toMatch(/3 times in a row; change it or stop/);
+    // a different call runs normally ...
+    expect(blocked(await f.call("babysitter", "read", { path: "other.json" }, run))).toBeUndefined();
+    // ... and the count starts again
+    expect(blocked(await f.call("babysitter", "read", same, run))).toBeUndefined();
+    expect(blocked(await f.call("babysitter", "read", same, run))).toBeUndefined();
+    expect(blocked(await f.call("babysitter", "read", same, run))).toMatch(/3 times/);
+  });
+
+  it("ends the run as a loop on the fifth, records it, and refuses every call after", async () => {
+    const f = makeFixture();
+    const run = { runId: "rep-2" };
+    for (let i = 0; i < 4; i++) await f.call("babysitter", "read", same, run);
+    expect(blocked(await f.call("babysitter", "read", same, run))).toMatch(/ends here as a loop/);
+    expect(blocked(await f.call("babysitter", "read", { path: "other.json" }, run))).toMatch(/ended as a loop/);
+    const lines = readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ agent: "babysitter", run: "rep-2", status: "loop", tool: "read", calls: 5 });
+    // another run is unaffected
+    expect(blocked(await f.call("babysitter", "read", same, { runId: "rep-3" }))).toBeUndefined();
+  });
+
+  it("counts the same arguments in another key order as the same call, and records a run id that only the event carries", async () => {
+    const f = makeFixture();
+    const call = (params: Record<string, unknown>) => f.guard.beforeToolCall({ toolName: "read", params, runId: "ev-1" }, { agentId: "babysitter" });
+    await call({ path: "pr.json", offset: 0 });
+    await call({ offset: 0, path: "pr.json" });
+    expect(blocked(await call({ path: "pr.json", offset: 0 }))).toMatch(/3 times/);
+    await call({ offset: 0, path: "pr.json" });
+    expect(blocked(await call({ path: "pr.json", offset: 0 }))).toMatch(/as a loop/);
+    const line = JSON.parse(readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim());
+    expect(line.run).toBe("ev-1");
+  });
+
+  it("forgets a run's count when it ends, even if its calls were counted under the session key", async () => {
+    const f = makeFixture();
+    const ctx = { agentId: "babysitter", sessionKey: "sess-1" };
+    const call = () => f.guard.beforeToolCall({ toolName: "read", params: { path: "pr.json" } }, ctx);
+    for (let i = 0; i < 5; i++) await call();
+    expect(blocked(await call())).toMatch(/ended as a loop/);
+    f.guard.runEnded({ runId: "run-9", success: true }, ctx);
+    expect(blocked(await call())).toBeUndefined();
+  });
+
+  it("is off for an agent that sets no repeat_limit", async () => {
+    const f = makeFixture();
+    expect(f.agent("mind").repeatLimit).toBeUndefined();
+    for (let i = 0; i < 10; i++) expect(blocked(await f.call("mind", "tool_search", { query: "x" }, { runId: "rep-4" }))).toBeUndefined();
+  });
+});

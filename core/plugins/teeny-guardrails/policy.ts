@@ -65,6 +65,12 @@ export interface AgentPolicy {
   /** Tool calls one run may make (max_iterations in the agent's toml). */
   maxToolCalls: number;
   /**
+   * `repeat_limit` in the agent's toml: the run's Nth identical call in a row (same tool, same arguments) is
+   * refused with a message to change it or stop, and the call two after that ends the run as a `loop`. Absent:
+   * the agent is not watched for repeats.
+   */
+  repeatLimit?: number;
+  /**
    * Replies one run may send, by channel: the mind's beat answers at most this many X mentions and mails
    * (brain/agents/mind.md, "The inbox pass"). Counts `hands/x reply` and `hands/mail reply`, and the broker's
    * `reply_x` and `reply_mail`. A channel left out has no per-run cap here (the hands' daily caps apply either way).
@@ -179,6 +185,7 @@ export function parsePolicy(config: unknown): GuardrailsPolicy {
     for (const k of ["execRw", "execRo"] as const) {
       if (a[k] !== undefined && !isStringArray(a[k])) throw new Error(`teeny-guardrails: agents.${id}.${k} must be a list`);
     }
+    if (a.repeatLimit !== undefined && (!Number.isInteger(a.repeatLimit) || a.repeatLimit < 2)) throw new Error(`teeny-guardrails: agents.${id}.repeatLimit must be a whole number, 2 or more`);
     if (!Number.isInteger(a.maxToolCalls) || a.maxToolCalls < 1) throw new Error(`teeny-guardrails: agents.${id}.maxToolCalls must be a positive integer`);
     if (a.replyCaps !== undefined) {
       const c = a.replyCaps as unknown as Record<string, unknown>;

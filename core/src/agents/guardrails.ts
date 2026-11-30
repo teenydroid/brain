@@ -228,6 +228,7 @@ export function buildAgentPolicies(input: PolicyInput) {
       ...(browser ? { browser } : {}),
       subagents: def.subagentAllowlist,
       maxToolCalls: def.maxIterations ?? 40,
+      ...(def.repeatLimit !== undefined ? { repeatLimit: def.repeatLimit } : {}),
       ...(def.id === "mind" || def.id === "worker" ? { replyCaps: BEAT_REPLY_CAPS } : {}),
     };
   }
