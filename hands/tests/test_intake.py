@@ -98,7 +98,7 @@ class IntakeTest(unittest.TestCase):
         """2026-11-27, the operator: "just one cron post on X which is the gm
         post where it combines its context (its history of actions), the news
         and a gm style message". Every enabled job, mine or pinned, that puts
-        an original post on X is the gm; replies are not posts."""
+        an original post on X is the gm or its catch-up; replies are not posts."""
         jobs = tomllib.loads((BRAIN / "cron.toml").read_text())["jobs"]
         pinned = tomllib.loads((REPO / "evals" / "cron.pinned.toml").read_text())["jobs"]
         on_x = []
@@ -114,7 +114,7 @@ class IntakeTest(unittest.TestCase):
                 surface = book.get("surface") or "x"
                 if surface == "x" and (output == "post" or output.startswith(("hand:x", "hand:brief", "hand:firsts"))):
                     on_x.append(name)
-        self.assertEqual(on_x, ["gm"])
+        self.assertEqual(on_x, ["gm", "gm-catchup"])
         self.assertEqual((jobs["gm"]["schedule"], jobs["gm"].get("tz"), jobs["gm"]["command"]),
                          ("30 18 * * *", "Asia/Kolkata", "bin/act gm"))
         gm = load("gm")
@@ -127,6 +127,35 @@ class IntakeTest(unittest.TestCase):
         text = (BRAIN / "playbooks" / "gm.md").read_text()
         self.assertIn('"format": "gm"', text)
         self.assertNotIn("receipt", text.lower())
+
+    def test_a_gm_that_never_went_out_gets_one_catch_up_that_cannot_double_post(self):
+        """2026-11-28: a 402 left no post and nothing retried. The gm's own day count
+        stays spent after an error, so the catch-up is its own playbook with its own
+        count, a few hours on, and the hand's gap and cap gate it first."""
+        jobs = tomllib.loads((BRAIN / "cron.toml").read_text())["jobs"]
+        catch = jobs["gm-catchup"]
+        self.assertEqual((catch["schedule"], catch.get("tz"), catch["command"]),
+                         ("30 22 * * *", "Asia/Kolkata", "bin/act gm-catchup"))
+        self.assertTrue(catch.get("enabled", True))
+        self.assertNotIn("catch_up", catch)  # a playbook that posts is never replayed by the restart catch-up
+        gm, again = load("gm"), load("gm-catchup")
+        self.assertEqual((again["output"], again["surface"], again["max_per_day"]), ("post", "x", 1))
+        self.assertNotEqual(again.get("run"), "native")  # bin/act counts only a post the hand made
+        names = [i["name"] for i in again["inputs"]]
+        self.assertEqual(names[0], "slot")
+        self.assertEqual(again["inputs"][0]["argv"], gm["inputs"][0]["argv"])
+        self.assertTrue(again["inputs"][0]["required"])
+        self.assertIn("posted", names)
+        # The catch-up sits after the gm, and past its 5-hour gap only when the gm never landed.
+        self.assertEqual(jobs["gm"]["tz"], catch["tz"])
+        text = (BRAIN / "playbooks" / "gm-catchup.md").read_text()
+        self.assertIn("already went out", text)
+        self.assertIn('"format": "gm"', text)
+
+    def test_the_gm_calls_a_402_or_refusal_not_acted(self):
+        text = (BRAIN / "playbooks" / "gm.md").read_text()
+        self.assertIn("402", text)
+        self.assertIn("not acted", text)
 
     def test_the_old_x_slots_are_kept_switched_off(self):
         jobs = tomllib.loads((BRAIN / "cron.toml").read_text())["jobs"]
