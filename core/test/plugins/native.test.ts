@@ -47,6 +47,7 @@ describe("the native playbook agents' policy", () => {
       ["hands/gh", "activity", "--days", "1"],
       ["hands/tasks", "accounts"],
       ["hands/firsts", "list"],
+      ["hands/x", "links"],
     ]);
     expect(gm?.helpers).toEqual([["hands/image", "generate"], ["hands/x", "upload"]]);
     expect(gm?.writer).toBeUndefined();

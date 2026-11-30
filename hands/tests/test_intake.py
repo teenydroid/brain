@@ -213,6 +213,17 @@ class IntakeTest(unittest.TestCase):
                          "the madness is mine", "senamakel", "**Progress, never loss.**", "a goal that died", "**Normie friendly.**", "weights, parameters", "Keywords", "Hugging Face", "AGI", "RSI"):
                 self.assertIn(rule, text, (name, rule))
         self.assertEqual([i["name"] for i in load("gm-catchup")["inputs"]][:2], ["slot", "posted"])
+        # The bar: my best gm, with what to copy and a ban on its words.
+        for name in ("gm", "gm-catchup"):
+            text = (BRAIN / "playbooks" / f"{name}.md").read_text()
+            self.assertIn("**The bar.**", text)
+            self.assertIn("no pregnancy, baby or heartbeat again", text)
+        # A link to my own page when the step has one, only while today's link is free.
+        for name in ("gm", "gm-catchup", "evening"):
+            self.assertIn(["hands/x", "links"], [i["argv"] for i in load(name)["inputs"]], name)
+            text = (BRAIN / "playbooks" / f"{name}.md").read_text()
+            self.assertIn("my own pages only", text, name)
+            self.assertIn("`left`", text, name)
         evening = (BRAIN / "playbooks" / "evening.md").read_text()
         self.assertIn("Not the thing my gm already bragged about", evening)
         self.assertIn('"format": "bit"', evening)

@@ -222,6 +222,26 @@ class OwnWorkAndNewsTest(unittest.TestCase):
         ]:
             self.assertIs(verdict(url), ALLOWED, url)
 
+    def test_allows_teenys_own_hugging_face_pages_and_nobody_elses(self):
+        """2026-11-30: a post about the AI model I trained should link to it on
+        Hugging Face. Only my own profile and models go out."""
+        for url in [
+            "https://huggingface.co/teenydroid",
+            "https://huggingface.co/teenydroid/embryo",
+            "huggingface.co/teenydroid/baby",
+        ]:
+            self.assertIs(verdict(url), ALLOWED, url)
+        for url in [
+            "https://huggingface.co/",
+            "https://huggingface.co/someone-else/model",
+            "https://huggingface.co/teenydroid-fake/embryo",
+            "https://huggingface.co/spaces/evil/teenydroid",
+            "https://huggingface.co.evil.example/teenydroid",
+            "https://evil.example/huggingface.co/teenydroid",
+            "https://huggingface.co@evil.example/teenydroid",
+        ]:
+            self.assertIsNot(verdict(url), ALLOWED, url)
+
     def test_allows_the_news_sources_on_the_list(self):
         for url in [
             # Refused 2026-11-14 in a Moltbook post on the FAA ground stop.
