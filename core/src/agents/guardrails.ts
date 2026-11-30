@@ -240,8 +240,11 @@ export function buildAgentPolicies(input: PolicyInput) {
  * spawn, holds the same caps for its own run; the hands' daily caps still apply to both.
  */
 export const BEAT_REPLY_CAPS = { x: 3, mail: 2 };
-/** The reply-pass block put in front of a mind turn (bin/reply-queue): about 1.5k characters. */
-export const WAKE_CONTEXT_CHARS = 1500;
+/**
+ * The block put in front of a mind turn (bin/reply-queue): my operator's open notes (at most 2,400 characters,
+ * issue #725), then the inbox pass (at most 1,500). bin/lib/reply_pass.py keeps to the same sum.
+ */
+export const WAKE_CONTEXT_CHARS = 3902;
 export const WAKE_CONTEXT_MS = 8000;
 /** The thread block put in front of an X reply turn (bin/x-thread): the thread, the people in it, what Teeny said lately. */
 export const THREAD_CONTEXT_CHARS = 8000;

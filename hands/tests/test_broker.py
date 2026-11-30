@@ -6,6 +6,7 @@ were asked and a stand-in core (TEENY_OH) that keeps its cron jobs in a file.
 The broker holds no credentials: it reaches the world only through the hands,
 exactly as bin/tick does, and creates only agent cron jobs for `mind`."""
 
+import hashlib
 import json
 import os
 
@@ -763,6 +764,16 @@ class OperatorNoteTest(BrokerCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         path = self.home / "notes" / "inbox" / "operator-host-1795360228-330177.md"
         self.assertIn("try one claw idea", path.read_text())
+
+    def test_the_note_is_recorded_outside_the_minds_home_with_its_hash(self):
+        """Issue #725: the record, not the file name, makes a note the operator's."""
+        self.settings()
+        text = "from: operator\nat: 2026-11-30T13:15:52Z\n\nstart the embryo\n"
+        self.assertEqual(self.note("host-1796044552-9b84de", text).returncode, 0)
+        [row] = [json.loads(line) for line in (self.root / "state" / "broker" / "operator-notes.jsonl").read_text().splitlines()]
+        self.assertEqual(row["ref"], "host-1796044552-9b84de")
+        self.assertEqual(row["sha256"], hashlib.sha256(text.encode()).hexdigest())
+        self.assertFalse(str(self.home) in str(self.root / "state" / "broker"))
 
     def test_a_ref_that_is_not_a_host_ref_is_refused(self):
         self.settings()
