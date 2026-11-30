@@ -62,7 +62,9 @@ RUN set -eu; \
 # pinned by hash in deploy/ml-requirements.txt and installed binary-only.
 # My mind trains with /opt/ml/bin/python (read-only to it: it is root's);
 # python3-venv lets it make a venv of its own in its home for anything more
-# (`/opt/ml/bin/python -m venv --system-site-packages ~/work/venv`). hands/hf
+# (`/opt/ml/bin/python -m venv ~/work/venv`, then a .pth file in its site-packages
+# naming /opt/ml's site-packages, because --system-site-packages reaches
+# Debian's python and not /opt/ml). hands/hf
 # runs the leak probe under it and uploads with /opt/ml/bin/hf. Debian's own
 # python3 and the hands never see these packages.
 COPY deploy/ml-requirements.txt /tmp/ml-requirements.txt

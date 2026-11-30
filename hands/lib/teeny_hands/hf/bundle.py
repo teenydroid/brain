@@ -185,9 +185,15 @@ def stage(dir_name: str, dest: Path) -> list[str]:
             target = dest / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             with os.fdopen(src, "rb") as fin, open(target, "xb") as fout:
-                shutil.copyfileobj(fin, fout, 1024 * 1024)
-            if target.stat().st_size > limit:
-                raise hand.Refused(f"{rel} grew past {limit} bytes while it was copied", rule="size")
+                # One budget for the whole bundle, spent on the bytes really
+                # read: a file that grows after its stat cannot slip past.
+                total -= found.st_size
+                while chunk := fin.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > limit:
+                        raise hand.Refused(f"the bundle is over {limit} bytes (HF_MAX_BYTES), or {rel} grew while it "
+                                           "was copied", rule="size")
+                    fout.write(chunk)
             copied.append(rel)
 
     try:
@@ -318,10 +324,41 @@ def check_manifest(manifest: Any) -> tuple[list[dict[str, str]], list[str]]:
     return out, files
 
 
+#: The size fields of each admitted architecture, with transformers' defaults
+#: for the ones a config leaves out: (hidden, layers, vocab, inner, positions).
+_ARCH = {
+    "gpt2": (("n_embd", 768), ("n_layer", 12), ("vocab_size", 50257), ("n_inner", None), ("n_positions", 1024)),
+    "llama": (("hidden_size", 4096), ("num_hidden_layers", 32), ("vocab_size", 32000), ("intermediate_size", 11008),
+              ("max_position_embeddings", 2048)),
+}
+
+
+def declared_params(config: dict) -> int:
+    """A generous count of the parameters config.json's architecture would
+    build, from its size fields alone, so a tiny file cannot ask the probe for
+    a huge model. Refused when a field is not a plain positive integer."""
+    sizes = []
+    for field, default in _ARCH[config["model_type"]]:
+        value = config.get(field, default)
+        if value is None:
+            sizes.append(None)
+        elif isinstance(value, bool) or not isinstance(value, int) or not 0 < value < 1 << 40:
+            raise hand.Refused(f"config.json's {field} must be a positive whole number", rule="config")
+        else:
+            sizes.append(value)
+    hidden, layers, vocab, inner, positions = sizes
+    inner = inner or 4 * hidden
+    # embeddings (twice over, for an untied head), then per layer attention
+    # (4 d^2) and the feed-forward (3 d f, the larger llama shape).
+    return 2 * vocab * hidden + positions * hidden + layers * (4 * hidden * hidden + 3 * hidden * inner)
+
+
 def check(staged: Path, names: list[str]) -> Checked:
     """Every rule on a staged bundle but the data scan and the probe, which
     the release runs (they take longer than a hand call may)."""
     got = Checked(files=names, bytes=sum((staged / n).stat().st_size for n in names))
+    if got.bytes > max_bytes():
+        raise hand.Refused(f"the bundle is over {max_bytes()} bytes (HF_MAX_BYTES)", rule="size")
     weights = [n for n in names if n.endswith(".safetensors")]
     if not weights:
         raise hand.Refused("no weights: the bundle needs model.safetensors", rule="weights")
@@ -354,6 +391,11 @@ def check(staged: Path, names: list[str]) -> Checked:
     if not isinstance(config, dict) or config.get("model_type") not in MODEL_TYPES:
         raise hand.Refused(f"config.json's model_type must be one of {', '.join(sorted(MODEL_TYPES))}, so plain "
                            "transformers loads it", rule="config")
+    declared = declared_params(config)
+    if declared > max_params():
+        raise hand.Refused(f"config.json declares an architecture of about {declared} parameters, over this "
+                           f"stage's {max_params()} (HF_MAX_PARAMS); the probe builds what the config says",
+                           rule="config")
     if "auto_map" in config or config.get("trust_remote_code"):
         raise hand.Refused("config.json asks for remote code (auto_map); a published model loads with none",
                            rule="config")

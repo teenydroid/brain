@@ -2,7 +2,7 @@
   "method": "openhuman.memory_learn",
   "call_sites": [
     "bin/lib/reflect.py:1044",
-    "bin/lib/tick.py:1677"
+    "bin/lib/tick.py:1680"
   ],
   "params": {
     "fields": {

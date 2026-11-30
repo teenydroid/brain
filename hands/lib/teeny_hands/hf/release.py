@@ -44,11 +44,14 @@ CREATE TABLE IF NOT EXISTS hf_releases (
 """
 #: Statuses that spend the day's uploads.
 SPENDING = ("queued", "uploaded")
+#: A release that is staging holds its place for this long, then a crashed
+#: check stops counting against the day's cap and the repo's slot.
+CHECKING_SECS = 3600
 DEFAULT_REPOS = "embryo,baby,kid"
 DEFAULT_OWNER = "teenydroid"
 _REPO_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MAX_MESSAGE = 200
-_SHA = re.compile(r"\b[0-9a-f]{40}\b")
+_SHA = re.compile(r"\b([0-9a-f]{40})\b")
 PROMPTS = Path(__file__).with_name("probe_prompts.txt")
 PROBE = Path(__file__).with_name("probe.py")
 
@@ -112,8 +115,9 @@ def _guard(text: str, what: str, repo: str) -> None:
 
 def _spent_today(conn) -> int:
     marks = ",".join("?" * len(SPENDING))
-    row = conn.execute(f"SELECT COUNT(*) FROM hf_releases WHERE at >= ? AND status IN ({marks})",
-                       (hand.day_start(), *SPENDING)).fetchone()
+    row = conn.execute(f"SELECT COUNT(*) FROM hf_releases WHERE at >= ? AND (status IN ({marks}) "
+                       "OR (status = 'checking' AND at >= ?))",
+                       (hand.day_start(), *SPENDING, hand.now() - CHECKING_SECS)).fetchone()
     return int(row[0])
 
 
@@ -138,8 +142,9 @@ def publish(body: Any) -> Json:
             if _spent_today(conn) >= cap:
                 raise hand.Refused(f"today's {cap} model release(s) are spent (HF_UPLOADS_PER_DAY, UTC day)",
                                    rule="cap")
-            if conn.execute("SELECT 1 FROM hf_releases WHERE repo = ? AND status = 'queued'", (repo,)).fetchone():
-                raise hand.Refused(f"a release of {repo} is already queued; wait for its note in your inbox",
+            if conn.execute("SELECT 1 FROM hf_releases WHERE repo = ? AND (status = 'queued' OR "
+                            "(status = 'checking' AND at >= ?))", (repo, hand.now() - CHECKING_SECS)).fetchone():
+                raise hand.Refused(f"a release of {repo} is already queued or being checked; wait for its note in your inbox",
                                    rule="queued")
             release_id = conn.execute(
                 "INSERT INTO hf_releases (at, repo, dir, message, status) VALUES (?, ?, ?, ?, 'checking')",
@@ -330,6 +335,11 @@ def release() -> Json:
         try:
             if not staged.is_dir():
                 raise hand.HandError("the staged copy is gone; ask again with publish_model")
+            # The switches are read again here: a release queued before the cap
+            # went to 0, or before its repo left HF_REPOS, is not published.
+            if uploads_per_day() == 0:
+                raise hand.Refused("publishing models is off (HF_UPLOADS_PER_DAY is 0)", rule="cap")
+            _repo(row["repo"])
             data_bytes = _data(json.loads(row["checks"]).get("data", []))
             outputs = probe(staged)
             for out in outputs:

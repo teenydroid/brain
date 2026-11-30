@@ -1078,6 +1078,9 @@ CAPPED_SHAPES = {
                   "wallet (about $0.007); the results come back next beat; at most %d today, searches and page reads together",
     "read_page": '- {"do": "read_page", "url": "https://..."}: the text of one page, paid from your wallet (about '
                  "$0.001); back next beat; counts against the same %d a day as web_search",
+    "publish_model": '- {"do": "publish_model", "repo": "<one of your own Hugging Face repos, owner/name>", "dir": '
+                     '"<a folder under work/models/ in your home>", "message": "<the commit message, plain>"}: '
+                     "checks a model you trained and queues its release; at most %d today",
     "watch_hn": '- {"do": "watch_hn", "id": "<a Hacker News story or comment id>", "note": "<why, optional>"}: '
                 "its new comments come to you for two weeks; at most %d today",
     "propose_experiment": '- {"do": "propose_experiment", "surface": "x|moltbook", "hypothesis": "<your guess, one line>", '
@@ -2259,6 +2262,9 @@ QUEUED = {
                    "those arrives it has not run, so don't say it is done"),
     "queue_signup": ("the browser operator signs you up at its next run, and how it went comes back to you as a "
                      "later `operator · report` naming the account. Until that arrives you have no account there"),
+    "publish_model": ("only the checks and the staging are done: a pinned job scans the data, probes the weights and "
+                      "uploads within the hour, and the outcome comes to your inbox as `notes/inbox/hf-<id>.md`. "
+                      "Until that note says published, it is not public"),
 }
 
 
@@ -2272,7 +2278,11 @@ def _report(tick: str, n: int, entry: Mapping[str, Any]) -> None:
     if entry["status"] == "done" and do in QUEUED and not result.get("dry_run"):
         # A browser task is only queued when the hand says done: never tell
         # the mind it is done (it once read "done" as the research finished).
-        if isinstance(result.get("task_id"), int):
+        if do == "publish_model":
+            rid = result.get("queued")
+            what = (f"queued as release #{rid}, not published yet: {QUEUED[do]}" if isinstance(rid, int)
+                    else f"queued, not published yet: {QUEUED[do]}")
+        elif isinstance(result.get("task_id"), int):
             queued = {"id": result["task_id"], "status": str(result.get("status") or "pending")}
             what = f"queued as browser task #{queued['id']} ({queued['status']}), not done yet: {QUEUED[do]}"
         else:

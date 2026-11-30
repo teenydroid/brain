@@ -188,8 +188,82 @@ class RefusedTest(Scratch):
         finally:
             conn.close()
         self.assertEqual(row["status"], "refused")
-        (self.models / "embryo" / "config.json").write_text(json.dumps({"model_type": "gpt2"}))
+        (self.models / "embryo" / "config.json").write_text(json.dumps({"model_type": "gpt2", "n_embd": 16}))
         self.assertEqual(self.publish()[0], 0)
+
+
+class ReviewFixesTest(Scratch):
+    """Regressions for the review of this hand: byte budget on what is read,
+    reservations while checking, a bare commit sha, a huge declared config."""
+
+    def test_a_file_that_grows_while_copied_cannot_pass_the_byte_cap(self):
+        self.configure(HF_MAX_BYTES="1048576")
+        folder = self.bundle()
+        real_stat = os.stat
+
+        def small(path, *a, **kw):  # the stat said small; the read finds more
+            out = real_stat(path, *a, **kw)
+            if path == "model.safetensors" and kw.get("dir_fd") is not None:
+                return os.stat_result((out.st_mode, out.st_ino, out.st_dev, out.st_nlink, out.st_uid, out.st_gid,
+                                       10, out.st_atime, out.st_mtime, out.st_ctime))
+            return out
+
+        (folder / "model.safetensors").write_bytes(b"\0" * (1048576 + 10))
+        from unittest import mock
+        with mock.patch.object(os, "stat", small):
+            code, out = self.publish()
+        self.assertEqual((code, out["rule"]), (2, "size"), out)
+
+    def test_a_release_being_checked_holds_its_repo_and_the_day_cap(self):
+        self.configure(HF_UPLOADS_PER_DAY="1")
+        self.bundle()
+        conn = release._db()
+        conn.execute("INSERT INTO hf_releases (at, repo, dir, message, status) VALUES (?, 'teenydroid/embryo', 'embryo', 'm', "
+                     "'checking')", (hand.now(),))
+        conn.close()
+        code, out = self.publish()
+        self.assertEqual((code, out["rule"]), (2, "cap"), out)  # the day's one slot is held
+        self.configure(HF_UPLOADS_PER_DAY="5")
+        code, out = self.publish()
+        self.assertEqual((code, out["rule"]), (2, "queued"), out)
+
+    def test_a_crashed_check_stops_holding_its_place_after_an_hour(self):
+        self.bundle()
+        conn = release._db()
+        conn.execute("INSERT INTO hf_releases (at, repo, dir, message, status) VALUES (?, 'teenydroid/embryo', 'embryo', 'm', "
+                     "'checking')", (hand.now() - release.CHECKING_SECS - 1,))
+        conn.close()
+        self.assertEqual(self.publish()[0], 0)
+
+    def test_a_bare_commit_sha_in_the_upload_output_is_recorded(self):
+        self.bundle()
+        self.publish()
+        self.fakes.upload_out = "done " + "b" * 40
+        self.assertEqual(self.release()[0], 0)
+        self.assertIn("b" * 40, "".join(self.inbox().values()))
+
+    def test_a_release_queued_before_the_switch_went_off_is_not_uploaded(self):
+        self.bundle()
+        self.publish()
+        self.configure(HF_UPLOADS_PER_DAY="0")
+        self.assertEqual(self.release()[1]["rule"], "cap")
+        self.assertEqual(self.fakes.uploads(), [])
+
+    def test_a_release_queued_for_a_repo_since_removed_is_not_uploaded(self):
+        self.bundle()
+        self.publish()
+        self.configure(HF_REPOS="other")
+        self.assertEqual(self.release()[1]["rule"], "repo")
+        self.assertEqual(self.fakes.uploads(), [])
+
+    def test_a_tiny_file_cannot_declare_a_huge_architecture(self):
+        self.bundle(config={"model_type": "gpt2", "n_embd": 1000000, "n_layer": 1000000})
+        code, out = self.publish()
+        self.assertEqual((code, out["rule"]), (2, "config"), out)
+
+    def test_a_config_size_that_is_not_a_plain_number_is_refused(self):
+        self.bundle(config={"model_type": "llama", "hidden_size": "big"})
+        self.assertEqual(self.publish()[1]["rule"], "config")
 
 
 class ReleaseRefusedTest(Scratch):

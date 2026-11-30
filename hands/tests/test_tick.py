@@ -1337,6 +1337,13 @@ class TickTest(unittest.TestCase):
             self.assertNotIn(gone, done["text"])
         self.assertEqual(json.loads(done["payload"])["note"], "notes/inbox/self-20260914T070000Z-0a1b2c3d.md")
 
+    def test_publish_model_is_in_the_answer_shape_and_reported_queued_never_done(self):
+        tick = _tick_module()
+        line = tick.CAPPED_SHAPES["publish_model"]
+        for field in ('"repo"', '"dir"', '"message"', "at most %d today"):
+            self.assertIn(field, line)
+        self.assertIn("not public", tick.QUEUED["publish_model"])
+
     def test_the_propose_change_line_no_longer_promises_a_builder(self):
         line = _tick_module().CAPPED_SHAPES["propose_change"]
         for gone in ("builder", "pick-request", "Picked at", "built at"):
