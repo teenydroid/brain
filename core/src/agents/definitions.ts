@@ -16,6 +16,8 @@ export interface AgentDef {
   model?: string;
   temperature?: number;
   maxIterations?: number;
+  /** `repeat_limit`: identical tool calls in a row before the guard refuses the next (teeny-guardrails). */
+  repeatLimit?: number;
   /** OpenHuman tool names; empty means no tools at all. */
   tools: string[];
   /** The system prompt as the core would send it, SOUL.md first when the agent keeps identity. */
@@ -108,6 +110,7 @@ export function loadAgentDef(brainDir: string, tomlFile: string): AgentDef {
     ...(typeof d.model === "string" && d.model.trim() && !d.model.trim().startsWith("hint:") ? { model: d.model.trim() } : {}),
     temperature: typeof d.temperature === "number" ? d.temperature : undefined,
     maxIterations: typeof d.max_iterations === "number" ? d.max_iterations : undefined,
+    ...(typeof d.repeat_limit === "number" ? { repeatLimit: d.repeat_limit } : {}),
     tools: Array.isArray(tools) ? tools.map(String) : [],
     prompt: [identity, body].filter(Boolean).join("\n\n"),
     sandboxMode: typeof d.sandbox_mode === "string" ? d.sandbox_mode : undefined,

@@ -28,6 +28,10 @@ model = "glm-5.3-flash"
 # the harness's wind-down at 1680 s or the backstop at 1800 s, the longest
 # made 135 model calls, and none came near this cap.
 max_iterations = 200
+# The 3rd identical tool call in a row (same tool, same arguments) is refused
+# with "change it or stop"; the 5th ends the run as a loop (teeny-guardrails).
+# On 11-29 four runs sent the same exec 20 times before giving up.
+repeat_limit = 3
 sandbox_mode = "sandboxed"
 sandbox_filesystem_only = true
 scheduled_actions = true

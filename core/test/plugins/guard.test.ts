@@ -366,3 +366,40 @@ describe("the memory tools of teeny-cortexdb", () => {
     expect(last).toMatch(/tool calls/);
   });
 });
+
+describe("a call repeated in a row", () => {
+  const same = { path: "pr.json" };
+  it("is refused on the third identical call, and a different call runs and resets the count", async () => {
+    const f = makeFixture();
+    expect(f.agent("babysitter").repeatLimit).toBe(3);
+    const run = { runId: "rep-1" };
+    expect(await f.call("babysitter", "read", same, run)).toBeDefined();
+    expect(blocked(await f.call("babysitter", "read", same, run))).toBeUndefined();
+    expect(blocked(await f.call("babysitter", "read", same, run))).toMatch(/3 times in a row; change it or stop/);
+    // a different call runs normally ...
+    expect(blocked(await f.call("babysitter", "read", { path: "other.json" }, run))).toBeUndefined();
+    // ... and the count starts again
+    expect(blocked(await f.call("babysitter", "read", same, run))).toBeUndefined();
+    expect(blocked(await f.call("babysitter", "read", same, run))).toBeUndefined();
+    expect(blocked(await f.call("babysitter", "read", same, run))).toMatch(/3 times/);
+  });
+
+  it("ends the run as a loop on the fifth, records it, and refuses every call after", async () => {
+    const f = makeFixture();
+    const run = { runId: "rep-2" };
+    for (let i = 0; i < 4; i++) await f.call("babysitter", "read", same, run);
+    expect(blocked(await f.call("babysitter", "read", same, run))).toMatch(/ends here as a loop/);
+    expect(blocked(await f.call("babysitter", "read", { path: "other.json" }, run))).toMatch(/ended as a loop/);
+    const lines = readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ agent: "babysitter", run: "rep-2", status: "loop", tool: "read", calls: 5 });
+    // another run is unaffected
+    expect(blocked(await f.call("babysitter", "read", same, { runId: "rep-3" }))).toBeUndefined();
+  });
+
+  it("is off for an agent that sets no repeat_limit", async () => {
+    const f = makeFixture();
+    expect(f.agent("mind").repeatLimit).toBeUndefined();
+    for (let i = 0; i < 10; i++) expect(blocked(await f.call("mind", "tool_search", { query: "x" }, { runId: "rep-4" }))).toBeUndefined();
+  });
+});
