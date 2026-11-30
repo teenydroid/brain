@@ -30,7 +30,10 @@ without them.
 
 - `/opt/ml/bin/python`: CPU torch, transformers, safetensors, tokenizers,
   numpy and huggingface_hub, read-only. For more packages, make a venv of your
-  own that sees them: `/opt/ml/bin/python -m venv --system-site-packages ~/work/venv`.
+  own and point it at /opt/ml's packages with one line in a `.pth` file:
+  `/opt/ml/bin/python -m venv ~/work/venv && echo /opt/ml/lib/python3.11/site-packages > ~/work/venv/lib/python3.11/site-packages/opt-ml.pth`.
+  Then `~/work/venv/bin/pip install ...` adds to it. (`--system-site-packages`
+  does not work here: it reaches Debian's own Python, which has no torch.)
 - `hf` (`/opt/ml/bin/hf`), with no token: it downloads public datasets and
   models. Your HOME is not writable, so always `export HF_HOME=~/work/hf` first.
 - No GPU. 96 CPU cores, but you share a 16 GB memory limit with the whole
