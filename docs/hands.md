@@ -2152,7 +2152,7 @@ is a defect report, where a bare "unknown" is a fog machine. The notes also
 keep the receipt of what the run finished before it stopped. A `needs_human`
 row is never offered again by `next`, so the receipt reaches a person, not a
 resumed run: whoever answers the decision queues a fresh task and puts the
-receipt in its goal, so that run starts at the decision and replays nothing.
+receipt, their answer to the decision and the first check in its goal, so that run starts at the decision and replays nothing.
 The one stop the operator does not write is the desk's own: when a code
 never arrives (`_hand_over`), the desk records its one-line reason, which
 names the inbox and the wait but has no three fields or receipt, since no
