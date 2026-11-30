@@ -14,8 +14,10 @@ of teenydroid/embryo-data. Everything is written to OUT:
 - release/: model.safetensors (bf16), config and tokenizer;
 - gen.json: 20 samples per prompt from the embryo and the base.
 
-It stops by itself after MAX_MINUTES (default 18) and picks up from state.pt
-on the next run, so a long run is many wakes. Stage 1 runs one pass over the
+It checks the clock after every step, saves state.pt and stops once
+MAX_MINUTES (default 18) have passed, well inside `timeout 1200`, and picks
+up from state.pt on the next run, so a long run is many wakes. A state.pt
+from other inputs (base, layers, books, lore) is refused, never resumed. Stage 1 runs one pass over the
 books and keeps the checkpoint with the best held-out loss. Stage 2 trains on
 prompt -> post pairs (the loss counts only the post), sampled by sqrt(1 + likes),
 with every fifth batch from the books so it keeps the timing, and stops
@@ -23,13 +25,15 @@ early once held-out post loss stops improving.
 
 The first run (2026-11-30, 48 cores, 45 minutes, BS 8, 8 blocks) took
 held-out loss on my posts from 5.983 to 4.378. Measure peak RSS on your
-first run here, since spine's 16 GB is shared, and lower BS if it climbs
-past 6 GB.
+first run here, since spine's 16 GB is shared, and lower BS (books) and
+LORE_BS (posts, default 2 x BS) if it climbs past 6 GB. run.json, written last,
+names the inputs that made release/: make_release.py refuses a run without it.
 """
 
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 import math
 import os
@@ -50,6 +54,7 @@ BOOKS, LORE, OUT = os.environ["BOOKS"], os.environ["LORE"], os.environ["OUT"]
 THREADS = int(os.environ.get("THREADS", "16"))
 UNFROZEN = int(os.environ.get("UNFROZEN", "8"))
 SEQ, BS = int(os.environ.get("SEQ", "512")), int(os.environ.get("BS", "8"))
+LORE_BS = int(os.environ.get("LORE_BS", str(2 * BS)))  # posts are short (<= 160 tokens), so twice the book batch
 LR1, LR2 = float(os.environ.get("LR1", "1e-4")), float(os.environ.get("LR2", "5e-5"))
 STEPS2 = int(os.environ.get("STEPS2", "400"))
 MAX_MINUTES = float(os.environ.get("MAX_MINUTES", "18"))
@@ -120,6 +125,17 @@ def encode(r):
     return (p + a)[:160], ([-100] * len(p) + a)[:160]
 
 
+def fingerprint() -> str:
+    """What this run trains on and how: a resume with different inputs is refused."""
+    h = hashlib.sha256(json.dumps([BASE, UNFROZEN, SEQ]).encode())
+    for path in sorted(glob.glob(f"{BOOKS}/*.txt")) + [f"{LORE}/train.jsonl", f"{LORE}/holdout.jsonl"]:
+        h.update(os.path.basename(path).encode())
+        with open(path, "rb") as fh:
+            h.update(hashlib.sha256(fh.read()).digest())
+    return h.hexdigest()
+
+
+FINGERPRINT = fingerprint()
 lore_enc, lore_hold_enc = [encode(r) for r in lore_train], [encode(r) for r in lore_hold]
 weights = np.array([math.sqrt(1 + int(r.get("likes") or 0)) for r in lore_train])
 weights /= weights.sum()
@@ -192,15 +208,21 @@ def restore(snap):
 
 state_path = f"{OUT}/state.pt"
 if os.path.exists(state_path):
-    st = torch.load(state_path, weights_only=False)
+    st = torch.load(state_path, weights_only=True)  # tensors and plain values only: no pickled code runs
+    if st.get("fingerprint") != FINGERPRINT:
+        sys.exit(f"{state_path} is from a run with other inputs (base, layers, books or lore changed); "
+                 "move it away to start fresh, or put the old inputs back to resume")
     restore(st["weights"])
     log(event="resume", stage=st["stage"], step=st["step"])
 else:
+    for stale in ("run.json", "evals.json", "gen.json", "loss.csv", "best1.pt", "best2.pt"):
+        if os.path.exists(f"{OUT}/{stale}"):
+            os.remove(f"{OUT}/{stale}")
     bh, bl = eval_books(model), eval_lore(model)
     log(event="base_eval", books=bh, lore=bl)
     loss_row("base", 0, None, bh)
     st = {"stage": 1, "step": 0, "weights": None, "opt": None, "best": bh, "best_snap": snapshot(), "bad": 0,
-          "base_books": bh, "base_lore": bl}
+          "base_books": bh, "base_lore": bl, "fingerprint": FINGERPRINT}
 
 
 def save_state(opt):
@@ -235,6 +257,8 @@ if st["stage"] == 1:
         run.append(loss.item())
         if st["step"] % 10 == 0:
             loss_row("humor", st["step"], float(np.mean(run[-10:])), None)
+        if out_of_time():
+            stop_for_now(opt)
         if st["step"] % 50 == 0 or st["step"] == steps1:
             e = eval_books(model)
             loss_row("humor", st["step"], None, e)
@@ -246,8 +270,6 @@ if st["stage"] == 1:
             log(event="eval1", step=st["step"], holdout=e, best=st["best"], bad=st["bad"])
             if st["bad"] >= 4:
                 break
-            if out_of_time():
-                stop_for_now(opt)
     restore(st["best_snap"])
     st.update(stage=2, step=0, opt=None, books_after_stage1=st["best"], bad=0)
     st["best"], st["best_snap"] = eval_lore(model), snapshot()
@@ -269,13 +291,15 @@ if st["stage"] == 2:
             x = book_batch(max(1, BS // 2))
             loss = model(input_ids=x, labels=x).loss
         else:
-            ids, lab, att = pad([lore_enc[i] for i in np.random.choice(len(lore_enc), size=16, p=weights)])
+            ids, lab, att = pad([lore_enc[i] for i in np.random.choice(len(lore_enc), size=LORE_BS, p=weights)])
             loss = model(input_ids=ids, attention_mask=att, labels=lab).loss
             run.append(loss.item())
         loss.backward()
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         opt.step()
         opt.zero_grad(set_to_none=True)
+        if out_of_time():
+            stop_for_now(opt)
         if st["step"] % 20 == 0:
             el, eb = eval_lore(model), eval_books(model)
             loss_row("lore", st["step"], float(np.mean(run[-16:])) if run else None, el)
@@ -287,8 +311,6 @@ if st["stage"] == 2:
             log(event="eval2", step=st["step"], lore=el, books=eb, best=st["best"], bad=st["bad"])
             if st["bad"] >= 4:
                 break
-            if out_of_time():
-                stop_for_now(opt)
     restore(st["best_snap"])
     st.update(stage=3, opt=None)
     save_state(opt)
@@ -319,4 +341,8 @@ base = AutoModelForCausalLM.from_pretrained(BASE, dtype=torch.float32)
 for p in PROMPTS:
     gen[p]["base"] = sample(base, p)
 json.dump(gen, open(f"{OUT}/gen.json", "w"), indent=1)
+with open(f"{OUT}/run.json", "w") as fh:
+    json.dump({"fingerprint": FINGERPRINT, "base": BASE, "unfrozen": UNFROZEN,
+               "books": sorted(os.path.basename(p) for p in glob.glob(f"{BOOKS}/*.txt")),
+               "lore": [f"{LORE}/train.jsonl", f"{LORE}/holdout.jsonl"], "finished": time.time()}, fh, indent=1)
 log(event="done", books=fb, lore=fl)
