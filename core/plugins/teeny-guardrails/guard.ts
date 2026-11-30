@@ -63,6 +63,16 @@ function judgeMemory(tool: string, params: Record<string, unknown>): string | un
   }
 }
 
+/** JSON with object keys in sorted order at every depth (array order kept), so the same arguments in another key order match. */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${stable(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
 const refuse = (why: string): Decision => ({ block: true, blockReason: `teeny-guardrails: ${why}` });
 
 export interface GuardDeps {
@@ -165,11 +175,11 @@ export class Guardrails {
    * state/mind/loops.jsonl and refuses every call after it. A different call resets the count. Counted whether or
    * not the call is then allowed, so a refused repeat still counts. Only for an agent that sets repeat_limit.
    */
-  private repeated(agent: AgentPolicy, key: string, tool: string, params: Record<string, unknown>, ctx: ToolContext): string | undefined {
+  private repeated(agent: AgentPolicy, key: string, tool: string, params: Record<string, unknown>): string | undefined {
     const limit = agent.repeatLimit;
     if (limit === undefined) return undefined;
     if (this.looped.has(key)) return `this run ended as a loop on ${agent.id}; end the run`;
-    const sig = `${tool}\0${JSON.stringify(params)}`;
+    const sig = `${tool}\0${stable(params)}`;
     const last = this.repeats.get(key);
     const n = last && last.sig === sig ? last.n + 1 : 1;
     this.repeats.delete(key);
@@ -180,7 +190,11 @@ export class Guardrails {
     }
     if (n >= limit + 2) {
       this.looped.add(key);
-      this.recordLoop(agent, tool, n, ctx);
+      if (this.looped.size > MAX_RUNS_KEPT) {
+        const oldest = this.looped.values().next().value;
+        if (oldest !== undefined) this.looped.delete(oldest);
+      }
+      this.recordLoop(agent, key, tool, n);
       return `you have made this exact ${tool} call ${n} times in a row; the run ends here as a loop`;
     }
     if (n >= limit) return `you have made this exact ${tool} call ${n} times in a row; change it or stop`;
@@ -188,11 +202,11 @@ export class Guardrails {
   }
 
   /** The loop, one line to state/mind/loops.jsonl. Best effort: a record that cannot be written never stops a run. */
-  private recordLoop(agent: AgentPolicy, tool: string, calls: number, ctx: ToolContext): void {
+  private recordLoop(agent: AgentPolicy, key: string, tool: string, calls: number): void {
     try {
       const dir = join(this.policy.stateDir, "mind");
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const line = { at: new Date((this.deps.now ?? Date.now)()).toISOString(), agent: agent.id, run: ctx.runId ?? ctx.sessionKey ?? "", status: "loop", tool, calls };
+      const line = { at: new Date((this.deps.now ?? Date.now)()).toISOString(), agent: agent.id, run: key.slice(agent.id.length + 1), status: "loop", tool, calls };
       appendFileSync(join(dir, "loops.jsonl"), `${JSON.stringify(line)}\n`, { mode: 0o600 });
     } catch {
       // not recorded
@@ -210,7 +224,7 @@ export class Guardrails {
     const runKey = this.runKeyOf(agent, ctx, event);
     const budget = this.spent(agent, runKey);
     if (budget.over) return refuse(`this run has made its ${agent.maxToolCalls} tool calls (the budget for ${agent.id}); end the run`);
-    const again = this.repeated(agent, runKey, tool, event.params ?? {}, ctx);
+    const again = this.repeated(agent, runKey, tool, event.params ?? {});
     if (again) return refuse(again);
     // A native playbook runs one at a time: the first call of a run takes its lock (the same one bin/act takes).
     const native = agent.exec?.native;

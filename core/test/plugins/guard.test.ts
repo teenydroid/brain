@@ -397,6 +397,18 @@ describe("a call repeated in a row", () => {
     expect(blocked(await f.call("babysitter", "read", same, { runId: "rep-3" }))).toBeUndefined();
   });
 
+  it("counts the same arguments in another key order as the same call, and records a run id that only the event carries", async () => {
+    const f = makeFixture();
+    const call = (params: Record<string, unknown>) => f.guard.beforeToolCall({ toolName: "read", params, runId: "ev-1" }, { agentId: "babysitter" });
+    await call({ path: "pr.json", offset: 0 });
+    await call({ offset: 0, path: "pr.json" });
+    expect(blocked(await call({ path: "pr.json", offset: 0 }))).toMatch(/3 times/);
+    await call({ offset: 0, path: "pr.json" });
+    expect(blocked(await call({ path: "pr.json", offset: 0 }))).toMatch(/as a loop/);
+    const line = JSON.parse(readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim());
+    expect(line.run).toBe("ev-1");
+  });
+
   it("is off for an agent that sets no repeat_limit", async () => {
     const f = makeFixture();
     expect(f.agent("mind").repeatLimit).toBeUndefined();

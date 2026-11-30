@@ -8,6 +8,12 @@ import type { AgentEntry } from "../gateway/config.js";
 import { toModelRef } from "./model.js";
 import type { NativeSpec } from "../playbooks/native.js";
 
+/** `repeat_limit` must be a whole number, 2 or more: a mistyped value must not quietly switch the guard off. */
+function repeatLimitOf(id: string, v: unknown): number {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 2) throw new Error(`agent ${id}: repeat_limit must be a whole number, 2 or more`);
+  return v;
+}
+
 export interface AgentDef {
   id: string;
   displayName: string;
@@ -110,7 +116,7 @@ export function loadAgentDef(brainDir: string, tomlFile: string): AgentDef {
     ...(typeof d.model === "string" && d.model.trim() && !d.model.trim().startsWith("hint:") ? { model: d.model.trim() } : {}),
     temperature: typeof d.temperature === "number" ? d.temperature : undefined,
     maxIterations: typeof d.max_iterations === "number" ? d.max_iterations : undefined,
-    ...(typeof d.repeat_limit === "number" ? { repeatLimit: d.repeat_limit } : {}),
+    ...(d.repeat_limit === undefined ? {} : { repeatLimit: repeatLimitOf(id, d.repeat_limit) }),
     tools: Array.isArray(tools) ? tools.map(String) : [],
     prompt: [identity, body].filter(Boolean).join("\n\n"),
     sandboxMode: typeof d.sandbox_mode === "string" ? d.sandbox_mode : undefined,
