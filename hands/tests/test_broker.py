@@ -2005,13 +2005,76 @@ class NotesAppendTest(BrokerCase):
 
     def test_two_overlapping_wakes_appending_at_once_both_land_intact(self):
         texts = [f"wake {w} entry {i} " + (chr(65 + w) * 6000) for w in range(2) for i in range(12)]
-        procs = [subprocess.Popen([str(self.home / "bin" / "teeny"), "journal", t], stdout=subprocess.PIPE,
+        # LEARNINGS, not the journal: the journal refuses a loop of near-identical entries.
+        procs = [subprocess.Popen([str(self.home / "bin" / "teeny"), "note", json.dumps({"file": "LEARNINGS", "text": t})],
+                                  stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, env={"PATH": os.environ["PATH"]}) for t in texts]
         for proc in procs:
             out, err = proc.communicate(timeout=60)
             self.assertEqual(proc.returncode, 0, out + err)
-        got = [b for _, b in self.entries((self.notes / "JOURNAL.md").read_text())]
+        got = [b for _, b in self.entries((self.notes / "LEARNINGS.md").read_text())]
         self.assertEqual(sorted(got), sorted(texts))
+
+    def test_a_journal_entry_that_repeats_the_last_one_is_refused_and_writes_nothing(self):
+        # 2026-11-30 00:00 UTC: a finished wake wrote "quiet wake complete / final / end / done" 160 times.
+        self.assertEqual(self.client("journal", "quiet wake complete: nothing to do, waiting on the cap").returncode, 0)
+        before = (self.notes / "JOURNAL.md").read_text()
+        for again in ("quiet wake complete: nothing to do, waiting on the cap", "Quiet wake complete. Nothing to do; waiting on the cap!",
+                      "quiet wake complete: nothing to do, waiting on the cap. final"):
+            proc = self.client("journal", again)
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            answer = json.loads(proc.stdout)
+            self.assertEqual(answer["status"], "refused")
+            self.assertIn("end the turn", answer["reason"])
+        self.assertEqual((self.notes / "JOURNAL.md").read_text(), before)
+        # A different entry still lands, and the same words in another notes file are not a loop.
+        self.assertEqual(self.client("journal", "picked the follower-quality thread").returncode, 0)
+        for _ in range(2):
+            proc = self.client("note", json.dumps({"file": "LEARNINGS", "text": "same note"}))
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_the_repeat_check_sees_through_long_entries_stamp_lines_in_a_body_and_bad_stamps(self):
+        loop = "quiet wake complete " * 20
+        self.assertEqual(self.client("journal", "a" + loop).returncode, 0)
+        self.assertEqual(self.client("journal", "b" + loop).returncode, 2)  # not hidden by difflib's autojunk
+        body = "first\n### 2026-11-30T00:00:00Z\nsecond part"
+        self.assertEqual(self.client("journal", body).returncode, 0)
+        self.assertEqual(self.client("journal", body).returncode, 2)  # a body holding a stamp line still matches itself
+        bad = "x\n" + "\n".join("### 2026-99-99T00:00:00Z\ny" for _ in range(12))
+        self.assertEqual(self.client("journal", bad).returncode, 0)
+        proc = self.client("journal", "something else entirely, about the dispatch queue")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)  # a malformed stamp is no error
+
+    def test_a_maximum_size_near_repeat_is_refused_quickly(self):
+        self.assertEqual(self.client("journal", "a" * 16384).returncode, 0)
+        start = time.monotonic()
+        proc = self.client("journal", "b" + "a" * 16383)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_long_entries_sharing_only_a_start_or_an_end_are_not_a_repeat(self):
+        self.assertEqual(self.client("journal", "h" * 600 + "a" * 15000).returncode, 0)
+        self.assertEqual(self.client("journal", "h" * 600 + "b" * 15000).returncode, 0)
+        self.assertEqual(self.client("journal", "c" * 15000 + "t" * 600).returncode, 0)
+        self.assertEqual(self.client("journal", "d" * 15000 + "t" * 600).returncode, 0)
+
+    def test_the_burst_check_reads_back_far_enough_for_maximum_size_entries(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("broker_client_under_test", REPO / "bin" / "lib" / "broker_client.py")
+        broker_client = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(broker_client)
+        self.assertGreaterEqual(broker_client.TAIL_BYTES,
+                                (broker_client.BURST_ENTRIES + 1) * (broker_client.MAX_ENTRY + len("### 2026-11-30T00:00:00Z\n")))
+
+    def test_a_burst_of_journal_entries_in_a_minute_is_refused_even_when_each_one_differs(self):
+        words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima"]
+        for w in words:
+            proc = self.client("journal", f"step {w}: " + w * 20)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        proc = self.client("journal", "a thirteenth, quite different line about wallets")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("within 60 seconds", json.loads(proc.stdout)["reason"])
+        self.assertEqual(len(self.entries((self.notes / "JOURNAL.md").read_text())), 12)
 
     def test_a_path_an_unknown_name_or_a_bad_entry_is_refused_and_writes_nothing(self):
         outside = self.scratch / "outside.md"
