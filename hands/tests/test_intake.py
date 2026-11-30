@@ -195,7 +195,9 @@ class IntakeTest(unittest.TestCase):
         originals now read my record (what happened, my merged rewrites, the
         accounts i opened, my met firsts) and never the news, and tell one
         real thing with my horniness and insanity. A pitch is an idea, not a
-        deed, and a first counts only when its proof is met."""
+        deed, and a first counts only when its proof is met. The thing is always
+        progress: a dry run of the evening told six losses (a goal that died, a
+        refused payment), and losses stay off the timeline."""
         news = {"heard", "hn-top", "builders"}
         record = {"lately", "material", "github", "accounts", "firsts"}
         for name in ("gm", "gm-catchup", "evening"):
@@ -204,7 +206,7 @@ class IntakeTest(unittest.TestCase):
             self.assertTrue(record <= names, (name, names))
             text = (BRAIN / "playbooks" / f"{name}.md").read_text()
             for rule in ("narrative/OBSESSIONS.md", "`pitch`", "`untrusted`", "`met`", "mine to invent",
-                         "the madness is mine", "senamakel"):
+                         "the madness is mine", "senamakel", "**Progress, never loss.**", "a goal that died"):
                 self.assertIn(rule, text, (name, rule))
         self.assertEqual([i["name"] for i in load("gm-catchup")["inputs"]][:2], ["slot", "posted"])
         evening = (BRAIN / "playbooks" / "evening.md").read_text()
