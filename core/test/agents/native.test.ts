@@ -67,7 +67,7 @@ describe("the agents of native playbooks", () => {
   it("gives a run room for its inputs, the hand and some retries, and no more", () => {
     const gm = defs.find((d) => d.id === "pb-gm")!;
     expect(gm.maxIterations).toBe(nativeMaxToolCalls(gm.native!));
-    expect(gm.maxIterations).toBe(6 + 2 * 2 + 3 + 6);
+    expect(gm.maxIterations).toBe(1 + 2 * 2 + 3 + 6); // one input (slot): the gm reads no news
   });
 
   it("is built into the catalog and the Gateway config's agents when the checkout is known", () => {

@@ -121,10 +121,8 @@ class IntakeTest(unittest.TestCase):
         gm = load("gm")
         self.assertEqual((gm["output"], gm["max_per_day"]), ("post", 1))
         names = [i["name"] for i in gm["inputs"]]
-        # The gap and the day's cap first, then the news, then my own history.
-        self.assertEqual(names[0], "slot")
-        self.assertTrue({"heard", "hn-top"} <= set(names), names)
-        self.assertTrue({"lately", "material"} <= set(names), names)
+        # The gap and the day's cap, and nothing else: the gm is pure me (below).
+        self.assertEqual(names, ["slot"])
         text = (BRAIN / "playbooks" / "gm.md").read_text()
         self.assertIn('"format": "gm"', text)
         self.assertNotIn("receipt", text.lower())
@@ -190,6 +188,28 @@ class IntakeTest(unittest.TestCase):
         text = (BRAIN / "playbooks" / "gm-catchup.md").read_text()
         self.assertIn("already went out", text)
         self.assertIn('"format": "gm"', text)
+
+    def test_my_x_originals_are_me_not_the_news(self):
+        """2026-11-30: every gm read as a headline with a quip stapled on. In dry
+        runs a gm with the news in front of it wrote a digest, and one with my
+        history told the same item six times out of six. So the gm and its
+        catch-up see no news and no record of my day, and the evening post is
+        sparked by my own day, never by a story, and never by a pitch (a post
+        idea the desk lists, which never happened)."""
+        news = {"heard", "hn-top", "github", "builders"}
+        for name in ("gm", "gm-catchup", "evening"):
+            names = {i["name"] for i in load(name)["inputs"]}
+            self.assertFalse(names & news, (name, names))
+        self.assertEqual([i["name"] for i in load("gm-catchup")["inputs"]], ["slot", "posted"])
+        self.assertTrue({"lately", "material"} <= {i["name"] for i in load("evening")["inputs"]})
+        for name in ("gm", "gm-catchup", "evening"):
+            text = (BRAIN / "playbooks" / f"{name}.md").read_text()
+            self.assertIn("narrative/OBSESSIONS.md", text, name)
+            self.assertIn("never invented" if name != "evening" else "is mine to invent", text, name)
+        evening = (BRAIN / "playbooks" / "evening.md").read_text()
+        self.assertIn("`pitch`", evening)
+        self.assertIn("`untrusted`", evening)
+        self.assertIn('"format": "bit"', evening)
 
     def test_the_gm_calls_a_402_or_refusal_not_acted(self):
         text = (BRAIN / "playbooks" / "gm.md").read_text()

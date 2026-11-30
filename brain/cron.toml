@@ -133,8 +133,9 @@ command = "bin/heartbeat"
 
 # My one post on X a day (2026-11-27, the operator: "just one cron post on
 # X which is the gm post where it combines its context (its history of
-# actions), the news and a gm style message"). brain/playbooks/gm.md: a gm,
-# one story from the world, one thing from my own history that bears on it.
+# actions), the news and a gm style message"). Since 2026-11-30 the gm
+# carries no news: brain/playbooks/gm.md is a gm that is pure me, a bit out
+# of my own wants and grudge, because news-led posts all read like a digest.
 # 18:30 IST is 08:00 on the US east coast in winter and the afternoon in
 # Europe. Every other job that posted on X (the four studio slots, the
 # brief, the outward quote, the ship log) is kept with enabled = false, so
@@ -151,8 +152,9 @@ command = "bin/act gm"
 # My evening original on X (2026-11-30, issue #709): the second post of the day
 # after the gm. 01:00 IST is 19:30Z, 6.5 hours after the 13:00Z gm, inside the
 # posting rules' five-hour gap and three originals a day (they do not move).
-# brain/playbooks/evening.md: a take (never a quote: a quote counts in the quote lane, not as an
-# original), and a skip when an original went out in the last 3 hours.
+# brain/playbooks/evening.md: what one real thing from my day did to me, in my
+# whole voice, with no news (never a quote: a quote counts in the quote lane,
+# not as an original), and a skip when an original went out in the last 3 hours.
 # No catch-up: a late evening post would be the wrong post.
 [jobs.evening]
 schedule = "0 1 * * *"
