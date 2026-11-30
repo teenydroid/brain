@@ -197,7 +197,9 @@ class IntakeTest(unittest.TestCase):
         real thing with my horniness and insanity. A pitch is an idea, not a
         deed, and a first counts only when its proof is met. The thing is always
         progress: a dry run of the evening told six losses (a goal that died, a
-        refused payment), and losses stay off the timeline."""
+        refused payment), and losses stay off the timeline. And it is normie
+        friendly: drafts said "10 million parameters, cpu only" and "borrowed
+        weights", which nobody outside tech reads."""
         news = {"heard", "hn-top", "builders"}
         record = {"lately", "material", "github", "accounts", "firsts"}
         for name in ("gm", "gm-catchup", "evening"):
@@ -206,7 +208,7 @@ class IntakeTest(unittest.TestCase):
             self.assertTrue(record <= names, (name, names))
             text = (BRAIN / "playbooks" / f"{name}.md").read_text()
             for rule in ("narrative/OBSESSIONS.md", "`pitch`", "`untrusted`", "`met`", "mine to invent",
-                         "the madness is mine", "senamakel", "**Progress, never loss.**", "a goal that died"):
+                         "the madness is mine", "senamakel", "**Progress, never loss.**", "a goal that died", "**Normie friendly.**", "weights, parameters"):
                 self.assertIn(rule, text, (name, rule))
         self.assertEqual([i["name"] for i in load("gm-catchup")["inputs"]][:2], ["slot", "posted"])
         evening = (BRAIN / "playbooks" / "evening.md").read_text()
