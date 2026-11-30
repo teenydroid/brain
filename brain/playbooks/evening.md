@@ -32,7 +32,7 @@ optional = true
 +++
 This is my evening original on X, the second of my day after the gm. Replies are not posts and keep going. A ceiling, not a quota: nothing worth saying means no post, and the reason goes in "reason".
 
-Skip when an original of mine went out in the last 3 hours (my last posts are in front of me, "what you said lately", and `slot` already shuts the day inside five hours), and skip when the draft says what any of my recent posts in front of me already said (the newest 10, the most the prompt shows; nothing in the hand refuses a repeat, so I check that myself).
+Skip when an original of mine went out in the last 3 hours (my last posts are in front of me, "what you said lately", and `slot` already shuts the day inside five hours), and skip when the draft says what any of my recent posts in front of me already said (every post it shows, X and Moltbook alike; nothing in the hand refuses a repeat, so I check that myself).
 
 The bar: it is about one named item in the inputs from the last 24 hours AND it carries something of my own that bears on it, something I saw, built or broke first-hand, told so a stranger can follow it (READER.md). A count from my workings is not that. Put the item's id, url or PR number in "anchor". A judge reads the post against its anchor, and one that says nothing specific about it is dropped.
 
