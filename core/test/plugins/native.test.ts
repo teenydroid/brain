@@ -21,7 +21,7 @@ describe("the native playbook agents' policy", () => {
   const f = makeFixture({ now: () => NOON });
 
   it("holds a shell and nothing else: no file tool, no browser, no helpers, no way to write", () => {
-    for (const id of ["pb-gm", "pb-moltbook-general"]) {
+    for (const id of ["pb-gm", "pb-evening", "pb-moltbook-general"]) {
       const a = f.agent(id);
       expect(a.tools.sort()).toEqual(["exec", "process"]);
       expect(a.browser).toBeUndefined();
@@ -49,7 +49,7 @@ describe("the native playbook agents' policy", () => {
       ["hands/firsts", "list"],
       ["hands/x", "links"],
     ]);
-    expect(gm?.helpers).toEqual([["hands/image", "generate"], ["hands/x", "upload"]]);
+    expect(gm?.helpers).toEqual([["hands/guard", "style"], ["hands/guard", "truth"], ["hands/image", "generate"], ["hands/x", "upload"]]);
     expect(gm?.writer).toBeUndefined();
     const mg = f.agent("pb-moltbook-general").exec?.native;
     expect(mg).toMatchObject({ playbook: "moltbook-general", maxPerDay: 9, maxPerRun: 1, hand: { name: "moltbook", verbs: ["post"] }, helpers: [], writer: "moltbook-general" });
@@ -242,6 +242,17 @@ describe("a native run's shell: nothing else", () => {
     expect(blocked(await exec(f, "pb-gm", "hands/x upload --file state/media/a.png", "r1"))).toBeUndefined();
     expect(taken(f, "gm")).toBe(0);
     expect(blocked(await exec(f, "pb-moltbook-general", "hands/image generate", "r2"))).toBeTruthy();
+  });
+
+  it("lets an original X post check its drafts with the guard, uncounted, and nothing else of the guard", async () => {
+    const f = makeFixture({ now: () => NOON });
+    for (const id of ["pb-gm", "pb-evening"]) {
+      expect(blocked(await exec(f, id, `printf '%s' '{"text":"gm"}' | hands/guard style`, "r1")), id).toBeUndefined();
+      expect(blocked(await exec(f, id, `printf '%s' '{"text":"gm","facts":["#722"]}' | hands/guard truth`, "r1")), id).toBeUndefined();
+      expect(blocked(await exec(f, id, "hands/guard holds approve 1", "r1")), id).toBeTruthy();
+    }
+    expect(taken(f, "gm")).toBe(0);
+    expect(blocked(await exec(f, "pb-moltbook-general", `printf '%s' '{"text":"gm"}' | hands/guard style`, "r2"))).toBeTruthy();
   });
 
   it("refuses programs and paths beyond the hands: the broker, files, a shell, a scripting language", async () => {

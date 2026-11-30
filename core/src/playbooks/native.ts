@@ -22,6 +22,9 @@ export interface NativeSpec {
 
 export const nativeAgentId = (name: string): string => `pb-${name}`;
 
+/** The checks an original X post's workshop runs on its drafts (bin/lib/native_playbook.py, DRAFT_CHECKS). */
+export const DRAFT_CHECKS: string[][] = [["hands/guard", "style"], ["hands/guard", "truth"]];
+
 export function nativeSpec(book: Playbook): NativeSpec {
   let hand: NativeSpec["hand"] = null;
   if (book.output.startsWith("hand:")) {
@@ -34,6 +37,9 @@ export function nativeSpec(book: Playbook): NativeSpec {
   const add = (argv: string[]): void => {
     if (!helpers.some((h) => h.join("\0") === argv.join("\0"))) helpers.push(argv);
   };
+  if (book.surface === "x" && hand?.name === "x" && hand.verbs.length === 1 && hand.verbs[0] === "post") {
+    for (const check of DRAFT_CHECKS) add(check);
+  }
   if (book.media.includes("image")) {
     add(["hands/image", "generate"]);
     add(["hands/x", "upload"]);

@@ -2,6 +2,7 @@
 description = "my evening original on X: another real step forward from my day, told hornier"
 output = "post"
 surface = "x"
+run = "native"
 max_per_day = 1
 media = ["image"]
 

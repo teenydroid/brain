@@ -648,16 +648,16 @@ refuses "refuses a native playbook whose acting hand is not a native one" $'[job
 printf '+++\ndescription = "x"\noutput = "post"\nrun = "sideways"\n+++\nqueue it\n' >"$scratch/playbooks/native-bad.md"
 refuses "refuses an unknown run mode" $'[jobs.native-bad]\nschedule = "40 7 * * *"\ncommand = "bin/act native-bad"'
 rm -f "$scratch/playbooks/native-tasks.md" "$scratch/playbooks/native-bad.md"
-# The real brain: gm and moltbook-general run natively, everything else on bin/act.
-check "the shipped gm and moltbook-general are agent jobs of their own agents" bash -c "
+# The real brain: gm, evening and moltbook-general run natively, everything else on bin/act.
+check "the shipped gm, evening and moltbook-general are agent jobs of their own agents" bash -c "
   python3 '$here/../lib/cron_policy.py' '$here/../../brain/cron.toml' '$here/../../evals/cron.pinned.toml' |
-    jq -e '[.[] | select(.name == \"teeny.gm\" or .name == \"teeny.moltbook-general\") | [.kind, .agent]] | sort == [[\"agent\", \"pb-gm\"], [\"agent\", \"pb-moltbook-general\"]]' >/dev/null"
+    jq -e '[.[] | select(.name == \"teeny.gm\" or .name == \"teeny.evening\" or .name == \"teeny.moltbook-general\") | [.kind, .agent]] | sort == [[\"agent\", \"pb-evening\"], [\"agent\", \"pb-gm\"], [\"agent\", \"pb-moltbook-general\"]]' >/dev/null"
 check "and every other bin/act job is still a shell job" bash -c "
   python3 '$here/../lib/cron_policy.py' '$here/../../brain/cron.toml' '$here/../../evals/cron.pinned.toml' |
     jq -e '[.[] | select(.kind == \"shell\" and ((.command // \"\") | startswith(\"bin/act \")))] | length > 5' >/dev/null"
 check "no native job carries a catch-up or a make-up window" bash -c "
   python3 '$here/../lib/cron_policy.py' '$here/../../brain/cron.toml' '$here/../../evals/cron.pinned.toml' |
-    jq -e '[.[] | select(.agent != null and (.agent | startswith(\"pb-\"))) | .catch_up_secs + .make_up_secs] | length == 2 and all(. == 0)' >/dev/null"
+    jq -e '[.[] | select(.agent != null and (.agent | startswith(\"pb-\"))) | .catch_up_secs + .make_up_secs] | length == 3 and all(. == 0)' >/dev/null"
 
 if [ "$failures" -gt 0 ]; then
   printf '%d failure(s)\n' "$failures" >&2

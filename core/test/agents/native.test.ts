@@ -18,7 +18,7 @@ describe("the agents of native playbooks", () => {
 
   it("is one agent per playbook that says run = native, and none for a bin/act playbook", () => {
     expect(errors).toEqual({});
-    expect(defs.map((d) => d.id).sort()).toEqual(["pb-gm", "pb-moltbook-general"]);
+    expect(defs.map((d) => d.id).sort()).toEqual(["pb-evening", "pb-gm", "pb-moltbook-general"]);
     expect(defs.map((d) => d.id)).not.toContain("pb-morning");
   });
 
@@ -59,15 +59,16 @@ describe("the agents of native playbooks", () => {
       recall: { agents: Record<string, { budgetTokens: number }> };
       capture: { agents: string[] };
     };
-    expect(Object.keys(built.recall.agents).sort()).toEqual(["pb-gm", "pb-moltbook-general"]);
+    expect(Object.keys(built.recall.agents).sort()).toEqual(["pb-evening", "pb-gm", "pb-moltbook-general"]);
     expect(built.recall.agents["pb-gm"]?.budgetTokens).toBe(act.memoryBlockMaxTokens);
-    expect(built.capture.agents.sort()).toEqual(["pb-gm", "pb-moltbook-general"]);
+    expect(built.capture.agents.sort()).toEqual(["pb-evening", "pb-gm", "pb-moltbook-general"]);
   });
 
   it("gives a run room for its inputs, the hand and some retries, and no more", () => {
     const gm = defs.find((d) => d.id === "pb-gm")!;
     expect(gm.maxIterations).toBe(nativeMaxToolCalls(gm.native!));
-    expect(gm.maxIterations).toBe(7 + 2 * 2 + 3 + 6);
+    // Two guard checks for its drafts, a picture and its upload: four helpers.
+    expect(gm.maxIterations).toBe(7 + 4 * 2 + 3 + 6);
   });
 
   it("is built into the catalog and the Gateway config's agents when the checkout is known", () => {
