@@ -95,11 +95,14 @@ class MindAgentTest(unittest.TestCase):
     def test_the_prompt_opens_a_wake_with_a_bounded_inbox_pass(self):
         prompt = (MIND.parent / "mind.md").read_text()
         spend = prompt[prompt.index("## How to spend a wake"):prompt.index("## Lines you do not cross")]
-        pass_ = spend[spend.index("**First, the inbox pass.**"):].split("\n\n")[0]
+        # 2026-11-30: my operator's notes now come first, so the heading reads
+        # "First, your operator, then the inbox pass."
+        pass_ = spend[spend.index("then the inbox pass.**"):].split("\n\n")[0]
+        self.assertLess(pass_.index("[operator notes]"), pass_.index("at most 3 X"))
         for needle in ("at most 3 X and 2 mail replies", "hands/x mark", "skipped", "hands/stimuli close"):
             self.assertIn(needle, pass_)
         self.assertLess(len(pass_), 800, "the inbox pass stays a short block, not a second prompt")
-        self.assertLess(spend.index("**First, the inbox pass.**"), spend.index("1. Read the last 40 lines"))
+        self.assertLess(spend.index("then the inbox pass.**"), spend.index("1. Read the last 40 lines"))
 
     def test_the_cron_message_itself_opens_with_the_inbox_pass(self):
         # 2026-11-28: the mind ignored an inbox block that only the plugin's
