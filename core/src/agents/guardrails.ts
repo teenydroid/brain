@@ -34,7 +34,9 @@ const READ_ONLY = [
   "basename", "dirname", "tr", "cut", "realpath", "readlink", "stat", "file", "jq",
 ];
 const WRITERS = ["mkdir", "touch", "cp", "mv", "ln"];
-const TOOLS = ["git", "npm", "pnpm", "yarn", "cargo", "make", "cmake", "timeout"];
+const TOOLS = ["git", "npm", "pnpm", "yarn", "cargo", "make", "cmake", "timeout", "python3"];
+/** The ML toolchain in the image (Dockerfile, /opt/ml): the python my mind trains its own models with. */
+export const ML_PYTHONS = ["/opt/ml/bin/python", "/opt/ml/bin/python3"];
 
 /** The browser actions that open and read a page (OpenHuman `browser_view_only`). */
 export const VIEW_ACTIONS = ["status", "start", "stop", "tabs", "open", "focus", "close", "snapshot", "screenshot", "navigate", "text", "requests", "errors", "doctor"];
@@ -207,6 +209,10 @@ export function buildAgentPolicies(input: PolicyInput) {
           readOnly: READ_ONLY,
           writers: WRITERS,
           tools: TOOLS,
+          // /opt/ml's python, and a venv of its own made from it (library/own-model.md), for the mind and its worker.
+          ...(p.home && (def.id === "mind" || def.id === "worker")
+            ? { interpreters: [...ML_PYTHONS, join(p.home, "work", "venv", "bin", "python"), join(p.home, "work", "venv", "bin", "python3")] }
+            : {}),
         }
       : undefined;
     const browser = p.holdsBrowser
