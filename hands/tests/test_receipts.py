@@ -967,6 +967,33 @@ class SelfFilesTest(ReceiptsCase):
         self.assertEqual("".join(p.read_text() for p in sorted((clone / "self" / "notes").glob("JOURNAL.part-*.md"))),
                          "a wake, and what it did.\n" * 2000)
 
+    def test_a_split_file_rewritten_goes_out_whole_never_a_mix_of_old_and_new_parts(self):
+        bare = self.remote()
+        old = "an old wake, and what it did.\n" * 2000
+        new = "a new wake, rewritten from the top.\n" * 2000
+        self.write("home/notes/JOURNAL.md", old)
+        self.on(bare)
+        self.run_receipts("self")
+
+        def published():
+            clone = self.clone(bare)
+            return "".join(p.read_text() for p in sorted((clone / "self" / "notes").glob("JOURNAL.part-*.md")))
+
+        self.assertEqual(published(), old)
+        self.write("home/notes/JOURNAL.md", new)
+        self.on(bare, "DIARY_SELF_SCREENS=1\n")
+        start = int(float(os.environ["TEENY_NOW"]))
+        for hour in range(1, 30):
+            os.environ["TEENY_NOW"] = str(start + hour * 3600)
+            code, out = self.run_receipts("self")
+            self.assertEqual(code, 0, out)
+            if out["self"]["changed"] or out["self"]["added"]:
+                break
+            self.assertEqual(published(), old)  # one piece passed a run, none of them out yet
+        self.assertGreater(hour, 2)
+        self.assertEqual(published(), new)
+        self.assertEqual(list((self.root / "state" / "diary-self" / "approved").glob("*.txt")), [])
+
     def test_a_held_file_cannot_keep_a_safe_one_waiting_run_after_run(self):
         bare = self.remote()
         self.write("home/notes/a.md", "what a retard\n")
@@ -980,6 +1007,37 @@ class SelfFilesTest(ReceiptsCase):
             if out["self"]["added"]:
                 break
         self.assertEqual(out["self"]["added"], ["self/notes/b.md"], out)
+
+    def test_every_waiting_file_gets_a_turn_while_held_ones_keep_failing(self):
+        bare = self.remote()
+        self.write("home/notes/a.md", "what a retard\n")
+        self.write("home/notes/b.md", "a safe note\n")
+        self.write("home/notes/c.md", "another safe note\n")
+        self.on(bare, "DIARY_SELF_SCREENS=1\n")
+        # On an hour a turn by hour % waiting would hand a, b, then a again,
+        # since the list shrinks once b is out, and c would miss all three.
+        start = int(float(os.environ["TEENY_NOW"])) // 21600 * 21600
+        published = []
+        for hour in range(3):  # one held and two safe: both safe ones are out within three runs
+            os.environ["TEENY_NOW"] = str(start + hour * 3600)
+            code, out = self.run_receipts("self")
+            self.assertEqual(code, 0, out)
+            published += out["self"]["added"]
+        self.assertEqual(sorted(published), ["self/notes/b.md", "self/notes/c.md"])
+
+    def test_new_files_arriving_every_run_cannot_keep_a_waiting_one_from_its_turn(self):
+        bare = self.remote()
+        self.write("home/notes/a.md", "what a retard\n")
+        self.on(bare, "DIARY_SELF_SCREENS=1\n")
+        start = int(float(os.environ["TEENY_NOW"]))
+        screened_a = 0
+        for hour in range(6):
+            os.environ["TEENY_NOW"] = str(start + hour * 3600)
+            self.write(f"home/notes/new-{hour}.md", f"a fresh note {hour}\n")
+            code, out = self.run_receipts("self")
+            self.assertEqual(code, 0, out)
+            screened_a += any(w["path"] == "self/notes/a.md" and w["why"] == "held" for w in out["self"]["withheld"])
+        self.assertGreaterEqual(screened_a, 2)  # back in line each time, never starved by newcomers
 
     def test_the_hourly_run_pushes_only_self(self):
         bare = self.remote()
