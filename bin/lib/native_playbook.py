@@ -212,10 +212,11 @@ def _workshop(book: dict) -> list[str]:
         "1. Write down the three biggest real steps in the inputs, each with its id, and pick the one a stranger "
         "scrolling on their phone would care about most (one the playbook has not already spent).",
         "2. Write five takes on it, each built on a different absurd picture, and score each against the playbook "
-        "in one line: the moves it asks for, normie friendly, a big searchable noun, true underneath, short. Keep the best "
-        "two and rewrite each once, sharper.",
+        "in one line: the moves it asks for, as horny and insane as the playbook wants (a tame take loses), normie "
+        "friendly, a big searchable noun, true underneath, short, and none of the pictures the playbook calls spent. "
+        "Keep the best two and rewrite each once, sharper and filthier.",
         "3. Check each finalist: `printf '%s' '{\"text\": \"...\"}' | hands/guard style` shows the exact text that would go "
-        "out and its length. Then check the winner against what it draws on: `printf '%s' '{\"text\": \"...\", "
+        "out and its length: past 200, cut it until it fits, and check it again. Then check the winner against what it draws on: `printf '%s' '{\"text\": \"...\", "
         "\"facts\": [\"<each input item it rests on, as the inputs give it>\"]}' | hands/guard truth`. A claim it calls "
         "`unsupported` is cut or rewritten, and the new words checked again.",
         "4. Read the winner once more as that stranger. If it is still not the best thing they read today, go back "

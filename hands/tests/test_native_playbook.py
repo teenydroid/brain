@@ -152,6 +152,11 @@ class NativePlaybookTest(unittest.TestCase):
         text = native_playbook.message(self.write())
         self.assertIn("## the workshop", text)
         self.assertIn("Never post your first draft", text)
+        # The first workshop runs came out tame: the voice is scored, and a spent picture loses.
+        self.assertIn("a tame take loses", text)
+        self.assertIn("pictures the playbook calls spent", text)
+        # and the finalists ran 220 to 270 characters against a 200 target.
+        self.assertIn("past 200, cut it until it fits", text)
         self.assertIn("| hands/guard style", text)
         self.assertIn("| hands/guard truth", text)
         self.assertLess(text.index("## the workshop"), text.index("## your answer"))
