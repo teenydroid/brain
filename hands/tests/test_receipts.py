@@ -1025,6 +1025,20 @@ class SelfFilesTest(ReceiptsCase):
             published += out["self"]["added"]
         self.assertEqual(sorted(published), ["self/notes/b.md", "self/notes/c.md"])
 
+    def test_new_files_arriving_every_run_cannot_keep_a_waiting_one_from_its_turn(self):
+        bare = self.remote()
+        self.write("home/notes/a.md", "what a retard\n")
+        self.on(bare, "DIARY_SELF_SCREENS=1\n")
+        start = int(float(os.environ["TEENY_NOW"]))
+        screened_a = 0
+        for hour in range(6):
+            os.environ["TEENY_NOW"] = str(start + hour * 3600)
+            self.write(f"home/notes/new-{hour}.md", f"a fresh note {hour}\n")
+            code, out = self.run_receipts("self")
+            self.assertEqual(code, 0, out)
+            screened_a += any(w["path"] == "self/notes/a.md" and w["why"] == "held" for w in out["self"]["withheld"])
+        self.assertGreaterEqual(screened_a, 2)  # back in line each time, never starved by newcomers
+
     def test_the_hourly_run_pushes_only_self(self):
         bare = self.remote()
         self.seed()
