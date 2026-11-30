@@ -42,7 +42,7 @@ queries, links off the guard's allowlist), the receipts' secret gate checks
 it, and the guard screens it (surface github, the model judge included).
 A file whose redacted text is already what self/ holds is not screened
 again; at most DIARY_SELF_SCREENS pieces are screened a run, and the rest
-wait for the next, starting at a different one each hour. A piece the guard
+wait for the next, the longest waiting first. A piece the guard
 passes waits in state/diary-self/approved/ until every piece of its file has
 passed: a file goes out whole or not at all, never a mix of old and new
 parts. A file the gate or the guard stops is withheld: its last
@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import json
 import os
 import re
 import stat
@@ -216,6 +217,29 @@ def _approved_dir() -> Path:
     return hand.state_dir() / "diary-self" / "approved"
 
 
+def _tried_path() -> Path:
+    return hand.state_dir() / "diary-self" / "tried.json"
+
+
+def _tried() -> dict[str, float]:
+    """When each piece still waiting was last handed to the guard."""
+    try:
+        found = json.loads(_tried_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(found, dict):
+        return {}
+    return {k: float(v) for k, v in found.items() if isinstance(k, str) and isinstance(v, (int, float))}
+
+
+def _save_tried(tried: dict[str, float]) -> None:
+    path = _tried_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(tried, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+
+
 def _key(rel: str, text: str) -> str:
     return hashlib.sha256(f"{rel}\0{text}".encode("utf-8")).hexdigest()
 
@@ -315,9 +339,9 @@ def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str 
                 todo.append((source_rel, rel, piece, old))
     # Pass two: screen the new pieces. A piece the guard passed is kept in
     # state/diary-self/approved/ until its file goes out, so a file's pieces
-    # can be screened over several runs. The ones still to screen start at a
-    # different place each hour, so every one gets a turn within as many runs
-    # as there are, whatever the guard keeps holding.
+    # can be screened over several runs. The ones still to screen go in the
+    # order they were last tried, so every one gets a turn within as many runs
+    # as there are pieces waiting, whatever the guard keeps holding.
     approved = _approved_dir() if live else None
     ready: dict[str, str] = {}  # path -> the text to publish
     pending: list[tuple[str, str, str]] = []
@@ -330,9 +354,10 @@ def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str 
             ready[rel] = cached
         else:
             pending.append((source_rel, rel, text))
-    if pending:
-        turn = (int(hand.now()) // 3600) % len(pending)
-        pending = pending[turn:] + pending[:turn]
+    tried = _tried() if approved is not None else {}
+    # Never tried first, then the one tried longest ago: a piece the guard
+    # held goes to the back, behind everything still waiting.
+    pending.sort(key=lambda item: (tried.get(_key(item[1], item[2]), -1.0), item[1]))
     budget = screens()
     unfinished: set[str] = set()
     for source_rel, rel, text in pending:
@@ -341,6 +366,7 @@ def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str 
             unfinished.add(source_rel)
             continue
         budget -= 1
+        tried[_key(rel, text)] = hand.now()
         screened = _screen(text, repo, rel)
         if screened["kind"] != "allow":
             out["withheld"].append({"path": rel, "why": screened["kind"],
@@ -367,7 +393,9 @@ def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str 
             target.write_text(ready[rel], encoding="utf-8")
             out["added" if olds[rel] is None else "changed"].append(rel)
     if approved is not None:
-        _prune(approved, {_key(rel, text) for source_rel, rel, text, _ in todo if source_rel in unfinished})
+        waiting = {_key(rel, text) for source_rel, rel, text, _ in todo if source_rel in unfinished}
+        _prune(approved, waiting)
+        _save_tried({key: at for key, at in tried.items() if key in waiting})
     for rel in sorted(before - kept):
         (root / rel).unlink()
         out["removed"].append(rel)

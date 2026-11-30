@@ -1008,6 +1008,23 @@ class SelfFilesTest(ReceiptsCase):
                 break
         self.assertEqual(out["self"]["added"], ["self/notes/b.md"], out)
 
+    def test_every_waiting_file_gets_a_turn_while_held_ones_keep_failing(self):
+        bare = self.remote()
+        self.write("home/notes/a.md", "what a retard\n")
+        self.write("home/notes/b.md", "a safe note\n")
+        self.write("home/notes/c.md", "another safe note\n")
+        self.on(bare, "DIARY_SELF_SCREENS=1\n")
+        # On an hour a turn by hour % waiting would hand a, b, then a again,
+        # since the list shrinks once b is out, and c would miss all three.
+        start = int(float(os.environ["TEENY_NOW"])) // 21600 * 21600
+        published = []
+        for hour in range(3):  # one held and two safe: both safe ones are out within three runs
+            os.environ["TEENY_NOW"] = str(start + hour * 3600)
+            code, out = self.run_receipts("self")
+            self.assertEqual(code, 0, out)
+            published += out["self"]["added"]
+        self.assertEqual(sorted(published), ["self/notes/b.md", "self/notes/c.md"])
+
     def test_the_hourly_run_pushes_only_self(self):
         bare = self.remote()
         self.seed()
