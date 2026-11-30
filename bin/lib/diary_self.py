@@ -53,6 +53,7 @@ Off unless DIARY_SELF=1 in secrets/teeny.env: it publishes in public.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import os
 import re
 import stat
@@ -89,6 +90,9 @@ NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 #: Copies my mind keeps of a file before it rewrites it.
 BACKUP = re.compile(r"\.bak|\.before-|\.orig$|~$")
+#: The names parts() gives the pieces of a long file. A file of my own named
+#: so is not read: its name belongs to the pieces.
+PART = re.compile(r"\.part-[0-9]{3}\.[^./]+$")
 
 
 def enabled() -> bool:
@@ -128,7 +132,7 @@ def _files(folder: Path) -> list[Path]:
     except OSError:
         return []
     return [p for p in found if FILE_NAME.fullmatch(p.name) and p.suffix.lower() in WORK_SUFFIXES
-            and not BACKUP.search(p.name) and not p.is_symlink() and p.is_file()]
+            and not BACKUP.search(p.name) and not PART.search(p.name) and not p.is_symlink() and p.is_file()]
 
 
 def _tree(folder: Path, rel: str, depth: int, out: dict[str, Path]) -> None:
@@ -150,7 +154,9 @@ def sources() -> dict[str, Path]:
     for model in _dirs(home / "work" / "models", FILE_NAME):
         for path in _files(model):
             out[f"{SELF_DIR}/models/{model.name}/{path.name}"] = path
-        out[f"{SELF_DIR}/models/{model.name}/data/MANIFEST.json"] = model / "data" / "MANIFEST.json"
+        data = model / "data"
+        if not data.is_symlink() and data.is_dir():  # _read refuses a link only at the last step
+            out[f"{SELF_DIR}/models/{model.name}/data/MANIFEST.json"] = data / "MANIFEST.json"
     out[f"{SELF_DIR}/skills/INDEX.md"] = home / "skills" / "INDEX.md"
     for skill in _dirs(home / "skills"):
         out[f"{SELF_DIR}/skills/{skill.name}/SKILL.md"] = skill / "SKILL.md"
@@ -194,6 +200,13 @@ def parts(rel: str, text: str) -> list[tuple[str, str]]:
     if current:
         pieces.append("".join(current))
     return [(f"{stem}.part-{i:03d}.{suffix}", piece) for i, piece in enumerate(pieces, 1)]
+
+
+def _family(source_rel: str, published: set[str]) -> set[str]:
+    """What SOURCE_REL is published as among PUBLISHED: itself whole, or its parts."""
+    stem, dot, suffix = source_rel.rpartition(".")
+    piece = re.compile(re.escape(stem) + r"\.part-[0-9]{3}\." + re.escape(suffix)) if dot else None
+    return {rel for rel in published if rel == source_rel or (piece is not None and piece.fullmatch(rel))}
 
 
 def screens() -> int:
@@ -240,39 +253,65 @@ def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str 
     wanted = sources()
     before = _published(root)
     kept: set[str] = set()
-    budget = screens()
+    # Pass one: what each source would publish, and which pieces are new.
+    plans: list[tuple[str, list[str]]] = []  # (source, its pieces' paths)
+    todo: list[tuple[str, str, str, str | None]] = []  # (source, path, text, old text)
     for source_rel, source in sorted(wanted.items()):
         whole = _read(source)
         if whole is None or not whole.strip():
             continue
-        for rel, text in parts(source_rel, diary_memory.redact(whole)):
-            try:
-                check_secrets("\n".join("+" + line for line in text.splitlines()))
-            except hand.Refused:
-                out["withheld"].append({"path": rel, "why": "secret"})
-                kept.add(rel)
-                continue
+        text = diary_memory.redact(whole)
+        try:
+            # The whole file, before it is cut: a key split across two pieces
+            # would match neither piece's check.
+            check_secrets("\n".join("+" + line for line in text.splitlines()))
+        except hand.Refused:
+            out["withheld"].append({"path": source_rel, "why": "secret"})
+            kept |= _family(source_rel, before)
+            continue
+        pieces = parts(source_rel, text)
+        if not pieces:
+            continue
+        plans.append((source_rel, [rel for rel, _ in pieces]))
+        for rel, piece in pieces:
             target = root / rel
             old = target.read_text(encoding="utf-8") if target.is_file() and not target.is_symlink() else None
-            kept.add(rel)
+            if old != piece:  # one already published as it is was screened when it went out
+                todo.append((source_rel, rel, piece, old))
+    # Pass two: screen and write the new pieces, in an order that changes each
+    # hour, so a file the guard keeps holding can't take the same slot ahead
+    # of the others run after run.
+    hour = int(hand.now()) // 3600
+    todo.sort(key=lambda item: hashlib.sha256(f"{hour}:{item[1]}".encode()).hexdigest())
+    budget = screens()
+    unfinished: set[str] = set()
+    for source_rel, rel, text, old in todo:
+        if live:
+            if budget <= 0:
+                out["withheld"].append({"path": rel, "why": "deferred"})
+                unfinished.add(source_rel)
+                continue
+            budget -= 1
+            screened = _screen(text, repo, rel)
+            if screened["kind"] != "allow":
+                out["withheld"].append({"path": rel, "why": screened["kind"],
+                                        **({"category": screened["category"]} if screened.get("category") else {})})
+                unfinished.add(source_rel)
+                continue
+            text = screened["text"]
             if old == text:
-                continue  # already published as it is: screened when it went out
-            if live:
-                if budget <= 0:
-                    out["withheld"].append({"path": rel, "why": "deferred"})
-                    continue
-                budget -= 1
-                screened = _screen(text, repo, rel)
-                if screened["kind"] != "allow":
-                    out["withheld"].append({"path": rel, "why": screened["kind"],
-                                            **({"category": screened["category"]} if screened.get("category") else {})})
-                    continue
-                text = screened["text"]
-                if old == text:
-                    continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8")
-            out["added" if old is None else "changed"].append(rel)
+                continue
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        out["added" if old is None else "changed"].append(rel)
+    # A source keeps its pieces; one whose new pieces didn't all go out also
+    # keeps what it had before (the whole file, or its old parts), until its
+    # new form is complete.
+    for source_rel, rels in plans:
+        kept.update(rels)
+        if source_rel in unfinished:
+            kept |= _family(source_rel, before)
     for rel in sorted(before - kept):
         (root / rel).unlink()
         out["removed"].append(rel)

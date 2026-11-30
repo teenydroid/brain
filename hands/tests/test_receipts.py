@@ -907,13 +907,79 @@ class SelfFilesTest(ReceiptsCase):
         code, out = self.run_receipts("self")
         self.assertEqual((code, len(out["self"]["added"])), (0, 2), out)
         self.assertEqual([w["why"] for w in out["self"]["withheld"]], ["deferred"])
+        first = out["self"]["added"]
         code, out = self.run_receipts("self")
-        self.assertEqual((out["self"]["added"], out["self"]["withheld"]), (["self/notes/c.md"], []), out)
+        self.assertEqual((len(out["self"]["added"]), out["self"]["withheld"]), (1, []), out)
+        self.assertEqual(sorted(first + out["self"]["added"]), ["self/notes/a.md", "self/notes/b.md", "self/notes/c.md"])
         # Three published and unchanged: one edit is screened at once, never deferred behind them.
         self.on(bare, "DIARY_SELF_SCREENS=1\n")
         self.write("home/notes/b.md", "note b, again\n")
         code, out = self.run_receipts("self")
         self.assertEqual((out["self"]["changed"], out["self"]["withheld"]), (["self/notes/b.md"], []), out)
+
+    def test_a_linked_data_folder_or_a_file_named_like_a_part_is_never_read(self):
+        bare = self.remote()
+        outside = self.scratch / "outside"
+        outside.mkdir()
+        (outside / "MANIFEST.json").write_text('{"leak": "from outside my models"}\n')
+        self.write("home/work/models/baby/loss.csv", "step,loss\n")
+        (self.root / "state" / "home" / "work" / "models" / "baby" / "data").symlink_to(outside)
+        self.write("home/notes/JOURNAL.part-001.md", "a file of mine named like a piece\n")
+        self.write("home/notes/SELF.md", "short\n")
+        self.on(bare)
+        code, out = self.run_receipts("self")
+        self.assertEqual(code, 0, out)
+        clone = self.clone(bare)
+        published = sorted(p.relative_to(clone / "self").as_posix() for p in (clone / "self").rglob("*") if p.is_file())
+        self.assertEqual(published, ["models/baby/loss.csv", "notes/SELF.md"])
+
+    def test_a_key_cut_in_two_by_the_split_still_withholds_the_whole_file(self):
+        bare = self.remote()
+        token = "ghp_" + "A1b2C3d4E5" * 4
+        line = "x" * 8989 + " " + token + " " + "y" * 12000 + "\n"  # parts() cuts a long line at 9,000
+        self.write("home/notes/JOURNAL.md", line)
+        self.write("home/notes/SELF.md", "short\n")
+        self.on(bare)
+        code, out = self.run_receipts("self")
+        self.assertEqual(code, 0, out)
+        self.assertIn({"path": "self/notes/JOURNAL.md", "why": "secret"}, out["self"]["withheld"])
+        clone = self.clone(bare)
+        self.assertEqual(list((clone / "self" / "notes").glob("JOURNAL*")), [])
+        self.assertNotIn("A1b2C3d4E5", self.published_text(clone))
+
+    def test_a_file_that_outgrows_one_piece_keeps_its_old_copy_until_its_parts_go_out(self):
+        bare = self.remote()
+        self.write("home/notes/JOURNAL.md", "the first line\n")
+        self.on(bare)
+        self.run_receipts("self")
+        self.write("home/notes/JOURNAL.md", "a wake, and what it did.\n" * 2000)
+        self.on(bare, "DIARY_SELF_SCREENS=0\n")
+        code, out = self.run_receipts("self")
+        self.assertEqual((code, out["self"]["removed"]), (0, []), out)
+        self.assertTrue(all(w["why"] == "deferred" for w in out["self"]["withheld"]))
+        clone = self.clone(bare)
+        self.assertEqual((clone / "self" / "notes" / "JOURNAL.md").read_text(), "the first line\n")
+        self.on(bare)
+        code, out = self.run_receipts("self")
+        self.assertEqual(out["self"]["removed"], ["self/notes/JOURNAL.md"], out)
+        clone = self.clone(bare)
+        self.assertFalse((clone / "self" / "notes" / "JOURNAL.md").exists())
+        self.assertEqual("".join(p.read_text() for p in sorted((clone / "self" / "notes").glob("JOURNAL.part-*.md"))),
+                         "a wake, and what it did.\n" * 2000)
+
+    def test_a_held_file_cannot_keep_a_safe_one_waiting_run_after_run(self):
+        bare = self.remote()
+        self.write("home/notes/a.md", "what a retard\n")
+        self.write("home/notes/b.md", "a safe note\n")
+        self.on(bare, "DIARY_SELF_SCREENS=1\n")
+        start = int(float(os.environ["TEENY_NOW"]))
+        for hour in range(8):
+            os.environ["TEENY_NOW"] = str(start + hour * 3600)
+            code, out = self.run_receipts("self")
+            self.assertEqual(code, 0, out)
+            if out["self"]["added"]:
+                break
+        self.assertEqual(out["self"]["added"], ["self/notes/b.md"], out)
 
     def test_the_hourly_run_pushes_only_self(self):
         bare = self.remote()
