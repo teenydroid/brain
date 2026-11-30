@@ -64,7 +64,7 @@ class NativePlaybookTest(unittest.TestCase):
         self.assertEqual(spec["agent"], "pb-t")
         self.assertEqual(spec["inputs"], [["hands/x", "slot"], ["hands/hn", "top", "--max", "5"]])
         self.assertEqual(spec["hand"], {"name": "x", "verbs": ["post"]})
-        self.assertEqual(spec["helpers"], [["hands/image", "generate"], ["hands/x", "upload"]])
+        self.assertEqual(spec["helpers"], [["hands/guard", "style"], ["hands/guard", "truth"], ["hands/image", "generate"], ["hands/x", "upload"]])
         self.assertEqual((spec["max_per_day"], spec["max_per_run"]), (3, 2))
         moltbook = native_playbook.spec(self.write(output="hand:moltbook comment", surface="moltbook"))
         self.assertEqual(moltbook["hand"], {"name": "moltbook", "verbs": ["comment"]})
@@ -125,7 +125,7 @@ class NativePlaybookTest(unittest.TestCase):
     def test_every_native_playbook_in_the_brain_loads_and_fits_the_prompt_screen(self):
         brain = REPO / "brain"
         native = [p.stem for p in sorted((brain / "playbooks").glob("*.md")) if native_playbook.is_native(brain, p.stem)]
-        self.assertEqual(native, ["gm", "moltbook-general"])
+        self.assertEqual(native, ["evening", "gm", "moltbook-general"])
         for name in native:
             book = playbook.load(brain, name, HANDS)
             size = len(native_playbook.message(book).encode())
@@ -137,10 +137,33 @@ class NativePlaybookTest(unittest.TestCase):
         brain = REPO / "brain"
         gm = native_playbook.spec(playbook.load(brain, "gm", HANDS))
         self.assertEqual((gm["hand"], gm["max_per_day"], gm["max_per_run"]), ({"name": "x", "verbs": ["post"]}, 1, 1))
-        self.assertEqual(gm["helpers"], [["hands/image", "generate"], ["hands/x", "upload"]])
+        self.assertEqual(gm["helpers"], [["hands/guard", "style"], ["hands/guard", "truth"], ["hands/image", "generate"], ["hands/x", "upload"]])
+        evening = native_playbook.spec(playbook.load(brain, "evening", HANDS))
+        self.assertEqual((evening["hand"], evening["max_per_day"], evening["max_per_run"], evening["helpers"]),
+                         ({"name": "x", "verbs": ["post"]}, 1, 1, [["hands/guard", "style"], ["hands/guard", "truth"], ["hands/image", "generate"], ["hands/x", "upload"]]))
         mg = native_playbook.spec(playbook.load(brain, "moltbook-general", HANDS))
         self.assertEqual((mg["hand"], mg["max_per_day"], mg["max_per_run"]), ({"name": "moltbook", "verbs": ["post"]}, 9, 1))
         self.assertEqual(mg["helpers"], [])
+
+    def test_an_original_x_post_is_made_in_a_workshop_not_one_pass(self):
+        """2026-11-30: one model pass wrote the gm and the evening. They are
+        drafted in turns now, checked by the guard's style and truth verbs,
+        rewritten, and only then posted. Nothing else gets the checks."""
+        text = native_playbook.message(self.write())
+        self.assertIn("## the workshop", text)
+        self.assertIn("Never post your first draft", text)
+        # The first workshop runs came out tame: the voice is scored, and a spent picture loses.
+        self.assertIn("a tame take loses", text)
+        self.assertIn("pictures the playbook calls spent", text)
+        # and the finalists ran 220 to 270 characters against a 200 target.
+        self.assertIn("past 200, cut it until it fits", text)
+        self.assertIn("| hands/guard style", text)
+        self.assertIn("| hands/guard truth", text)
+        self.assertLess(text.index("## the workshop"), text.index("## your answer"))
+        for output, surface in (("reply", "x"), ("hand:moltbook post", "moltbook"), ("none", "x")):
+            book = self.write(output=output, surface=surface)
+            self.assertNotIn("## the workshop", native_playbook.message(book), output)
+            self.assertNotIn(["hands/guard", "truth"], native_playbook.spec(book)["helpers"], output)
 
     def test_the_cli_prints_the_message_and_the_spec(self):
         import subprocess

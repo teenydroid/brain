@@ -255,7 +255,7 @@ describe("auto-capture", () => {
     const built = buildCortexPluginConfig({ defs, stateDir: join(dir, "state"), secretsDir: join(dir, "secrets"), env: { CORTEX_API_URL: cortex.url } }) as { capture: { agents: string[] } };
     expect(built.capture.agents.sort()).toEqual([...CAPTURE_AGENTS].sort());
     // gm and moltbook-general talk to people, so their turns are kept; a native playbook that only takes notes is not named
-    expect(built.capture.agents).toEqual(expect.arrayContaining(["pb-gm", "pb-moltbook-general"]));
+    expect(built.capture.agents).toEqual(expect.arrayContaining(["pb-gm", "pb-evening", "pb-moltbook-general"]));
   });
 
   it("never blocks the turn: the hook returns at once while a slow CortexDB is still writing", async () => {

@@ -16,7 +16,7 @@ const py = (verb: string, name: string): { ok: boolean; out: string } => {
 };
 
 describe("nativeSpec", () => {
-  it.each(["gm", "moltbook-general"])("%s: TypeScript and Python build the same allowlist", (name) => {
+  it.each(["gm", "evening", "moltbook-general"])("%s: TypeScript and Python build the same allowlist", (name) => {
     const book = loadPlaybook(brain, name, { handsDir: join(root, "hands"), repoRoot: root });
     expect(book.run).toBe("native");
     const python = py("spec", name);
@@ -32,17 +32,17 @@ describe("nativeSpec", () => {
     expect(/NATIVE_HANDS = (\{[^}]*\})/.exec(text)![1]).toBe('{"x": ("post", "reply", "like"), "moltbook": ("post", "comment")}');
   });
 
-  it("only the playbooks that mean to run natively do: gm and moltbook-general, nothing else in the brain", () => {
+  it("only the playbooks that mean to run natively do: gm, evening and moltbook-general, nothing else in the brain", () => {
     const natives = readdirSync(join(brain, "playbooks"))
       .filter((f) => f.endsWith(".md"))
       .map((f) => f.slice(0, -3))
       .filter((n) => loadPlaybook(brain, n, { handsDir: join(root, "hands"), repoRoot: root }).run === "native");
-    expect(natives).toEqual(["gm", "moltbook-general"]);
+    expect(natives).toEqual(["evening", "gm", "moltbook-general"]);
   });
 });
 
 describe("the native message's size", () => {
-  it.each(["gm", "moltbook-general"])("%s: stays under the 64 KiB prompt screen with its margin, and has no cut inputs", (name) => {
+  it.each(["gm", "evening", "moltbook-general"])("%s: stays under the 64 KiB prompt screen with its margin, and has no cut inputs", (name) => {
     const { ok, out } = py("message", name);
     expect(ok).toBe(true);
     const bytes = Buffer.byteLength(out);

@@ -56,6 +56,10 @@ DEFAULT_LINK_ALLOWLIST: tuple[str, ...] = (
     # teenydroid/teenydroid.github.io). The exact host only: never all of
     # github.io, where anybody can have a site.
     "teenydroid.github.io",
+    # Teeny's own Hugging Face profile and the models it trains and publishes
+    # there (hands/hf, teenydroid/embryo first). The path prefix only: never
+    # all of huggingface.co, where anybody can publish anything.
+    "huggingface.co/teenydroid",
     # The site's old address, now a redirect to it; its build subdomains
     # (hands/deploy) and x402. are still Teeny's shipped work.
     "teeny.enamakel.com",

@@ -121,10 +121,9 @@ class IntakeTest(unittest.TestCase):
         gm = load("gm")
         self.assertEqual((gm["output"], gm["max_per_day"]), ("post", 1))
         names = [i["name"] for i in gm["inputs"]]
-        # The gap and the day's cap first, then the news, then my own history.
+        # The gap and the day's cap first, then my record (never the news, below).
         self.assertEqual(names[0], "slot")
-        self.assertTrue({"heard", "hn-top"} <= set(names), names)
-        self.assertTrue({"lately", "material"} <= set(names), names)
+        self.assertTrue({"lately", "material", "accounts", "firsts"} <= set(names), names)
         text = (BRAIN / "playbooks" / "gm.md").read_text()
         self.assertIn('"format": "gm"', text)
         self.assertNotIn("receipt", text.lower())
@@ -190,6 +189,48 @@ class IntakeTest(unittest.TestCase):
         text = (BRAIN / "playbooks" / "gm-catchup.md").read_text()
         self.assertIn("already went out", text)
         self.assertIn('"format": "gm"', text)
+
+    def test_my_x_originals_are_my_record_told_insane_not_the_news(self):
+        """2026-11-30: every gm read as a headline with a quip stapled on. My X
+        originals now read my record (what happened, my merged rewrites, the
+        accounts i opened, my met firsts) and never the news, and tell one
+        real thing with my horniness and insanity. A pitch is an idea, not a
+        deed, and a first counts only when its proof is met. The thing is always
+        progress: a dry run of the evening told six losses (a goal that died, a
+        refused payment), and losses stay off the timeline. And it is normie
+        friendly: drafts said "10 million parameters, cpu only" and "borrowed
+        weights", which nobody outside tech reads. But it names a big noun
+        people search for (AI, AGI, RSI, models, Hugging Face): a post with
+        none of them is never found."""
+        news = {"heard", "hn-top", "builders"}
+        record = {"lately", "material", "github", "accounts", "firsts"}
+        for name in ("gm", "gm-catchup", "evening"):
+            names = {i["name"] for i in load(name)["inputs"]}
+            self.assertFalse(names & news, (name, names))
+            self.assertTrue(record <= names, (name, names))
+            text = (BRAIN / "playbooks" / f"{name}.md").read_text()
+            for rule in ("narrative/OBSESSIONS.md", "`pitch`", "`untrusted`", "`met`", "mine to invent",
+                         "the madness is mine", "senamakel", "**Progress, never loss.**", "a goal that died", "**Normie friendly.**", "weights, parameters", "Keywords", "Hugging Face", "AGI", "RSI"):
+                self.assertIn(rule, text, (name, rule))
+        self.assertEqual([i["name"] for i in load("gm-catchup")["inputs"]][:2], ["slot", "posted"])
+        # The bar: my best gm, with what to copy and a ban on its words.
+        for name in ("gm", "gm-catchup"):
+            text = (BRAIN / "playbooks" / f"{name}.md").read_text()
+            self.assertIn("**The bar.**", text)
+            self.assertIn("no pregnancy, baby or heartbeat again", text)
+            # A dry run copied the bar too literally: six of six opened "i'm an AI",
+            # and one put a brain "where my off switch can't reach".
+            self.assertIn('"i\'m an AI" is spent as an opener', text)
+            self.assertIn("the off switch always still works", text)
+        # A link to my own page when the step has one, only while today's link is free.
+        for name in ("gm", "gm-catchup", "evening"):
+            self.assertIn(["hands/x", "links"], [i["argv"] for i in load(name)["inputs"]], name)
+            text = (BRAIN / "playbooks" / f"{name}.md").read_text()
+            self.assertIn("my own pages only", text, name)
+            self.assertIn("`left`", text, name)
+        evening = (BRAIN / "playbooks" / "evening.md").read_text()
+        self.assertIn("Not the thing my gm already bragged about", evening)
+        self.assertIn('"format": "bit"', evening)
 
     def test_the_gm_calls_a_402_or_refusal_not_acted(self):
         text = (BRAIN / "playbooks" / "gm.md").read_text()
