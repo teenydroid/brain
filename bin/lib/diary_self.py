@@ -41,8 +41,11 @@ redacts it (chat ids, email addresses, foreign wallet addresses, URL
 queries, links off the guard's allowlist), the receipts' secret gate checks
 it, and the guard screens it (surface github, the model judge included).
 A file whose redacted text is already what self/ holds is not screened
-again; at most DIARY_SELF_SCREENS files are screened a run, and the rest
-wait for the next. A file the gate or the guard stops is withheld: its last
+again; at most DIARY_SELF_SCREENS pieces are screened a run, and the rest
+wait for the next, starting at a different one each hour. A piece the guard
+passes waits in state/diary-self/approved/ until every piece of its file has
+passed: a file goes out whole or not at all, never a mix of old and new
+parts. A file the gate or the guard stops is withheld: its last
 published copy stays as it was, and it is tried again next run (the file is
 my own and changes; nothing is remembered about it). Only plain files are
 read, never through a link, each at most MAX_BYTES. Under DRY_RUN (the
@@ -209,6 +212,38 @@ def _family(source_rel: str, published: set[str]) -> set[str]:
     return {rel for rel in published if rel == source_rel or (piece is not None and piece.fullmatch(rel))}
 
 
+def _approved_dir() -> Path:
+    return hand.state_dir() / "diary-self" / "approved"
+
+
+def _key(rel: str, text: str) -> str:
+    return hashlib.sha256(f"{rel}\0{text}".encode("utf-8")).hexdigest()
+
+
+def _cached(folder: Path, rel: str, text: str) -> str | None:
+    """What the guard made of TEXT at REL on an earlier run, if it passed it."""
+    try:
+        return (folder / f"{_key(rel, text)}.txt").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _cache(folder: Path, rel: str, text: str, screened: str) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{_key(rel, text)}.txt").write_text(screened, encoding="utf-8")
+
+
+def _prune(folder: Path, keep: set[str]) -> None:
+    """Drops approvals no file is still waiting on."""
+    try:
+        found = list(folder.glob("*.txt"))
+    except OSError:
+        return
+    for path in found:
+        if path.stem not in keep:
+            path.unlink(missing_ok=True)
+
+
 def screens() -> int:
     """How many files one run may hand the guard's judge."""
     return hand.number("DIARY_SELF_SCREENS", 60, 0, 1000)
@@ -278,40 +313,61 @@ def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str 
             old = target.read_text(encoding="utf-8") if target.is_file() and not target.is_symlink() else None
             if old != piece:  # one already published as it is was screened when it went out
                 todo.append((source_rel, rel, piece, old))
-    # Pass two: screen and write the new pieces, in an order that changes each
-    # hour, so a file the guard keeps holding can't take the same slot ahead
-    # of the others run after run.
-    hour = int(hand.now()) // 3600
-    todo.sort(key=lambda item: hashlib.sha256(f"{hour}:{item[1]}".encode()).hexdigest())
+    # Pass two: screen the new pieces. A piece the guard passed is kept in
+    # state/diary-self/approved/ until its file goes out, so a file's pieces
+    # can be screened over several runs. The ones still to screen start at a
+    # different place each hour, so every one gets a turn within as many runs
+    # as there are, whatever the guard keeps holding.
+    approved = _approved_dir() if live else None
+    ready: dict[str, str] = {}  # path -> the text to publish
+    pending: list[tuple[str, str, str]] = []
+    for source_rel, rel, text, old in todo:
+        if approved is None:
+            ready[rel] = text
+            continue
+        cached = _cached(approved, rel, text)
+        if cached is not None:
+            ready[rel] = cached
+        else:
+            pending.append((source_rel, rel, text))
+    if pending:
+        turn = (int(hand.now()) // 3600) % len(pending)
+        pending = pending[turn:] + pending[:turn]
     budget = screens()
     unfinished: set[str] = set()
-    for source_rel, rel, text, old in todo:
-        if live:
-            if budget <= 0:
-                out["withheld"].append({"path": rel, "why": "deferred"})
-                unfinished.add(source_rel)
-                continue
-            budget -= 1
-            screened = _screen(text, repo, rel)
-            if screened["kind"] != "allow":
-                out["withheld"].append({"path": rel, "why": screened["kind"],
-                                        **({"category": screened["category"]} if screened.get("category") else {})})
-                unfinished.add(source_rel)
-                continue
-            text = screened["text"]
-            if old == text:
-                continue
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-        out["added" if old is None else "changed"].append(rel)
-    # A source keeps its pieces; one whose new pieces didn't all go out also
-    # keeps what it had before (the whole file, or its old parts), until its
-    # new form is complete.
+    for source_rel, rel, text in pending:
+        if budget <= 0:
+            out["withheld"].append({"path": rel, "why": "deferred"})
+            unfinished.add(source_rel)
+            continue
+        budget -= 1
+        screened = _screen(text, repo, rel)
+        if screened["kind"] != "allow":
+            out["withheld"].append({"path": rel, "why": screened["kind"],
+                                    **({"category": screened["category"]} if screened.get("category") else {})})
+            unfinished.add(source_rel)
+            continue
+        assert approved is not None
+        _cache(approved, rel, text, screened["text"])
+        ready[rel] = screened["text"]
+    # Pass three: a file goes out whole or not at all. One whose new pieces
+    # are all ready is written; one still waiting on a piece keeps what it
+    # had before (the whole file, or all its old parts), never a mix.
+    olds = {rel: old for _, rel, _, old in todo}
     for source_rel, rels in plans:
-        kept.update(rels)
         if source_rel in unfinished:
             kept |= _family(source_rel, before)
+            continue
+        kept.update(rels)
+        for rel in rels:
+            if rel not in ready or olds[rel] == ready[rel]:
+                continue
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(ready[rel], encoding="utf-8")
+            out["added" if olds[rel] is None else "changed"].append(rel)
+    if approved is not None:
+        _prune(approved, {_key(rel, text) for source_rel, rel, text, _ in todo if source_rel in unfinished})
     for rel in sorted(before - kept):
         (root / rel).unlink()
         out["removed"].append(rel)
