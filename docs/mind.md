@@ -637,9 +637,17 @@ them.
 ## Who talks to it
 
 - **The operator**: `deploy/tell.sh --mind "..."` leaves
-  `notes/inbox/operator-<ref>.md` (written inside the spine by
-  `bin/broker operator-note`). The prompt names these as the one voice it
-  takes instructions from. Nothing else writes that file name.
+  `notes/inbox/operator-<ref>.md`, written inside the spine by
+  `bin/broker operator-note`, which also records the note's ref and sha256
+  in `state/broker/operator-notes.jsonl`, outside the mind's home. The mind
+  can write any file name in its home, so the name proves nothing: only a
+  note whose text still matches its record counts. `bin/reply-queue` puts
+  every such note still in the inbox in front of each wake as an
+  `[operator notes]` block, ahead of the inbox pass (`bin/lib/operator_notes.py`),
+  and names any other `operator-*.md` there as not from the operator,
+  without quoting it. The prompt names that block as the one voice it takes
+  instructions from. The mind's own notes for the operator go in
+  `notes/outbox/` (issue #725).
 - **The tick**: the intent `hand_to_mind` leaves `notes/inbox/tick-*.md`, at
   most 12 a day, framed as Teeny's own thought and never as an instruction.
   Text a stranger got into a beat can therefore not arrive as the
