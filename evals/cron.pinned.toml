@@ -146,6 +146,14 @@ agent = "mind"
 prompt = "You are awake. First, the inbox pass, before anything else: answer the X mentions and mail that wait, at most 3 X replies and 2 mail replies, from the [inbox pass] block at the top of this turn (no block: nothing is owed this wake, the tick has it). Reply to each, or mark it skipped with a reason (`hands/x mark ID --status skipped --note why`, mail: `hands/stimuli close`); a wake that does neither is reported. Then read your notes, pick what matters most, do a real piece of it, and write down where you stopped."
 switch = "MIND"
 
+# My own models (bin/hf-release; docs/hands.md, "hf"): the next release my
+# mind queued with publish_model, scanned for secrets, probed for leaks and
+# only then uploaded to Hugging Face. Operator-owned: an upload cannot be
+# taken back, so the checks that gate it are not the brain's to switch off.
+[jobs.hf-release]
+schedule = "*/15 * * * *"
+command = "bin/hf-release"
+
 # The browser operator (brain/agents/operator.toml), an agent job: the one
 # task on its desk (state/workbench/desk/task.json), done in the browser,
 # reported on the desk. Every 20 minutes: browsing is where Teeny spends its

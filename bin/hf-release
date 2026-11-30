@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Carry my next queued model release to the end (evals/cron.pinned.toml,
+# hf-release, every 15 minutes): `hands/hf release` scans the training data
+# the bundle's manifest names for keys and secrets, runs the leak probe on the
+# trained weights under /opt/ml's Python with no secret in reach, and only
+# then uploads the staged copy to Hugging Face with HF_TOKEN. The outcome goes
+# to my mind's inbox as notes/inbox/hf-<id>.md. DRY_RUN applies: every check
+# runs, nothing is uploaded. An idle run (nothing queued) ends at once.
+set -euo pipefail
+# shellcheck source=bin/lib/teeny.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"
+
+hands="${TEENY_HANDS:-$TEENY_ROOT/hands}"
+cd "$TEENY_ROOT"
+exec "$hands/hf" release </dev/null
