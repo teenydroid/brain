@@ -765,11 +765,53 @@ def _issued_db() -> sqlite3.Connection:
     return hand.open_db(ISSUED_SCHEMA)
 
 
-def publish(actions: list[Action], stats: Json | None = None, wallet: Json | None = None, world: Json | None = None,
-            accounts: dict[str, Json] | None = None) -> Json:
+def _token() -> str:
     token = hand.setting("RECEIPTS_GITHUB_TOKEN") or hand.setting("DIARY_GITHUB_TOKEN") or hand.setting("GITHUB_TOKEN")
     if not token:
         raise hand.HandError("no token: set RECEIPTS_GITHUB_TOKEN (or GITHUB_TOKEN) in secrets/teeny.env")
+    return token
+
+
+def _self_committer(repo: Path) -> Callable[[str], bool]:
+    def commit_self(message: str) -> bool:
+        # Its own commit, so `git log -p self/` is how I changed.
+        _git(repo, "add", "-A", "--", diary_self.SELF_DIR)
+        if not _git(repo, "diff", "--cached", "--name-only", "--", diary_self.SELF_DIR).strip():
+            return False
+        check_secrets(_git(repo, "diff", "--cached", "--unified=0", "--", diary_self.SELF_DIR))
+        _git(repo, "commit", "-q", "-m", message, "--", diary_self.SELF_DIR)
+        return True
+
+    return commit_self
+
+
+def publish_self() -> Json:
+    """Only my self/ files, pushed on their own (`bin/receipts self`, hourly),
+    so the diary shows my working notes within the hour, not twice a day."""
+    if not diary_self.enabled():
+        return {"pushed": 0, "self": {"skipped": f"off ({diary_self.FLAG} in secrets/teeny.env)"}}
+    token = _token()
+    branch = _branch()
+    with hand.lock("receipts", timeout=60):
+        repo = _checkout(token)
+        try:
+            me = diary_self.add(repo, True, check_secrets, _repo_name(), _self_committer(repo))
+        except hand.Refused as why:
+            _git(repo, "reset", "-q", "--hard", f"origin/{branch}")
+            raise hand.Refused("my self/ files carry a secret, nothing committed", why=why.reason) from None
+        if not me.get("committed"):
+            return {"pushed": 0, "self": me}
+        try:
+            _git(repo, "push", "-q", "origin", f"HEAD:{branch}", token=token)
+        except hand.HandError:
+            _git(repo, "reset", "-q", "--hard", f"origin/{branch}")
+            raise
+    return {"pushed": 1, "self": me}
+
+
+def publish(actions: list[Action], stats: Json | None = None, wallet: Json | None = None, world: Json | None = None,
+            accounts: dict[str, Json] | None = None) -> Json:
+    token = _token()
     branch = _branch()
     with hand.lock("receipts", timeout=60):
         repo = _checkout(token)
@@ -797,17 +839,8 @@ def publish(actions: list[Action], stats: Json | None = None, wallet: Json | Non
             _git(repo, "reset", "-q", "--hard", f"origin/{branch}")
             raise hand.Refused("the memory page carries a secret, nothing committed", why=why.reason) from None
 
-        def commit_self(message: str) -> bool:
-            # Its own commit too, so `git log -p self/` is how I changed.
-            _git(repo, "add", "-A", "--", diary_self.SELF_DIR)
-            if not _git(repo, "diff", "--cached", "--name-only", "--", diary_self.SELF_DIR).strip():
-                return False
-            check_secrets(_git(repo, "diff", "--cached", "--unified=0", "--", diary_self.SELF_DIR))
-            _git(repo, "commit", "-q", "-m", message, "--", diary_self.SELF_DIR)
-            return True
-
         try:
-            me = diary_self.add(repo, True, check_secrets, _repo_name(), commit_self)
+            me = diary_self.add(repo, True, check_secrets, _repo_name(), _self_committer(repo))
         except hand.Refused as why:
             _git(repo, "reset", "-q", "--hard", f"origin/{branch}")
             raise hand.Refused("my self/ files carry a secret, nothing committed", why=why.reason) from None
@@ -882,10 +915,22 @@ def main(argv: list[str]) -> int:
     sub = parser.add_subparsers(dest="command")
     show = sub.add_parser("reveal", help="print the salt and record behind one receipt")
     show.add_argument("seq", type=int)
+    sub.add_parser("self", help="push only my self/ files: my working notes, model work and skills")
     args = parser.parse_args(argv)
     try:
         if args.command == "reveal":
             hand.emit({"ok": True, **reveal(args.seq)})
+            return 0
+        if args.command == "self":
+            if args.preview or hand.dry_run():
+                root = Path(args.preview) if args.preview else hand.state_dir() / "self-preview"
+                if root.exists():
+                    shutil.rmtree(root)
+                root.mkdir(parents=True)
+                hand.emit({"ok": True, "dry_run": True, "preview": str(root), "pushed": 0,
+                           "self": diary_self.add(root, False, check_secrets, _repo_name())})
+                return 0
+            hand.emit({"ok": True, "dry_run": False, **publish_self()})
             return 0
         conn = hand.db()
         try:

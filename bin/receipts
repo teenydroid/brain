@@ -6,6 +6,7 @@
 #
 #   bin/receipts [--preview DIR]
 #   bin/receipts reveal SEQ
+#   bin/receipts self          only my self/ files (the hourly diary-self job)
 set -euo pipefail
 # shellcheck source=bin/lib/teeny.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"

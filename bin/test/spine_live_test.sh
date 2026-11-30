@@ -335,7 +335,10 @@ unset OPENHUMAN_CORE_TOKEN OPENHUMAN_CORE_URL OPENHUMAN_WORKSPACE CALENDAR_TZ \
   TEENY_ROOT TEENY_BRAIN TEENY_STORAGE TEENY_SECRETS TEENY_STATE
 "$root/bin/spine" >"$scratch/spine.log" 2>&1 &
 spine_pid=$!
-for _ in $(seq 1 300); do
+# Ten minutes: a first boot seeds every pinned cron job at about 2 s an RPC
+# (70 jobs and counting), and a seeding try that meets the Gateway mid-restart
+# waits and starts over. At 300 s a boot that was still seeding failed CI.
+for _ in $(seq 1 600); do
   grep -q '\[spine\] ready' "$scratch/spine.log" && break
   kill -0 "$spine_pid" 2>/dev/null || break
   sleep 1
@@ -618,7 +621,7 @@ check "the spine stops on SIGTERM" bash -c "! curl -fsS -o /dev/null http://127.
 sed -i.bak '/^LADDER_API_KEY=/d' "$root/secrets/spine.env"
 "$root/bin/spine" >"$scratch/spine2.log" 2>&1 &
 spine_pid=$!
-for _ in $(seq 1 300); do grep -q '\[spine\] ready' "$scratch/spine2.log" && break; sleep 1; done
+for _ in $(seq 1 600); do grep -q '\[spine\] ready' "$scratch/spine2.log" && break; sleep 1; done
 answer="$("$root/bin/ask" "say hello" 2>/dev/null || true)"
 check "the model key survives a restart in the core's settings" grep -q 'teeny spine says hello' <<<"$answer"
 
