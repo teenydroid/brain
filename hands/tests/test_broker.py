@@ -2045,6 +2045,13 @@ class NotesAppendTest(BrokerCase):
         proc = self.client("journal", "something else entirely, about the dispatch queue")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)  # a malformed stamp is no error
 
+    def test_a_maximum_size_near_repeat_is_refused_quickly(self):
+        self.assertEqual(self.client("journal", "a" * 16384).returncode, 0)
+        start = time.monotonic()
+        proc = self.client("journal", "b" + "a" * 16383)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertLess(time.monotonic() - start, 5)
+
     def test_the_burst_check_reads_back_far_enough_for_maximum_size_entries(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("broker_client_under_test", REPO / "bin" / "lib" / "broker_client.py")

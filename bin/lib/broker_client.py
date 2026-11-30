@@ -147,6 +147,8 @@ MAX_ENTRY = 16 * 1024
 #: A journal entry that reads like the one before it (this share of its
 #: characters the same) is refused: a turn that keeps closing itself.
 REPEAT_RATIO = 0.8
+#: How many characters of each entry the similarity check reads.
+COMPARE_CHARS = 600
 #: At most this many journal entries in BURST_SECS: a finished turn looping on
 #: `teeny journal` wrote 160 in two minutes, a working one a few a minute.
 BURST_ENTRIES = 12
@@ -217,7 +219,9 @@ def _journal_loop(fd: int, size: int, body: str, now: datetime.datetime) -> str 
     inside = len(_STAMP.findall(body + "\n"))
     last = _squash(tail[found[max(-len(found), -1 - inside)].end():])
     new = _squash(body)
-    if last == new or difflib.SequenceMatcher(None, last, new, autojunk=False).ratio() >= REPEAT_RATIO:
+    # Only the first COMPARE_CHARS are compared by similarity: the work is quadratic and the lock is held.
+    if last == new or difflib.SequenceMatcher(None, last[:COMPARE_CHARS], new[:COMPARE_CHARS],
+                                              autojunk=False).ratio() >= REPEAT_RATIO:
         return "this entry repeats the last one"
     if len(found) >= BURST_ENTRIES:
         try:
