@@ -6,6 +6,41 @@ async function run(f: Fixture, agent: string, command: string, extra: Record<str
   return f.call(agent, "exec", { command, ...extra });
 }
 
+describe("exec allowlist: python for the mind's own models", () => {
+  it("runs /opt/ml's python by exactly that path, in its home, with its script read-checked", async () => {
+    const f = makeFixture();
+    const d = await run(f, "mind", "timeout 1200 /opt/ml/bin/python work/a.txt --steps 10");
+    expect(blocked(d)).toBeUndefined();
+    expect(rewritten(d)?.command).toBe("timeout 1200 /opt/ml/bin/python work/a.txt --steps 10");
+    expect(blocked(await run(f, "mind", "/opt/ml/bin/python3 -m pip --version"))).toBeUndefined();
+  });
+
+  it("runs a venv's python in its home, and plain python3", async () => {
+    const f = makeFixture();
+    expect(blocked(await run(f, "mind", `${f.home}/work/venv/bin/python work/a.txt`))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "work/venv/bin/python work/a.txt"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "python3 work/a.txt"))).toBeUndefined();
+    expect(blocked(await run(f, "worker", "/opt/ml/bin/python work/a.txt"))).toBeUndefined();
+  });
+
+  it("refuses another python path, a script in a closed folder, and a quoted or globbed path", async () => {
+    const f = makeFixture();
+    expect(blocked(await run(f, "mind", "/usr/bin/python3.11 x.py"))).toMatch(/not an allowed program/);
+    expect(blocked(await run(f, "mind", "/opt/ml/bin/pip install x"))).toMatch(/not an allowed program/);
+    expect(blocked(await run(f, "mind", "work/other/bin/python x.py"))).toMatch(/not an allowed program/);
+    expect(blocked(await run(f, "mind", `/opt/ml/bin/python ${f.root}/secrets/teeny.env`))).toMatch(/closed|secrets/);
+    expect(blocked(await run(f, "mind", "'/opt/ml/bin/python' x.py"))).toMatch(/quotes/);
+    expect(blocked(await run(f, "mind", "/opt/ml/bin/pyth* x.py"))).toBeDefined();
+  });
+
+  it("is the mind's and the worker's only, never another shell agent's", async () => {
+    const f = makeFixture();
+    expect(f.agent("mind").exec?.interpreters).toContain("/opt/ml/bin/python");
+    expect(f.agent("babysitter").exec?.interpreters).toBeUndefined();
+    expect(blocked(await run(f, "babysitter", "/opt/ml/bin/python x.py"))).toMatch(/not an allowed program/);
+  });
+});
+
 describe("exec allowlist: the mind", () => {
   it("runs a hand by repo-relative path, made absolute so the shell runs the file that was judged", async () => {
     const f = makeFixture();
@@ -54,7 +89,7 @@ describe("exec allowlist: the mind", () => {
 
   it("refuses a bare program that is not on its list, and says how hands are run", async () => {
     const f = makeFixture();
-    for (const c of ["curl https://x", "python3 -c 1", "sh -c id", "bash -c id", "env", "xargs ls", "sudo ls", "rm -rf work", "gh whoami", "x post", "eval ls", "source a", ". a", "exec ls", "nohup ls", "cd ..", "kill 1", "tee f", "sed -i s/a/b/ f", "awk 1", "perl -e 1", "node -e 1"]) {
+    for (const c of ["curl https://x", "sh -c id", "bash -c id", "env", "xargs ls", "sudo ls", "rm -rf work", "gh whoami", "x post", "eval ls", "source a", ". a", "exec ls", "nohup ls", "cd ..", "kill 1", "tee f", "sed -i s/a/b/ f", "awk 1", "perl -e 1", "node -e 1"]) {
       expect(blocked(await run(f, "mind", c)) ?? `ALLOWED: ${c}`).toMatch(/not on this agent's command list|not an allowed program/);
     }
     expect(blocked(await run(f, "mind", "gh whoami"))).toMatch(/hands\/<name>/);
@@ -64,7 +99,7 @@ describe("exec allowlist: the mind", () => {
     const f = makeFixture();
     for (const c of [
       "ls; curl x",
-      "ls && python3 -c 1",
+      "ls && perl -e 1",
       "ls || sh",
       "ls | sh",
       "hands/x post `id`",

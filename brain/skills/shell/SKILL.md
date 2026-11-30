@@ -21,7 +21,7 @@ Only these plain program names, plus a hand (`hands/<name>`) and the broker
 |---|---|
 | Read | `ls` `cat` `grep` `find` `echo` `pwd` `wc` `head` `tail` `date` `sort` `uniq` `diff` `which` `uname` `basename` `dirname` `tr` `cut` `realpath` `readlink` `stat` `file` `jq` |
 | Write | `mkdir` `touch` `cp` `mv` `ln` |
-| Tools | `git` `npm` `pnpm` `yarn` `cargo` `make` `cmake` `timeout` |
+| Tools | `git` `npm` `pnpm` `yarn` `cargo` `make` `cmake` `timeout` `python3` |
 | Limits | `ulimit`, with only flags, numbers or `unlimited` (`ulimit -v 2000000`) |
 
 Git subcommands: `status` `log` `diff` `show` `add` `commit` `branch` `checkout` `switch` `restore` `clone` `fetch` `pull` `push` `init` `remote` `rev-parse` `rev-list` `ls-files` `ls-tree` `ls-remote` `blame` `merge` `rebase` `stash` `tag` `apply` `cherry-pick` `reset` `mv` `rm` `describe` `shortlog` `grep` `show-ref` `cat-file` `diff-tree` `name-rev` `clean` `revert` `version` `help`
@@ -30,6 +30,8 @@ Refused package runners: `exec` `x` `dlx` `create` `init` `explore` `npx` `pnpx`
 
 Hands closed to your shell: `wallet` `x402` `giveaway` `bounty` `rent` `slopcash` `surplus` `keychain` `deliveries` `vps`
 <!-- end of checked lists -->
+
+- Python for your own models: `/opt/ml/bin/python` (torch, transformers, huggingface_hub), or a venv of your own at `work/venv/` (`work/venv/bin/python`), each by that exact path. Plain `python3` is Debian's, with no torch. They are judged like a tool: path arguments are read-checked, and they must run in a folder you may write (your home). Bound each run with `timeout`.
 
 - `timeout N prog ...` is judged as `prog` alone, so wrap only a listed program.
 - `git` runs only the subcommands above, and never options that run a program

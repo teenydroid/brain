@@ -30,7 +30,7 @@ export const READ_ONLY = [
 /** Its filesystem-mutating commands. */
 export const WRITERS = ["mkdir", "touch", "cp", "mv", "ln"];
 /** Its version-control, package and build commands. */
-export const TOOLS = ["git", "npm", "pnpm", "yarn", "cargo", "make", "cmake", "timeout"];
+export const TOOLS = ["git", "npm", "pnpm", "yarn", "cargo", "make", "cmake", "timeout", "python3"];
 
 const FIND_DENIED = ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"];
 
@@ -269,6 +269,20 @@ function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment
     return { reason: "ulimit takes only flags and numbers" };
   }
 
+  if (prog.text.includes("/") && !prog.quoted && !prog.glob && !prog.text.includes("\u0001")) {
+    // An interpreter this agent may run (/opt/ml/bin/python for its own models), by exactly its listed path, judged
+    // as a tool: its path arguments read-checked, and it writes only where it may write.
+    const asked = resolve(cwd, expandHome(prog.text, policy.home));
+    const interpreter = (exec.interpreters ?? []).find((p) => resolve(p) === asked);
+    if (interpreter) {
+      const why = checkArgPaths(rules, args, "read", basename(interpreter));
+      if (why) return { reason: why };
+      const cwdWhy = checkPath(rules, cwd, "write");
+      if (cwdWhy) return { reason: `${basename(interpreter)} writes where it runs, and ${cwdWhy}` };
+      rewrites.push({ start: prog.start, end: prog.start + prog.text.length, to: shellQuote(interpreter) });
+      return { rewrites };
+    }
+  }
   if (prog.text.includes("/")) {
     if (prog.quoted) return { reason: "write the program path without quotes or backslashes" };
     const resolved = resolveProgramPath(policy, agent, prog, cwd);
