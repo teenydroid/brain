@@ -114,7 +114,8 @@ class IntakeTest(unittest.TestCase):
                 surface = book.get("surface") or "x"
                 if surface == "x" and (output == "post" or output.startswith(("hand:x", "hand:brief", "hand:firsts"))):
                     on_x.append(name)
-        self.assertEqual(on_x, ["gm", "gm-catchup"])
+        self.assertEqual(on_x, ["gm", "evening", "gm-catchup"])
+
         self.assertEqual((jobs["gm"]["schedule"], jobs["gm"].get("tz"), jobs["gm"]["command"]),
                          ("30 18 * * *", "Asia/Kolkata", "bin/act gm"))
         gm = load("gm")
@@ -127,6 +128,42 @@ class IntakeTest(unittest.TestCase):
         text = (BRAIN / "playbooks" / "gm.md").read_text()
         self.assertIn('"format": "gm"', text)
         self.assertNotIn("receipt", text.lower())
+
+    def test_the_evening_original_is_a_second_slot_clear_of_the_gm(self):
+        """Issue #709: a second original a day, in the evening. It is a slot of
+        its own (take.md and x-quote.md are studio-replaced and bin/act skips
+        them while STUDIO=1), it runs once a day, 6.5 hours after the gm (the
+        posting rules want five), and it skips on a recent original."""
+        jobs = tomllib.loads((BRAIN / "cron.toml").read_text())["jobs"]
+        evening = jobs["evening"]
+        self.assertEqual((evening["schedule"], evening.get("tz"), evening["command"]),
+                         ("0 1 * * *", "Asia/Kolkata", "bin/act evening"))
+        self.assertTrue(evening.get("enabled", True))
+        self.assertEqual(len(cron_policy.fire_minutes(evening["schedule"], "evening")), 1)
+        # 01:00 IST is 19:30Z; the gm is 18:30 IST, 13:00Z.
+        self.assertEqual((1 * 60 - 330) % 1440, 19 * 60 + 30)
+        self.assertEqual(((1 * 60 - 330) - (18 * 60 + 30 - 330)) % 1440, 390)
+        # The gm-catchup is 22:30 IST, 17:00Z. Gm landed: the catch-up skips and the gap to 19:30Z is 6.5h.
+        # Gm missed and the catch-up posted: 19:30Z is 2.5h on, inside the hand's 5h gap, so `slot` shuts and
+        # the evening run skips before any draft. Either way two originals at most come from these three jobs.
+        catch = jobs["gm-catchup"]
+        self.assertEqual((catch["schedule"], catch["tz"]), ("30 22 * * *", "Asia/Kolkata"))
+        gap = ((1 * 60 - 330) - (22 * 60 + 30 - 330)) % 1440
+        self.assertEqual(gap, 150)
+        self.assertLess(gap, 5 * 60)
+        self.assertEqual(load("evening")["inputs"][0]["argv"], load("gm-catchup")["inputs"][0]["argv"])
+        self.assertNotIn(evening["command"], [j["command"] for n, j in jobs.items() if n != "evening"])
+        book = load("evening")
+        self.assertEqual((book["output"], book["max_per_day"]), ("post", 1))
+        self.assertEqual([i["name"] for i in book["inputs"]][0], "slot")
+        self.assertTrue(book["inputs"][0]["required"])
+        # A quote counts in the quote lane, not as an original: no builders search, no quote_of.
+        self.assertNotIn("builders", [i["name"] for i in book["inputs"]])
+        path = BRAIN / "playbooks" / "evening.md"
+        text = path.read_text()
+        self.assertLess(len(text), 4000)
+        for rule in ("last 3 hours", "the newest 10", "never a quote of someone's post", "never a thread"):
+            self.assertIn(rule, text, rule)
 
     def test_a_gm_that_never_went_out_gets_one_catch_up_that_cannot_double_post(self):
         """2026-11-28: a 402 left no post and nothing retried. The gm's own day count
