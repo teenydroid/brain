@@ -1039,6 +1039,18 @@ class SelfFilesTest(ReceiptsCase):
             screened_a += any(w["path"] == "self/notes/a.md" and w["why"] == "held" for w in out["self"]["withheld"])
         self.assertGreaterEqual(screened_a, 2)  # back in line each time, never starved by newcomers
 
+    def test_a_waiting_approval_expires_and_a_half_written_one_never_counts(self):
+        import diary_self  # noqa: PLC0415
+
+        folder = self.root / "state" / "diary-self" / "approved"
+        diary_self._cache(folder, "self/notes/a.md", "text", "text as passed")
+        self.assertEqual(diary_self._cached(folder, "self/notes/a.md", "text"), "text as passed")
+        self.assertEqual([p.name for p in folder.iterdir()], [f"{diary_self._key('self/notes/a.md', 'text')}.txt"])
+        os.environ["TEENY_NOW"] = str(float(os.environ["TEENY_NOW"]) + diary_self.APPROVAL_SECS + 1)
+        self.assertIsNone(diary_self._cached(folder, "self/notes/a.md", "text"))
+        (folder / f".{diary_self._key('self/notes/b.md', 'x')}.txt.tmp").write_text("half")
+        self.assertIsNone(diary_self._cached(folder, "self/notes/b.md", "x"))
+
     def test_the_hourly_run_pushes_only_self(self):
         bare = self.remote()
         self.seed()
