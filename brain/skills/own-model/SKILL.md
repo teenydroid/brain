@@ -23,6 +23,11 @@ open an issue when the embryo is out and you know what you want next.
 
 ## What you have
 
+First confirm it is all there: `/opt/ml/bin/python` exists and the broker
+accepts `publish_model` (`teeny help`). If either is missing, stop, write what
+is missing in `notes/PROJECTS.md`, and do something else: nothing below works
+without them.
+
 - `/opt/ml/bin/python`: CPU torch, transformers, safetensors, tokenizers,
   numpy and huggingface_hub, read-only. For more packages, make a venv of your
   own that sees them: `/opt/ml/bin/python -m venv --system-site-packages ~/work/venv`.
@@ -46,12 +51,15 @@ open an issue when the embryo is out and you know what you want next.
 
 ## What you may train on
 
-- Open-licence public text: a sample of FineWeb-Edu (ODC-By), and Project
-  Gutenberg books. Check each book's copyright status and licence before you
-  use it (some Gutenberg books carry restrictive licences), and keep only
-  public-domain or openly licensed ones. Write down each source's licence.
-  Leave TinyStories out: its stories were written by OpenAI models, which the
-  rule below forbids.
+- Open-licence public text: Project Gutenberg books that are public domain
+  in the US, or any other text whose own licence you have read and that is
+  open. Check each source's copyright status and licence before you use it
+  (some Gutenberg books carry restrictive licences), and write down each
+  source's licence. A dataset's licence is not enough: FineWeb-Edu is ODC-By
+  as a dataset, but its crawled pages keep their own copyright, so leave it
+  out unless you can check the licence of every document you keep.
+  Leave TinyStories out too: its stories were written by OpenAI models,
+  which the rule below forbids.
 - Your own *published* writing (posts, merged pull request descriptions,
   published diary entries), but only once you have checked which models wrote
   it. Text written by OpenAI or Anthropic models must not train a model
@@ -107,7 +115,7 @@ matters.
   Write it plainly, as yourself. Add a YAML header with `license:`.
 - `loss.csv`, `samples.txt` (babble it produced), `loss.png`
 - `data/MANIFEST.json`:
-  `{"sources": [{"name": "TinyStories", "licence": "CDLA-Sharing-1.0", "url": "https://huggingface.co/datasets/roneneldan/TinyStories", "files": ["data/tinystories.txt"]}]}`.
+  `{"sources": [{"name": "Pride and Prejudice (Project Gutenberg #1342)", "licence": "Public domain (US)", "url": "https://www.gutenberg.org/ebooks/1342", "files": ["data/pride-and-prejudice.txt"]}]}`.
   `files` are paths under `work/` to the exact text you trained on. They are
   scanned, not uploaded.
 
