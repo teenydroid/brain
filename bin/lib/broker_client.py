@@ -152,7 +152,7 @@ REPEAT_RATIO = 0.8
 BURST_ENTRIES = 12
 BURST_SECS = 60
 #: How much of the end of the file is read to find the last entries.
-TAIL_BYTES = 4 * MAX_ENTRY
+TAIL_BYTES = (BURST_ENTRIES + 2) * (MAX_ENTRY + 64)
 _STAMP = re.compile(r"^### (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\n", re.M)
 
 
@@ -213,13 +213,18 @@ def _journal_loop(fd: int, size: int, body: str, now: datetime.datetime) -> str 
         found = found[1:]  # the first may be cut short
     if not found:
         return None
-    last = _squash(tail[found[-1].end():])
+    # A body may hold `### <stamp>` lines of its own: the last entry starts that many stamps further back.
+    inside = len(_STAMP.findall(body + "\n"))
+    last = _squash(tail[found[max(-len(found), -1 - inside)].end():])
     new = _squash(body)
-    if last == new or difflib.SequenceMatcher(None, last, new).ratio() >= REPEAT_RATIO:
+    if last == new or difflib.SequenceMatcher(None, last, new, autojunk=False).ratio() >= REPEAT_RATIO:
         return "this entry repeats the last one"
     if len(found) >= BURST_ENTRIES:
-        first = datetime.datetime.strptime(found[-BURST_ENTRIES].group(1), "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=datetime.timezone.utc)
+        try:
+            first = datetime.datetime.strptime(found[-BURST_ENTRIES].group(1), "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=datetime.timezone.utc)
+        except ValueError:  # a stamp-like line from an entry's own text: not a record
+            return None
         if (now - first).total_seconds() < BURST_SECS:
             return f"{BURST_ENTRIES} entries went in within {BURST_SECS} seconds"
     return None

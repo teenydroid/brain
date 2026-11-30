@@ -2033,6 +2033,26 @@ class NotesAppendTest(BrokerCase):
             proc = self.client("note", json.dumps({"file": "LEARNINGS", "text": "same note"}))
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
+    def test_the_repeat_check_sees_through_long_entries_stamp_lines_in_a_body_and_bad_stamps(self):
+        loop = "quiet wake complete " * 20
+        self.assertEqual(self.client("journal", "a" + loop).returncode, 0)
+        self.assertEqual(self.client("journal", "b" + loop).returncode, 2)  # not hidden by difflib's autojunk
+        body = "first\n### 2026-11-30T00:00:00Z\nsecond part"
+        self.assertEqual(self.client("journal", body).returncode, 0)
+        self.assertEqual(self.client("journal", body).returncode, 2)  # a body holding a stamp line still matches itself
+        bad = "x\n" + "\n".join("### 2026-99-99T00:00:00Z\ny" for _ in range(12))
+        self.assertEqual(self.client("journal", bad).returncode, 0)
+        proc = self.client("journal", "something else entirely, about the dispatch queue")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)  # a malformed stamp is no error
+
+    def test_the_burst_check_reads_back_far_enough_for_maximum_size_entries(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("broker_client_under_test", REPO / "bin" / "lib" / "broker_client.py")
+        broker_client = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(broker_client)
+        self.assertGreaterEqual(broker_client.TAIL_BYTES,
+                                (broker_client.BURST_ENTRIES + 1) * (broker_client.MAX_ENTRY + len("### 2026-11-30T00:00:00Z\n")))
+
     def test_a_burst_of_journal_entries_in_a_minute_is_refused_even_when_each_one_differs(self):
         words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima"]
         for w in words:
