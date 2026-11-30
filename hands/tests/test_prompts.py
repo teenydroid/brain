@@ -750,6 +750,19 @@ class PromptsTest(unittest.TestCase):
         # the mind reads it from its library before it writes for anyone.
         self.assertIs(doc["omit_identity"], True)
 
+    def test_the_mind_skips_what_is_blocked_until_later(self):
+        # 2026-11-29: wakes spent ~9M tokens each re-reading a wallet that had
+        # not moved and a cached check that could not change before its expiry.
+        text = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
+        self.assertIn("notes/blocked.json", text)
+        self.assertIn("library/blocked/SKILL.md", text)
+        self.assertIn("within 10 turns", text)
+        self.assertIn("soonest `until`", text)
+        skill = (REPO / "brain" / "skills" / "blocked" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertTrue(skill.startswith("---\nname: blocked\n"))
+        for word in ("what", "why", "until", "now + 6h", "2026-11-30T05:02:00Z"):
+            self.assertIn(word, skill)
+
     def test_the_checked_in_studio_agents_are_tool_less_and_point_at_their_prompt(self):
         for agent in prompts.STUDIO:
             doc = tomllib.loads((REPO / "brain" / "agents" / f"{agent}.toml").read_text())
