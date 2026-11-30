@@ -321,7 +321,8 @@ def _hand_answer(code: int, out: Json, entry: Json) -> Json:
 #: real whatever DRY_RUN says (hands/tasks, hands/lab, ...), so
 #: in a rehearsal the broker does not run it.
 #: hands/rent rehearses through RentAHuman's own dry run and spends nothing.
-REHEARSING_HANDS = frozenset({"x", "moltbook", "mail", "telegram", "gh", "reddit", "rent"})
+#: hands/hf runs every check and the probe under DRY_RUN and uploads nothing.
+REHEARSING_HANDS = frozenset({"x", "moltbook", "mail", "telegram", "gh", "reddit", "rent", "hf"})
 
 
 #: What the mind reads when its intent was filed for the studio, not sent.

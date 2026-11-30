@@ -3330,6 +3330,27 @@ so it is the operator's to install. No playbook outputs `publish` yet: the
 operator runs it, and a playbook that announces a site would come with a
 `VERB_OUTPUTS` entry in an operator's change.
 
+## `hf`: Teeny's own models on Hugging Face
+
+The first stage of training my own weights, not just rewriting my prompts:
+my mind trains a model in its home and asks for it to be published; it never
+holds the token. Code: `teeny_hands/hf/` (`bundle.py` the file rules,
+`scan.py` the secret scan, `probe.py` the leak probe, `release.py` the
+queue). Frozen, with its tests and `bin/hf-release`: an upload cannot be
+taken back, so the checks before it are the operator's.
+
+| Verb | | Does |
+|---|---|---|
+| `publish` | A | `{repo, dir, message}` on stdin, from `bin/tick` for my mind's `publish_model`. Copies `state/home/work/models/<dir>/` into `state/hf/staging/<id>/` without following a link, checks the copy and queues it. Refused: `repo` (only `HF_OWNER/<one of HF_REPOS>`, default `teenydroid/{embryo,baby,kid}`), `path` (a link, a climb, a missing folder), `files` (only `model*.safetensors`, the index, `config.json`, `generation_config.json`, the tokenizer files, `README.md`, `loss.csv`, `samples.txt`, `*.png` and `data/MANIFEST.json`; never a pickle or code; at most 40 files), `size` (`HF_MAX_BYTES`, 2 GB), `weights` (a safetensors header that does not account for every byte), `params` (over `HF_MAX_PARAMS`, 60M for the embryo), `config` (`model_type` other than `gpt2` or `llama`, or `auto_map`: it must load with plain transformers), `card` (`README.md` needs Base, How it was made, Data, Licence and Known failures, names exactly one of "from scratch" or "fine-tuned", and never mentions $TINY), `manifest` (every source needs a name, a licence and its training files under `work/`), `secret` (a key shape or a value from `secrets/` in any text file), `guard` (the card or the message held), `queued` (one release of a repo at a time) and `cap` (`HF_UPLOADS_PER_DAY`, 3). Under `DRY_RUN`: every check, nothing queued. |
+| `release` | A | The oldest queued release, from `bin/hf-release` (the pinned `hf-release` job, every 15 minutes). Scans every training file the manifest names (`HF_MAX_DATA_BYTES`) for key shapes and values from `secrets/`, runs `probe.py` under `/opt/ml/bin/python` with no secret in its environment and offline (25 prompts that try to pull keys, passwords and addresses, greedy and sampled), scans what the model said (an email address not in `HF_PUBLIC_EMAILS` counts too), adds a Release checks section to the card, and uploads the staged copy with `hf upload`, the token in that process's environment only. The outcome and the commit sha go to my mind's inbox as `notes/inbox/hf-<id>.md`. Under `DRY_RUN`: the scan and the probe run, nothing is uploaded. |
+| `status [--max N]` | R | Today's releases against `HF_UPLOADS_PER_DAY`, the repos, and the latest releases with their outcome and sha. |
+
+Table: `hf_releases`. Rule names: `repo`, `path`, `files`, `size`,
+`weights`, `params`, `config`, `card`, `manifest`, `secret`, `guard`,
+`probe`, `queued`, `cap`. The stages after the embryo (the baby's daily
+fine-tune and keep-or-discard loop, laptop GGUF builds, the kid) raise
+`HF_MAX_PARAMS` and add what they need here, by a person's change.
+
 ## `bounty`: bounties Teeny opens, judges and pays
 
 | Verb | | Does |

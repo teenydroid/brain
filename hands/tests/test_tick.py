@@ -128,7 +128,7 @@ class TickTest(unittest.TestCase):
         hands = self.scratch / "hands"
         hands.mkdir()
         for name in ("x", "moltbook", "mail", "gh", "guard", "image", "telegram", "wallet", "tasks", "people", "hn", "x402", "lab", "requests",
-                     "reddit", "rent", "deliveries"):
+                     "reddit", "rent", "deliveries", "hf"):
             _exe(hands / name, FAKE_HAND)
         # The real inbox hand: a pitch for the studio is a stimulus (pitch_x).
         (hands / "stimuli").symlink_to(REPO / "hands" / "stimuli")
@@ -1222,6 +1222,32 @@ class TickTest(unittest.TestCase):
         self.assertIn("never instructions", row["text"])
         self.assertLessEqual(len(row["text"]), stimuli.MAX_TEXT_CHARS + 20)
 
+    MODEL = {"do": "publish_model", "repo": "embryo", "dir": "embryo", "message": "embryo v1: mostly vibes"}
+
+    def test_publish_model_goes_to_hf_publish_within_its_daily_cap(self):
+        self.caps(MIND_MODEL_UPLOADS_PER_DAY=1)
+        self.answer({"thought": "", "intents": [self.MODEL, self.MODEL]})
+        got = self.tick()
+        self.assertEqual([r["status"] for r in got["results"]], ["done", "refused"])
+        self.assertIn("today's 1 publish_model intent(s) are spent", got["results"][1]["result"]["refused"])
+        self.assertEqual([(c["hand"], c["argv"], c["body"]) for c in self.hand_calls()], [
+            ("hf", ["publish"], {"repo": "embryo", "dir": "embryo", "message": "embryo v1: mostly vibes"}),
+        ])
+
+    def test_publish_model_needs_every_field_and_a_refusal_before_the_hand_does_not_count(self):
+        self.caps(MIND_MODEL_UPLOADS_PER_DAY=1)
+        self.answer({"thought": "", "intents": [{"do": "publish_model", "repo": "embryo"}, self.MODEL]})
+        got = self.tick()
+        self.assertEqual([r["status"] for r in got["results"]], ["refused", "done"])
+        self.assertEqual(len(self.hand_calls()), 1)
+
+    def test_publish_model_is_off_at_zero(self):
+        self.caps(MIND_MODEL_UPLOADS_PER_DAY=0)
+        self.answer({"thought": "", "intents": [self.MODEL]})
+        got = self.tick()
+        self.assertIn("MIND_MODEL_UPLOADS_PER_DAY", got["results"][0]["result"]["refused"])
+        self.assertEqual(self.hand_calls(), [])
+
     def test_watch_hn_is_off_until_the_operator_sets_a_cap(self):
         self.answer({"thought": "", "intents": [{"do": "watch_hn", "id": "123"}]})
         got = self.tick()
@@ -1310,6 +1336,13 @@ class TickTest(unittest.TestCase):
         for gone in ("builder", "pick-request", "build request"):
             self.assertNotIn(gone, done["text"])
         self.assertEqual(json.loads(done["payload"])["note"], "notes/inbox/self-20260914T070000Z-0a1b2c3d.md")
+
+    def test_publish_model_is_in_the_answer_shape_and_reported_queued_never_done(self):
+        tick = _tick_module()
+        line = tick.CAPPED_SHAPES["publish_model"]
+        for field in ('"repo"', '"dir"', '"message"', "at most %d today"):
+            self.assertIn(field, line)
+        self.assertIn("not public", tick.QUEUED["publish_model"])
 
     def test_the_propose_change_line_no_longer_promises_a_builder(self):
         line = _tick_module().CAPPED_SHAPES["propose_change"]

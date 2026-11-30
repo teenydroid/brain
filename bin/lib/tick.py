@@ -630,6 +630,9 @@ MIND_CAPS = {
     "reddit_subscribe": ("REDDIT_SUBSCRIBES_PER_DAY", 10),
     # hands/rent holds the money (RENT_MAX_*); this holds how often.
     "rent_post": ("RENT_POSTS_PER_DAY", 10),
+    # hands/hf holds its own day's releases (HF_UPLOADS_PER_DAY); this holds
+    # how often my mind may ask.
+    "publish_model": ("MIND_MODEL_UPLOADS_PER_DAY", 10),
 }
 #: Caps that are on unless secrets/teeny.env says otherwise: the lab costs
 #: nothing and touches only Teeny's own ledger, and a change to itself is a
@@ -639,7 +642,10 @@ CAP_DEFAULTS = {"propose_experiment": 2, "conclude_experiment": 5, "propose_chan
                 # The operator delegated renting within hands/rent's money caps
                 # (RENT_MAX_PER_DAY_USD=0 is its off switch). One a day: the
                 # month's budget (RENT_MAX_PER_MONTH_USD) is the real limit.
-                "rent_post": 1}
+                "rent_post": 1,
+                # A model I trained myself, checked, scanned and probed by
+                # hands/hf before it goes up (docs/hands.md, "hf").
+                "publish_model": 3}
 #: Intents that share one day's count: a page read and a search are both one
 #: paid request (hands/x402), held to MIND_SEARCHES_PER_DAY together.
 CAP_SHARED = {"read_page": "web_search", "reddit_reply": "reddit_comment"}
@@ -941,6 +947,17 @@ def _propose_change(i):
     return "requests", ["self"], {"text": verdict["text"]}
 
 
+# --- my own models (hands/hf): from embryo to self-training ----------------------------------
+
+
+def _publish_model(i):
+    """A model my mind trained in work/models/<dir>/, handed to hands/hf to
+    check and queue. The hand holds the token and every rule; the data
+    scan, the leak probe and the upload run later, from bin/hf-release."""
+    _within_cap("publish_model")
+    return "hf", ["publish"], {"repo": _text(i, "repo"), "dir": _text(i, "dir"), "message": _text(i, "message")}
+
+
 ROUTES: dict[str, Callable[[Mapping[str, Any]], tuple[str, list[str], Any]]] = {
     "reply_x": _reply_x,
     "post_x": _post_x,
@@ -983,6 +1000,7 @@ ROUTES: dict[str, Callable[[Mapping[str, Any]], tuple[str, list[str], Any]]] = {
     "reddit_subscribe": _reddit_subscribe,
     "promise": _promise,
     "kept": _kept,
+    "publish_model": _publish_model,
 }
 OWN = ("remember", "follow_up", "drop_follow_up", "feel", "journal", "skip", "hand_to_mind")
 #: The intents that answer something: once one lands, a waiting follow-up
@@ -1060,6 +1078,9 @@ CAPPED_SHAPES = {
                   "wallet (about $0.007); the results come back next beat; at most %d today, searches and page reads together",
     "read_page": '- {"do": "read_page", "url": "https://..."}: the text of one page, paid from your wallet (about '
                  "$0.001); back next beat; counts against the same %d a day as web_search",
+    "publish_model": '- {"do": "publish_model", "repo": "<one of your own Hugging Face repos, owner/name>", "dir": '
+                     '"<a folder under work/models/ in your home>", "message": "<the commit message, plain>"}: '
+                     "checks a model you trained and queues its release; at most %d today",
     "watch_hn": '- {"do": "watch_hn", "id": "<a Hacker News story or comment id>", "note": "<why, optional>"}: '
                 "its new comments come to you for two weeks; at most %d today",
     "propose_experiment": '- {"do": "propose_experiment", "surface": "x|moltbook", "hypothesis": "<your guess, one line>", '
@@ -2241,6 +2262,9 @@ QUEUED = {
                    "those arrives it has not run, so don't say it is done"),
     "queue_signup": ("the browser operator signs you up at its next run, and how it went comes back to you as a "
                      "later `operator · report` naming the account. Until that arrives you have no account there"),
+    "publish_model": ("only the checks and the staging are done: a pinned job scans the data, probes the weights and "
+                      "uploads within the hour, and the outcome comes to your inbox as `notes/inbox/hf-<id>.md`. "
+                      "Until that note says published, it is not public"),
 }
 
 
@@ -2254,7 +2278,11 @@ def _report(tick: str, n: int, entry: Mapping[str, Any]) -> None:
     if entry["status"] == "done" and do in QUEUED and not result.get("dry_run"):
         # A browser task is only queued when the hand says done: never tell
         # the mind it is done (it once read "done" as the research finished).
-        if isinstance(result.get("task_id"), int):
+        if do == "publish_model":
+            rid = result.get("queued")
+            what = (f"queued as release #{rid}, not published yet: {QUEUED[do]}" if isinstance(rid, int)
+                    else f"queued, not published yet: {QUEUED[do]}")
+        elif isinstance(result.get("task_id"), int):
             queued = {"id": result["task_id"], "status": str(result.get("status") or "pending")}
             what = f"queued as browser task #{queued['id']} ({queued['status']}), not done yet: {QUEUED[do]}"
         else:
