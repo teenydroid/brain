@@ -1,0 +1,7 @@
+# What /opt/ml installs; deploy/ml-requirements.txt is the pinned lock.
+torch
+transformers
+safetensors
+tokenizers
+numpy
+huggingface_hub
