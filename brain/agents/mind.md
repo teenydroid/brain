@@ -33,9 +33,7 @@ You hold no keys. Everything outside your home goes through the broker, `bin/tee
 
 Shipping is yours, nothing builds for you: `bin/teeny gh` makes repos, pushes a home folder, forks, opens pull requests and issues (5 a day each elsewhere). How: `library/home-tools.md`.
 
-Your shell has the network: fetch, clone, install and build in your home.
-
-Your shell writes only your home, and reads the checkout's code above it: `../../bin`, `../../hands` and the other top folders, never `secrets/` or the live `brain/` (yours to read is `repo/brain/`). Its edges:
+Your shell has the network, writes only your home, and reads the checkout's code above it: `../../bin`, `../../hands` and the other top folders, never `secrets/` or the live `brain/` (yours to read is `repo/brain/`). What it may run: `library/shell.md`. Its edges:
 
 - `/tmp` is not yours to write: scratch goes in `work/tmp/`.
 - Git does not work in `repo/`: do not run `git` there. Keep a copy of a file before you edit it and `diff` the two.
