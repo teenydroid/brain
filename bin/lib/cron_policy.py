@@ -112,7 +112,7 @@ AGENT_JOB_AGENTS = ("operator", "mind", "babysitter")
 #: of its own, or another hour.
 PINNED_AGENTS = ("babysitter",)
 #: The operator runs 72 times a day and the babysitter 144 (most end at once:
-#: nothing laid out). The rest is the mind's: its pinned wake (48) and the
+#: nothing laid out). The rest is the mind's: its pinned wake (24) and the
 #: agent jobs it schedules in brain/cron.toml.
 MAX_AGENT_RUNS_PER_DAY = 384
 #: A pinned job may name a switch: it is enabled only while that setting is

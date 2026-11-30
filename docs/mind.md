@@ -11,7 +11,7 @@ are fast and cheap, and none of them can do a piece of work that takes more
 than one answer or was not written into it beforehand.
 
 The **conscious** part is the agentic mind (`brain/agents/mind.toml`). It
-wakes every 30 minutes with a shell, the file tools and its memory, decides
+wakes every hour with a shell, the file tools and its memory, decides
 for itself what to work on, and keeps going for up to 25 minutes (the turn
 deadline, 1500 s; its 250 model calls are set above what that allows). It is off
 until the operator sets `MIND=1` in `secrets/teeny.env`.
@@ -80,7 +80,7 @@ and it posts around `hands/x`.
 still going (the run request is rejected as `already-running`, not queued), so
 a late wake is skipped. The deadline keeps that from happening anyway: the core
 gives every agent cron job a run deadline equal to `agent_timeout_secs`
-(`core/src/cron/scheduler.ts`), 1500 s, under the 1800 s slot.
+(`core/src/cron/scheduler.ts`), 1500 s, well under the 3600 s slot.
 
 ## Why it exists
 
@@ -165,7 +165,7 @@ being skipped.
 | Network | the host's: it can read the web, clone and install into its home |
 | Keys | none |
 | Prompt | `brain/agents/mind.md` alone (no SOUL.md: `omit_identity`), built into `brain/agent/prompts/` by `bin/lib/prompts.py`; Teeny's own to change |
-| Wake | every 30 minutes (pinned), plus the wakes it schedules itself |
+| Wake | every hour (pinned), plus the wakes it schedules itself |
 
 Its notes are testimony, not wishes: a note records an act only when the
 run that wrote it holds the receipt (a sent id, a tool result, a ledger

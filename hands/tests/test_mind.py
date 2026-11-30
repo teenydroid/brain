@@ -539,7 +539,7 @@ class MindCronTest(unittest.TestCase):
             job = tomllib.load(fh)["jobs"]["mind"]
         self.assertEqual(job["agent"], "mind")
         self.assertEqual(job["switch"], "MIND")
-        self.assertEqual(job["schedule"], "*/30 * * * *")
+        self.assertEqual(job["schedule"], "0 * * * *")
 
 
 if __name__ == "__main__":
