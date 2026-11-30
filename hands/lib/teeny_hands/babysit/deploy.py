@@ -299,8 +299,8 @@ def lag() -> Json | None:
         return None
     live, checkout, state = _live(), hand.root(), hand.state_dir()
     marker = state / LAG
-    if not hand.dry_run():
-        live.git(checkout, "fetch", "-q", "origin", "main")
+    if not hand.dry_run() and live.git(checkout, "fetch", "-q", "origin", "main").returncode != 0:
+        return None  # main is not known now; say nothing and keep the marker
     main = live.git(checkout, "rev-parse", "-q", "--verify", "origin/main^{commit}").stdout.strip()
     head = live.git(checkout, "rev-parse", "HEAD").stdout.strip()
     if not main or not head or main == head or \
@@ -316,15 +316,17 @@ def lag() -> Json | None:
     if not isinstance(seen, dict):
         seen = {}
     if seen.get("main") != main:
-        seen = {"main": main, "since": seen.get("since", hand.now())}
+        # The clock runs on only while the commit it started on is still missing.
+        old = str(seen.get("main", ""))
+        kept = bool(old) and live.git(checkout, "merge-base", "--is-ancestor", old, head).returncode != 0
+        seen = {"main": main, "since": seen["since"] if kept else hand.now()}
     waited = hand.now() - float(seen["since"])
     if waited < hand.number("BABYSIT_LAG_GRACE_MINUTES", DEFAULT_LAG_GRACE_MINUTES, 1, 24 * 60) * 60:
         _put(marker, seen)
         return None
     out: Json = {"main": main, "live": head, "behind": int(behind or 0), "diverged": not ff,
                  "minutes": int(waited // 60)}
-    if not seen.get("said"):
-        seen["said"] = True
+    if not ledger.acted("deploy_behind", "teenydroid/brain", 0, main):
         ledger.record_action("deploy_behind", "teenydroid/brain", 0, main, live=head, behind=out["behind"],
                              diverged=not ff, minutes=out["minutes"])
         print(f"hands/babysit: the live checkout ({head[:12]}) is {out['behind']} commit(s) behind origin/main "

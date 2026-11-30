@@ -302,3 +302,17 @@ class LagTest(DeployScratch):
         deploy.run()
         self.assertIsNone(deploy.lag())
         self.assertFalse((hand.state_dir() / deploy.LAG).exists())
+
+    def test_a_newer_main_keeps_the_clock_only_while_the_older_one_is_missing(self):
+        self.merged({"docs/notes.md": "one\n"})
+        self.advance(0)
+        deploy.lag()
+        self.merged({"docs/notes.md": "two\n"})
+        self.advance(31)
+        self.assertEqual(deploy.lag()["behind"], 2)  # the clock from the first commit still runs
+        deploy.run()  # now level with main
+        self.merged({"docs/notes.md": "three\n"})
+        self.advance(40)
+        self.assertIsNone(deploy.lag())  # a new gap starts a new clock
+        self.advance(75)
+        self.assertEqual(deploy.lag()["behind"], 1)
