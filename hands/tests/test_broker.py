@@ -2052,6 +2052,12 @@ class NotesAppendTest(BrokerCase):
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertLess(time.monotonic() - start, 5)
 
+    def test_long_entries_sharing_only_a_start_or_an_end_are_not_a_repeat(self):
+        self.assertEqual(self.client("journal", "h" * 600 + "a" * 15000).returncode, 0)
+        self.assertEqual(self.client("journal", "h" * 600 + "b" * 15000).returncode, 0)
+        self.assertEqual(self.client("journal", "c" * 15000 + "t" * 600).returncode, 0)
+        self.assertEqual(self.client("journal", "d" * 15000 + "t" * 600).returncode, 0)
+
     def test_the_burst_check_reads_back_far_enough_for_maximum_size_entries(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("broker_client_under_test", REPO / "bin" / "lib" / "broker_client.py")

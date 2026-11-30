@@ -202,6 +202,15 @@ def _squash(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
 
 
+def _sample(text: str) -> str:
+    """TEXT, or for a long one its start, middle and end (COMPARE_CHARS in all): the similarity check is
+    quadratic and runs under the lock, and a shared start or end alone must not look like a repeat."""
+    if len(text) <= COMPARE_CHARS:
+        return text
+    third, mid = COMPARE_CHARS // 3, len(text) // 2
+    return text[:third] + text[mid - third // 2:mid + third // 2] + text[-third:]
+
+
 def _journal_loop(fd: int, size: int, body: str, now: datetime.datetime) -> str | None:
     """Why the journal entry BODY is refused as a loop, or None. Reads the
     end of the open journal: an entry that near-repeats the last one, or a
@@ -219,9 +228,7 @@ def _journal_loop(fd: int, size: int, body: str, now: datetime.datetime) -> str 
     inside = len(_STAMP.findall(body + "\n"))
     last = _squash(tail[found[max(-len(found), -1 - inside)].end():])
     new = _squash(body)
-    # Only the first COMPARE_CHARS are compared by similarity: the work is quadratic and the lock is held.
-    if last == new or difflib.SequenceMatcher(None, last[:COMPARE_CHARS], new[:COMPARE_CHARS],
-                                              autojunk=False).ratio() >= REPEAT_RATIO:
+    if last == new or difflib.SequenceMatcher(None, _sample(last), _sample(new), autojunk=False).ratio() >= REPEAT_RATIO:
         return "this entry repeats the last one"
     if len(found) >= BURST_ENTRIES:
         try:
