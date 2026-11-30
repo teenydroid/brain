@@ -8,6 +8,11 @@ generation_config.json. Without that default, greedy decoding can loop: asked
 to continue `sk-`, the first embryo wrote `a-k-a-k-a-k…`, which the release's
 leak probe reads as a key and refuses.
 
+It refuses a run without run.json (written only when train.py finishes),
+and clears the bundle's model files, loss files and samples first, so
+nothing from an older run is left beside the new weights. It prints the
+inputs the run used: your card and manifest must name exactly those.
+
 You still write two things by hand: README.md (the card) and
 data/MANIFEST.json, whose `files` are paths relative to work/
 (`models/embryo/data/x.txt`, never `work/models/...`).
@@ -82,8 +87,14 @@ def with_repetition_penalty(config: dict) -> dict:
 
 
 def main(run: str, bundle: str) -> None:
+    for needed in ("run.json", "evals.json", "gen.json", "loss.csv", "release/model.safetensors"):
+        if not os.path.exists(os.path.join(run, needed)):
+            sys.exit(f"{run} has no {needed}: the run hasn't finished (run train.py again until it says done)")
     os.makedirs(os.path.join(bundle, "data"), exist_ok=True)
     release = os.path.join(run, "release")
+    for name in MODEL_FILES + ("loss.png", "samples.txt", "loss.csv"):  # nothing from an older run survives
+        if os.path.exists(os.path.join(bundle, name)):
+            os.remove(os.path.join(bundle, name))
     for name in MODEL_FILES:
         if os.path.exists(os.path.join(release, name)):
             shutil.copyfile(os.path.join(release, name), os.path.join(bundle, name))
@@ -112,7 +123,10 @@ def main(run: str, bundle: str) -> None:
                 fh.write(f"--- {who}\n")
                 fh.writelines(f"{i + 1:2}. {t}\n" for i, t in enumerate(d[who]))
             fh.write("\n")
-    print(json.dumps({"bundle": bundle, "files": sorted(os.listdir(bundle)),
+    with open(os.path.join(run, "run.json")) as fh:
+        made = json.load(fh)
+    print(json.dumps({"bundle": bundle, "files": sorted(os.listdir(bundle)), "trained_on": made,
+                      "check": "README.md and data/MANIFEST.json must describe trained_on; rewrite them if they're older",
                       "still_to_write": [f for f in ("README.md", "data/MANIFEST.json")
                                          if not os.path.exists(os.path.join(bundle, f))]}))
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import py_compile
+import re
 import struct
 import sys
 import tempfile
@@ -106,11 +107,54 @@ class Release(unittest.TestCase):
             (run / "gen.json").write_text(json.dumps({"say something:": {"embryo": ["i'm a robot"], "base": ["1. a"]}}))
             (run / "evals.json").write_text(json.dumps({"base_books": 2.9, "final_books": 2.9, "base_lore": 6.0,
                                                         "final_lore": 4.4}))
+            (run / "release" / "model.safetensors").write_bytes(b"new")
+            (run / "run.json").write_text('{"fingerprint": "x"}')
+            bundle.mkdir()
+            (bundle / "special_tokens_map.json").write_text("{}")  # from an older run: must not survive
             release.main(str(run), str(bundle))
+            self.assertEqual((bundle / "model.safetensors").read_bytes(), b"new")
+            self.assertFalse((bundle / "special_tokens_map.json").exists())
             samples = (bundle / "samples.txt").read_text()
             self.assertIn("--- embryo\n 1. i'm a robot", samples)
             self.assertIn("--- base\n 1. 1. a", samples)
             self.assertEqual(json.loads((bundle / "generation_config.json").read_text())["repetition_penalty"], 1.1)
+
+
+    def test_a_run_that_has_not_finished_is_refused(self):
+        release = load("make_release")
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "release").mkdir(parents=True)
+            for name in ("evals.json", "gen.json", "loss.csv"):
+                (run / name).write_text("{}")
+            (run / "release" / "model.safetensors").write_bytes(b"w")
+            with self.assertRaises(SystemExit) as stop:
+                release.main(str(run), str(Path(tmp) / "bundle"))
+            self.assertIn("run.json", str(stop.exception))
+            self.assertFalse((Path(tmp) / "bundle").exists())
+
+
+class Trainer(unittest.TestCase):
+    """train.py imports torch, so these read its source."""
+
+    source = (EMBRYO / "train.py").read_text(encoding="utf-8")
+
+    def test_state_is_loaded_without_running_pickled_code(self):
+        self.assertIn("torch.load(state_path, weights_only=True)", self.source)
+        self.assertNotIn("weights_only=False", self.source)
+
+    def test_a_resume_with_other_inputs_is_refused(self):
+        self.assertIn('st.get("fingerprint") != FINGERPRINT', self.source)
+
+    def test_the_clock_is_checked_after_every_step_in_both_stages(self):
+        steps = [m.start() for m in re.finditer(r"opt\.zero_grad\(set_to_none=True\)", self.source)]
+        self.assertEqual(len(steps), 2)
+        for at in steps:
+            self.assertIn("if out_of_time():", self.source[at:at + 300])
+
+    def test_the_post_batch_follows_its_own_setting(self):
+        self.assertIn("size=LORE_BS", self.source)
+        self.assertNotIn("size=16", self.source)
 
 
 class Scripts(unittest.TestCase):

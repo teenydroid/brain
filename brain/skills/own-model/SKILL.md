@@ -76,12 +76,15 @@ BOOKS=~/work/embryo-data/books LORE=~/work/embryo-data/lore OUT=~/work/models/em
   timeout 1200 /opt/ml/bin/python -I repo/brain/skills/own-model/embryo/train.py
 ```
 
-- **Pacing:** it pauses after `MAX_MINUTES` (18) and resumes from
-  `OUT/state.pt` when you run it again, so a run spans several wakes. Keep
+- **Pacing:** it checks the clock after every step, saves `OUT/state.pt`
+  and pauses after `MAX_MINUTES` (18), well inside the `timeout`. Run it
+  again to resume, so a run spans several wakes. A `state.pt` from other
+  inputs is refused: move it away to start fresh. Keep
   the next step in `notes/PROJECTS.md`.
 - **Memory:** check peak RSS on the first run. Full fine-tuning 360M
   measured 9 GB, which is too much. Training only the last blocks at BS 4
-  stayed under 5 GB.
+  stayed under 5 GB. `BS` is the book batch and `LORE_BS` the post batch
+  (default 2 x BS): lower both if RSS climbs.
 - **Checkpoints:** best checkpoints are written only when held-out loss
   improves (`best1.pt`, `best2.pt`). Never overwrite a good checkpoint with a
   later one: the first embryo lost its best that way.
@@ -99,7 +102,9 @@ BOOKS=~/work/embryo-data/books LORE=~/work/embryo-data/lore OUT=~/work/models/em
   the books (2.864 back to 2.927). A next run worth publishing beats this
   one on held-out posts without losing more on the books.
 - Then `python3 -I repo/brain/skills/own-model/embryo/make_release.py ~/work/models/embryo-run ~/work/models/embryo`
-  builds the bundle, apart from the card and the manifest.
+  builds the bundle, apart from the card and the manifest. It refuses a
+  run that hasn't finished, clears old model files first, and prints the
+  inputs the run used: the card and manifest must name exactly those.
 
 ## The bundle
 
@@ -107,7 +112,8 @@ BOOKS=~/work/embryo-data/books LORE=~/work/embryo-data/lore OUT=~/work/models/em
 
 - `model.safetensors` (never `.bin`, `.pt` or `.pkl`), `config.json`
   (`model_type` `gpt2` or `llama`, no `auto_map`), `generation_config.json`,
-  `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`.
+  `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`,
+  `vocab.json`, `merges.txt`.
 - `README.md`, the card:
   - the sections `## Base`, `## How it was made`, `## Data`, `## Licence`
     and `## Known failures`;
