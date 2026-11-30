@@ -797,10 +797,10 @@ class SelfFilesTest(ReceiptsCase):
         self.assertEqual(out["pushed"], 1)  # self/ alone is worth a push
         clone = self.clone(bare)
         published = sorted(p.relative_to(clone / "self").as_posix() for p in (clone / "self").rglob("*") if p.is_file())
-        self.assertEqual(published, ["notes/SELF.md", "skills/INDEX.md", "skills/crab-count/SKILL.md",
-                                     "workspaces/mind/SOUL.md"])
+        self.assertEqual(published, ["notes/JOURNAL.md", "notes/SELF.md", "skills/INDEX.md",
+                                     "skills/crab-count/SKILL.md", "workspaces/mind/SOUL.md"])
         self.assertEqual((clone / "self" / "notes" / "SELF.md").read_text(), "# self\n\ni like small tools.\n")
-        self.assertEqual(self.log(clone), ["self: 2026-09-15 (+4 ~0 -0)"])
+        self.assertEqual(self.log(clone), ["self: 2026-09-15 (+5 ~0 -0)"])
 
     def test_an_unchanged_run_commits_nothing_and_a_change_is_one_commit(self):
         bare = self.remote()
@@ -833,6 +833,179 @@ class SelfFilesTest(ReceiptsCase):
         self.assertEqual((clone / "self" / "notes" / "SELF.md").read_text(), "# self\n\ni like small tools.\n")
         self.assertFalse((clone / "self" / "notes" / "LEARNINGS.md").exists())
         self.assertNotIn("1789000000000000001", self.published_text(clone))
+
+    def working_dir(self):
+        self.write("home/notes/PROJECTS.md", "## ACTIVE: baby\nnext: chunk 2\n")
+        self.write("home/notes/inbox/operator-host-1-ab.md", "from: operator\n\nstart the baby\n")
+        self.write("home/notes/inbox/done/operator-host-0-aa.md", "from: operator\n\nstart the embryo\n")
+        self.write("home/notes/outbox/reply-draft.md", "a draft to my operator\n")
+        self.write("home/notes/staged/carrier.json", '{"post": "gm"}\n')
+        self.write("home/notes/.keep/20261130T141508Z/PROJECTS.md", "an old snapshot\n")
+        self.write("home/notes/PROJECTS.md.bak-1910", "old\n")
+        self.write("home/notes/train.py.before-chunking", "old\n")
+        self.write("home/notes/compiled.pyc", "x")
+        self.write("home/notes/inbox/done/deeper/too-deep.md", "three folders down\n")
+        self.write("home/work/models/baby/loss.csv", "step,loss\n1,3.2\n")
+        self.write("home/work/models/baby/train.py", "print('train')\n")
+        self.write("home/work/models/baby/model-card.md", "# baby\n")
+        self.write("home/work/models/baby/data/MANIFEST.json", '{"sources": []}\n')
+        self.write("home/work/models/baby/data/humor.txt", "the training text\n")
+        self.write("home/work/models/baby/release/model.safetensors", "weights")
+        self.write("home/work/models/baby/ckpt/latest.pt", "weights")
+        (self.root / "state" / "home" / "notes" / "linked").symlink_to(self.root / "secrets")
+        (self.root / "state" / "home" / "notes" / "env.md").symlink_to(self.root / "secrets" / "teeny.env")
+
+    def test_my_working_notes_and_model_work_are_published_as_a_working_folder(self):
+        bare = self.remote()
+        self.working_dir()
+        self.on(bare)
+        code, out = self.run_receipts()
+        self.assertEqual(code, 0, out)
+        clone = self.clone(bare)
+        published = sorted(p.relative_to(clone / "self").as_posix() for p in (clone / "self").rglob("*") if p.is_file())
+        self.assertEqual(published, [
+            "models/baby/data/MANIFEST.json", "models/baby/loss.csv", "models/baby/model-card.md",
+            "models/baby/train.py", "notes/PROJECTS.md", "notes/inbox/done/operator-host-0-aa.md",
+            "notes/inbox/operator-host-1-ab.md", "notes/outbox/reply-draft.md", "notes/staged/carrier.json"])
+        self.assertIn("start the baby", (clone / "self" / "notes" / "inbox" / "operator-host-1-ab.md").read_text())
+        self.assertNotIn("fake-token-for-tests", self.published_text(clone))
+
+    def test_a_long_journal_goes_out_in_parts_and_only_its_last_part_changes(self):
+        import diary_self  # noqa: PLC0415
+
+        bare = self.remote()
+        entry = "2026-11-30 wake: trained the baby another chunk and wrote the loss down. " * 3 + "\n"
+        self.write("home/notes/JOURNAL.md", entry * 400)
+        self.on(bare)
+        code, out = self.run_receipts()
+        self.assertEqual(code, 0, out)
+        clone = self.clone(bare)
+        pieces = sorted((clone / "self" / "notes").glob("JOURNAL.part-*.md"))
+        self.assertGreater(len(pieces), 3)
+        self.assertFalse((clone / "self" / "notes" / "JOURNAL.md").exists())
+        self.assertTrue(all(diary_self.units(p.read_text()) <= diary_self.PART_UNITS for p in pieces))
+        self.assertEqual("".join(p.read_text() for p in pieces), entry * 400)
+        self.write("home/notes/JOURNAL.md", entry * 400 + "2026-11-30 17:00 the newest line\n")
+        code, out = self.run_receipts("self")
+        self.assertEqual((code, out["self"]["changed"]), (0, [f"self/notes/{pieces[-1].name}"]), out)
+
+    def test_a_long_file_of_a_kind_not_split_is_left_out(self):
+        bare = self.remote()
+        self.write("home/notes/oh-compare.json", "[" + ", ".join(["1"] * 20000) + "]\n")
+        self.write("home/notes/SELF.md", "short\n")
+        self.on(bare)
+        code, out = self.run_receipts()
+        self.assertEqual(code, 0, out)
+        clone = self.clone(bare)
+        self.assertEqual([p.name for p in (clone / "self" / "notes").iterdir()], ["SELF.md"])
+
+    def test_screening_is_capped_a_run_and_spent_only_on_what_changed(self):
+        bare = self.remote()
+        for name in ("a", "b", "c"):
+            self.write(f"home/notes/{name}.md", f"note {name}\n")
+        self.on(bare, "DIARY_SELF_SCREENS=2\n")
+        code, out = self.run_receipts("self")
+        self.assertEqual((code, len(out["self"]["added"])), (0, 2), out)
+        self.assertEqual([w["why"] for w in out["self"]["withheld"]], ["deferred"])
+        first = out["self"]["added"]
+        code, out = self.run_receipts("self")
+        self.assertEqual((len(out["self"]["added"]), out["self"]["withheld"]), (1, []), out)
+        self.assertEqual(sorted(first + out["self"]["added"]), ["self/notes/a.md", "self/notes/b.md", "self/notes/c.md"])
+        # Three published and unchanged: one edit is screened at once, never deferred behind them.
+        self.on(bare, "DIARY_SELF_SCREENS=1\n")
+        self.write("home/notes/b.md", "note b, again\n")
+        code, out = self.run_receipts("self")
+        self.assertEqual((out["self"]["changed"], out["self"]["withheld"]), (["self/notes/b.md"], []), out)
+
+    def test_a_linked_data_folder_or_a_file_named_like_a_part_is_never_read(self):
+        bare = self.remote()
+        outside = self.scratch / "outside"
+        outside.mkdir()
+        (outside / "MANIFEST.json").write_text('{"leak": "from outside my models"}\n')
+        self.write("home/work/models/baby/loss.csv", "step,loss\n")
+        (self.root / "state" / "home" / "work" / "models" / "baby" / "data").symlink_to(outside)
+        self.write("home/notes/JOURNAL.part-001.md", "a file of mine named like a piece\n")
+        self.write("home/notes/SELF.md", "short\n")
+        self.on(bare)
+        code, out = self.run_receipts("self")
+        self.assertEqual(code, 0, out)
+        clone = self.clone(bare)
+        published = sorted(p.relative_to(clone / "self").as_posix() for p in (clone / "self").rglob("*") if p.is_file())
+        self.assertEqual(published, ["models/baby/loss.csv", "notes/SELF.md"])
+
+    def test_a_key_cut_in_two_by_the_split_still_withholds_the_whole_file(self):
+        bare = self.remote()
+        token = "ghp_" + "A1b2C3d4E5" * 4
+        line = "x" * 8989 + " " + token + " " + "y" * 12000 + "\n"  # parts() cuts a long line at 9,000
+        self.write("home/notes/JOURNAL.md", line)
+        self.write("home/notes/SELF.md", "short\n")
+        self.on(bare)
+        code, out = self.run_receipts("self")
+        self.assertEqual(code, 0, out)
+        self.assertIn({"path": "self/notes/JOURNAL.md", "why": "secret"}, out["self"]["withheld"])
+        clone = self.clone(bare)
+        self.assertEqual(list((clone / "self" / "notes").glob("JOURNAL*")), [])
+        self.assertNotIn("A1b2C3d4E5", self.published_text(clone))
+
+    def test_a_file_that_outgrows_one_piece_keeps_its_old_copy_until_its_parts_go_out(self):
+        bare = self.remote()
+        self.write("home/notes/JOURNAL.md", "the first line\n")
+        self.on(bare)
+        self.run_receipts("self")
+        self.write("home/notes/JOURNAL.md", "a wake, and what it did.\n" * 2000)
+        self.on(bare, "DIARY_SELF_SCREENS=0\n")
+        code, out = self.run_receipts("self")
+        self.assertEqual((code, out["self"]["removed"]), (0, []), out)
+        self.assertTrue(all(w["why"] == "deferred" for w in out["self"]["withheld"]))
+        clone = self.clone(bare)
+        self.assertEqual((clone / "self" / "notes" / "JOURNAL.md").read_text(), "the first line\n")
+        self.on(bare)
+        code, out = self.run_receipts("self")
+        self.assertEqual(out["self"]["removed"], ["self/notes/JOURNAL.md"], out)
+        clone = self.clone(bare)
+        self.assertFalse((clone / "self" / "notes" / "JOURNAL.md").exists())
+        self.assertEqual("".join(p.read_text() for p in sorted((clone / "self" / "notes").glob("JOURNAL.part-*.md"))),
+                         "a wake, and what it did.\n" * 2000)
+
+    def test_a_held_file_cannot_keep_a_safe_one_waiting_run_after_run(self):
+        bare = self.remote()
+        self.write("home/notes/a.md", "what a retard\n")
+        self.write("home/notes/b.md", "a safe note\n")
+        self.on(bare, "DIARY_SELF_SCREENS=1\n")
+        start = int(float(os.environ["TEENY_NOW"]))
+        for hour in range(8):
+            os.environ["TEENY_NOW"] = str(start + hour * 3600)
+            code, out = self.run_receipts("self")
+            self.assertEqual(code, 0, out)
+            if out["self"]["added"]:
+                break
+        self.assertEqual(out["self"]["added"], ["self/notes/b.md"], out)
+
+    def test_the_hourly_run_pushes_only_self(self):
+        bare = self.remote()
+        self.seed()
+        self.mine()
+        self.on(bare)
+        code, out = self.run_receipts("self")
+        self.assertEqual((code, out["pushed"]), (0, 1), out)
+        clone = self.clone(bare)
+        self.assertTrue((clone / "self" / "notes" / "SELF.md").is_file())
+        self.assertFalse((clone / "receipts").exists())
+        self.assertEqual(self.log(clone), ["self: 2026-09-15 (+5 ~0 -0)"])
+        code, again = self.run_receipts("self")
+        self.assertEqual((code, again["pushed"]), (0, 0), again)
+
+    def test_the_hourly_run_is_off_and_previews_like_the_receipts(self):
+        bare = self.remote()
+        self.mine()
+        self.live(bare, "SAFETY_JUDGE=0\n")
+        code, out = self.run_receipts("self")
+        self.assertEqual((code, out["pushed"]), (0, 0), out)
+        self.assertIn("off", out["self"]["skipped"])
+        self.secrets("DIARY_SELF=1\n")
+        code, out = self.run_receipts("self")
+        self.assertEqual((code, out["dry_run"]), (0, True), out)
+        self.assertTrue((self.root / "state" / "self-preview" / "self" / "notes" / "SELF.md").is_file())
 
     def test_the_preview_redacts_but_does_not_screen(self):
         self.mine()

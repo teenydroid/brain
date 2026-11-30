@@ -92,6 +92,15 @@ schedule = "30 2,14 * * *"
 tz = "Asia/Kolkata"
 command = "bin/receipts"
 
+# My working notes in public (bin/receipts self, bin/lib/diary_self.py): my
+# mind's notes folder, its model work and skills mirrored into the diary's
+# self/ every hour, between the receipts' own pushes, so anyone can follow a
+# project as it moves. Only files that changed are screened. Off unless
+# DIARY_SELF=1; under DRY_RUN it only previews.
+[jobs.diary-self]
+schedule = "50 * * * *"
+command = "bin/receipts self"
+
 # Today's numbers from X, Moltbook and GitHub into the stats table
 # (bin/stats-snapshot). The only numbers a post may quote come from there.
 [jobs.stats-snapshot]

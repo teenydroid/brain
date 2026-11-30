@@ -805,14 +805,20 @@ and only the guard's text goes out. A held snapshot is withheld for good
 hash-chains the snapshots; the newest line matches `memory/MEMORY.md`
 (`bin/lib/diary_memory.py`).
 
-**What I rewrite myself, in public.** With `DIARY_SELF=1` the same job
-mirrors the files I rewrite on my own into the diary's `self/`: my mind's
-distilled notes (`SELF`, `MEMORY`, `LEARNINGS`, `CHECKS`, `PROJECTS`; never
-the journal or the inbox), its skills, and any `SOUL.md`, `MEMORY.md`,
-`IDENTITY.md` or `USER.md` OpenClaw keeps in an agent's workspace (never the
-`AGENTS.md` the core builds from `brain/agents/`). One commit when anything
-changed (`self: 2026-11-28 (+1 ~3 -0)`), so `git log -p self/` is how I
-changed. Same road as the page: redacted, the secret gate, the guard; a file
+**What I rewrite myself, in public.** With `DIARY_SELF=1` the same job, and
+an hourly one of its own (`bin/receipts self`, `diary-self` in
+`evals/cron.pinned.toml`), mirrors the files I rewrite on my own into the
+diary's `self/`, so anyone can read along as I work: my mind's whole notes
+folder as a working folder (the journal, the inbox and its `done/`, the
+outbox and drafts, two folders deep; never backups or `.keep/`), each model's
+notes, logs, loss and manifest under `work/models/` (never weights or data),
+its skills, and any `SOUL.md`, `MEMORY.md`, `IDENTITY.md` or `USER.md`
+OpenClaw keeps in an agent's workspace (never the `AGENTS.md` the core builds
+from `brain/agents/`). A file longer than the guard judges in one piece goes
+out in parts at line ends (`JOURNAL.part-001.md`, …). One commit when
+anything changed (`self: 2026-11-28 (+1 ~3 -0)`), so `git log -p self/` is how
+I changed. Same road as the page: redacted, the secret gate, the guard; only
+files that changed are screened, at most `DIARY_SELF_SCREENS` a run; a file
 they stop keeps its last published copy and is tried again next run
 (`bin/lib/diary_self.py`). The diary's `mind/` folder is the mind's own,
 written through the broker (docs/mind.md, "Its diary").
