@@ -409,6 +409,16 @@ describe("a call repeated in a row", () => {
     expect(line.run).toBe("ev-1");
   });
 
+  it("forgets a run's count when it ends, even if its calls were counted under the session key", async () => {
+    const f = makeFixture();
+    const ctx = { agentId: "babysitter", sessionKey: "sess-1" };
+    const call = () => f.guard.beforeToolCall({ toolName: "read", params: { path: "pr.json" } }, ctx);
+    for (let i = 0; i < 5; i++) await call();
+    expect(blocked(await call())).toMatch(/ended as a loop/);
+    f.guard.runEnded({ runId: "run-9", success: true }, ctx);
+    expect(blocked(await call())).toBeUndefined();
+  });
+
   it("is off for an agent that sets no repeat_limit", async () => {
     const f = makeFixture();
     expect(f.agent("mind").repeatLimit).toBeUndefined();

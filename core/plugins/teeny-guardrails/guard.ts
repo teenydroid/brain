@@ -150,8 +150,12 @@ export class Guardrails {
     const agent = ctx.agentId ? this.policy.agents[ctx.agentId] : undefined;
     if (!agent) return;
     const full = { ...ctx, ...(event.runId ? { runId: event.runId } : {}) };
-    this.repeats.delete(this.runKeyOf(agent, full));
-    this.looped.delete(this.runKeyOf(agent, full));
+    // before_tool_call may carry no run id (the key then falls back to the session), so clear every key this run could have used.
+    for (const id of new Set([event.runId, ctx.runId, ctx.sessionKey])) {
+      if (id === undefined) continue;
+      this.repeats.delete(`${agent.id}|${id}`);
+      this.looped.delete(`${agent.id}|${id}`);
+    }
     if (agent.replyCaps) this.recordPass(agent, this.runKeyOf(agent, full), full);
     if (!agent.exec?.native) return;
     this.native.end(this.runKeyOf(agent, { ...ctx, ...(event.runId ? { runId: event.runId } : {}) }), { ok: event.success, ...(event.error ? { error: event.error } : {}) });
