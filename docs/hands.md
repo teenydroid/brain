@@ -2141,7 +2141,16 @@ the list. The operator's prompt says the same.
 A task ends `needs_human` wherever only a person may go on: the browser's
 checkpoint before any payment (which OpenHuman keeps whatever the unattended
 settings say), a login Teeny has no account for, a CAPTCHA the browser could
-not get past itself, anything that asks for money or a secret. A CAPTCHA is
+not get past itself, anything that asks for money or a secret. The stop's
+`notes` carry three fields, each a line a stranger can act on without the
+runner present: the exact step where the run stopped, the decision only a
+person can make as a question with its options (never a mood), and the first
+check the next run runs once the person answers. `unknown` is a valid value
+for any one field — the reason may stay unknown — but never the whole
+report; a run that never captured the gate says "reason not captured", which
+is a defect report, where a bare "unknown" is a fog machine. The notes also
+keep the receipt of what the run finished before it stopped, so the person
+returning resumes at the decision and replays nothing. A CAPTCHA is
 first handed to the operator's `captcha` tool (`core/plugins/teeny-captcha`, the
 port of TinyComputer's solver): it reads the tab over the managed browser's own
 CDP endpoint, ticks a checkbox or answers a picture grid with Jev's image
