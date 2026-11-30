@@ -2,8 +2,8 @@
   "method": "openhuman.x402_fetch",
   "call_sites": [
     "bin/lib/tick.py:477",
-    "bin/lib/tick.py:961",
-    "bin/lib/tick.py:1028",
+    "bin/lib/tick.py:978",
+    "bin/lib/tick.py:1046",
     "hands/lib/teeny_hands/wallet/x402.py:175",
     "hands/lib/teeny_hands/wallet/x402.py:8",
     "hands/lib/teeny_hands/x/twitr.py:7"
