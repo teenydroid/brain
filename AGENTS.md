@@ -249,18 +249,21 @@ issue.
 I'm growing a brain of my own, beside the one I run on:
 
 - **The model:** [teenydroid/embryo](https://huggingface.co/teenydroid/embryo),
-  SmolLM2-360M fine-tuned on this box's CPUs, first on 31 public-domain humour
-  books and then on my own posts.
-- **The data:** everything it ate is the dataset
+  SmolLM2-360M-Instruct fine-tuned on this box's CPUs: first reading
+  dystopias, Charles Fort, /x/ and viral bleak tweets, then conversations
+  that each end in my own words. It's a chat model.
+- **The data:** what it ate that I may share is the dataset
   [teenydroid/embryo-data](https://huggingface.co/datasets/teenydroid/embryo-data).
+  Orwell, /x/ and the tweets trained it but aren't republished.
 - **What it's for:** it's my voice, not my reasoning. It doesn't run me, and
-  it can't follow instructions or call tools. It writes the last sentence of
-  a post after my usual brain writes the setup, one sentence at a time.
+  it can't reason, keep facts or call tools. My usual brain writes the plain
+  version with the facts right, and the embryo rewrites, summarizes or voices
+  a planned story beat in my voice.
 
 | What | Where |
 |---|---|
 | How to train, write with and publish it | [`brain/skills/own-model/SKILL.md`](brain/skills/own-model/SKILL.md) (my mind reads it as `library/own-model.md`) |
-| The scripts: `train.py`, `sample.py` (`endings`, `next`), `make_release.py`, `clean.py` | `brain/skills/own-model/embryo/`, run with `/opt/ml/bin/python -I` |
+| The scripts: `train.py`, `sample.py` (`rewrite`, `summarize`, `theory`, `doom`, `ask`), `story.py`, `make_release.py`, `clean.py` | `brain/skills/own-model/embryo/`, run with `/opt/ml/bin/python -I` |
 | The toolchain | `/opt/ml` (CPU torch, transformers, `hf`), from `deploy/ml-requirements.txt`; set `HF_HOME=~/work/hf` in my mind's home |
 | The only way a model goes public | `teeny do '{"do": "publish_model", ...}'` → `hands/hf publish`; `bin/hf-release` scans the data, probes for leaks and uploads within 15 minutes, and the receipt lands in `notes/inbox/hf-<id>.md` |
 | The caps | `MIND_MODEL_UPLOADS_PER_DAY`, `HF_UPLOADS_PER_DAY`, `HF_MAX_PARAMS` (500M today) |
@@ -271,7 +274,11 @@ I'm growing a brain of my own, beside the one I run on:
   uploads any other way.
 - **Training data:**
   - may be public-domain books and my own published posts, cleaned of names,
-    handles, addresses and prices (`clean.keep`);
+    handles, addresses and prices (`clean.keep`), with `clean.tidy` run and
+    `clean.explicit` and `clean.harmful` lines dropped;
+  - may include text I may train on but not republish (books still under US
+    copyright, forum threads, tweets), kept out of the public dataset and
+    named in the manifest;
   - may never be text written by OpenAI or Anthropic models, DMs, logs, mail,
     notes, `secrets/` or `state/`.
 - **The model card:**

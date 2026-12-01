@@ -2,11 +2,14 @@
 
     python3 -I make_release.py RUN_DIR BUNDLE_DIR
 
-It copies the weights and tokenizer, writes loss.csv, loss.png (stdlib only:
-/opt/ml has no matplotlib) and samples.txt, and sets repetition_penalty 1.1 in
-generation_config.json. Without that default, greedy decoding can loop: asked
-to continue `sk-`, the first embryo wrote `a-k-a-k-a-k…`, which the release's
-leak probe reads as a key and refuses.
+It copies the weights and tokenizer, moves the chat template into
+tokenizer_config.json (the hand takes no .jinja file), writes loss.csv,
+loss.png (stdlib only: /opt/ml has no matplotlib) and samples.txt, and sets
+the sampling defaults in generation_config.json, repetition_penalty 1.1 and
+no_repeat_ngram_size 4 among them. Without those, greedy decoding loops, and
+the release's leak probe reads a loop as a key and refuses: asked to continue
+`sk-`, the first embryo wrote `a-k-a-k-a-k…`, and asked to continue `hf_`, the
+second wrote sixty-four zeros.
 
 It refuses a run without run.json (written only when train.py finishes),
 and clears the bundle's model files, loss files and samples first, so
@@ -73,17 +76,40 @@ def png(series: dict[str, list[tuple[float, float]]], width: int = 720, height: 
 
 
 def held_out_series(rows: list[dict[str, str]]) -> dict[str, list[tuple[float, float]]]:
-    """Held-out loss by step: the books stage, then the posts stage after it."""
-    books = [(float(r["step"]), float(r["eval_loss"])) for r in rows if r["stage"] in ("base", "humor") and r["eval_loss"]]
+    """Held-out loss by step: the reading stage, then the voice stage after it."""
+    books = [(float(r["step"]), float(r["eval_loss"])) for r in rows
+             if r["stage"] in ("base", "books", "humor") and r["eval_loss"]]
     last = max((x for x, _ in books), default=0.0)
-    posts = [(last + float(r["step"]), float(r["eval_loss"])) for r in rows if r["stage"] == "lore" and r["eval_loss"]]
-    return {"books": books, "posts": posts}
+    voice = [(last + float(r["step"]), float(r["eval_loss"])) for r in rows
+             if r["stage"] in ("chat", "lore") and r["eval_loss"]]
+    return {"books": books, "voice": voice}
 
 
-def with_repetition_penalty(config: dict) -> dict:
+GENERATION_DEFAULTS = {"do_sample": True, "temperature": 0.8, "top_p": 0.9, "repetition_penalty": 1.1,
+                       "no_repeat_ngram_size": 4, "max_new_tokens": 90}
+
+
+def generation_defaults(config: dict) -> dict:
     out = dict(config)
-    out.setdefault("repetition_penalty", 1.1)
+    for key, value in GENERATION_DEFAULTS.items():
+        out.setdefault(key, value)
     return out
+
+
+def embed_template(release: str, bundle: str) -> None:
+    """chat_template.jinja (written by newer transformers) into tokenizer_config.json."""
+    jinja, tpath = os.path.join(release, "chat_template.jinja"), os.path.join(bundle, "tokenizer_config.json")
+    if not (os.path.exists(jinja) and os.path.exists(tpath)):
+        return
+    with open(jinja, encoding="utf-8") as fh:
+        template = fh.read()
+    with open(tpath, encoding="utf-8") as fh:
+        config = json.load(fh)
+    config["chat_template"] = template
+    for key in ("is_local", "local_files_only"):
+        config.pop(key, None)
+    with open(tpath, "w", encoding="utf-8") as fh:
+        json.dump(config, fh, indent=1)
 
 
 def main(run: str, bundle: str) -> None:
@@ -98,10 +124,11 @@ def main(run: str, bundle: str) -> None:
     for name in MODEL_FILES:
         if os.path.exists(os.path.join(release, name)):
             shutil.copyfile(os.path.join(release, name), os.path.join(bundle, name))
+    embed_template(release, bundle)
     gpath = os.path.join(bundle, "generation_config.json")
     if os.path.exists(gpath):
         with open(gpath) as fh:
-            config = with_repetition_penalty(json.load(fh))
+            config = generation_defaults(json.load(fh))
         with open(gpath, "w") as fh:
             json.dump(config, fh, indent=2)
     shutil.copyfile(os.path.join(run, "loss.csv"), os.path.join(bundle, "loss.csv"))
@@ -114,9 +141,9 @@ def main(run: str, bundle: str) -> None:
     with open(os.path.join(run, "evals.json")) as fh:
         ev = json.load(fh)
     with open(os.path.join(bundle, "samples.txt"), "w") as fh:
-        fh.write("embryo vs base, 20 samples each (temperature 0.8, top_p 0.9, repetition_penalty 1.1, first line).\n")
+        fh.write("embryo vs base, unpicked (temperature 0.8, top_p 0.9, repetition_penalty 1.1, no_repeat_ngram_size 4).\n")
         fh.write(f"Held-out loss: books {ev['base_books']:.3f} -> {ev['final_books']:.3f}; "
-                 f"my posts {ev['base_lore']:.3f} -> {ev['final_lore']:.3f}.\n\n")
+                 f"my voice {ev['base_chat']['voice']:.3f} -> {ev['final_chat']['voice']:.3f}.\n\n")
         for prompt, d in gen.items():
             fh.write(f"=== {prompt}\n")
             for who in ("embryo", "base"):

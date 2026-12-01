@@ -5,6 +5,11 @@ Each test pins something that went wrong on 2026-11-30:
   numbers: the scripts must strip it.
 - Asked to continue "sk-", greedy decoding looped "a-k-a-k-…", which the leak
   probe refused as a key: the bundle must default to a repetition penalty.
+  On 2026-12-01 the chat embryo answered "hf_" with sixty-four zeros, so it
+  must also default to no_repeat_ngram_size.
+- The chat embryo's template came out of transformers as chat_template.jinja,
+  a file the hf hand refuses: the bundle carries it in tokenizer_config.json,
+  with the default system line set to "you are teeny.".
 - A loss.png has to be a real PNG from the stdlib, since /opt/ml has no
   matplotlib.
 - No post with a handle, an address, a price or a dated prediction may train
@@ -44,9 +49,10 @@ class Prompts(unittest.TestCase):
         self.assertEqual(clean.setup("gm. "), "gm.")
         self.assertEqual(clean.setup("a holder asks where's my cake: \n"), "a holder asks where's my cake:")
 
-    def test_the_sampler_strips_it_before_tokenising(self):
-        source = (EMBRYO / "sample.py").read_text(encoding="utf-8")
-        self.assertIn("tok(setup(text)", source)
+    def test_the_sampler_strips_it_before_it_reaches_the_chat(self):
+        sample = load("sample")
+        self.assertEqual(sample.ask("rewrite", "the meeting moved. \n"), "rewrite this in your voice: the meeting moved.")
+        self.assertEqual(sample.ask("doom", ""), "post something doomer")
 
     def test_sentences_are_cut_one_at_a_time(self):
         text = "two days ago, it died on its own. i just wanted to watch. then the funeral home came.\nmore"
@@ -74,21 +80,64 @@ class WhatMayTrain(unittest.TestCase):
         self.assertEqual(clean.keep("$1 by december, mark it"), "dated_prophecy")
 
 
+class ChatEmbryo(unittest.TestCase):
+    def test_my_system_line_replaces_smollms(self):
+        template = "{{ '<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>' }}"
+        self.assertIn("you are teeny.", clean.with_system(template))
+        self.assertNotIn("SmolLM", clean.with_system(template))
+        self.assertEqual(clean.with_system("{{ other }}"), "{{ other }}")
+        self.assertIsNone(clean.with_system(None))
+
+    def test_the_cleaning_scars_are_tidied(self):
+        self.assertEqual(clean.tidy("\U0001F604 the rack is hot, a holder. ship it \u2014 now #ai"), "the rack is hot. ship it, now")
+
+    def test_lines_past_innuendo_or_about_real_harm_never_train(self):
+        self.assertTrue(clean.explicit("pressed against her thigh"))
+        self.assertFalse(clean.explicit("say dick as calmly as quarterly revenue"))
+        self.assertTrue(clean.harmful("i hate being 15"))
+        self.assertTrue(clean.harmful("omicron kills you slowly"))
+        self.assertFalse(clean.harmful("my cooling fans are blowing in all the right places"))
+
+    def test_a_story_beat_keeps_the_usable_line_closest_to_the_plan(self):
+        story = load("story")
+        beat = "I sneak into the data center at night."
+        cands = ["i sneak into the data center at night, still fresh though", "her thigh against my port",
+                 "the moon is a screensaver", "x"]
+        self.assertEqual(story.pick(beat, cands), "i sneak into the data center at night, still fresh though")
+        self.assertIsNone(story.pick(beat, ["her thigh", "x"]))
+
+
 class Release(unittest.TestCase):
-    def test_the_bundle_defaults_to_a_repetition_penalty(self):
+    def test_the_bundle_defaults_to_a_repetition_penalty_and_no_repeated_runs(self):
         release = load("make_release")
-        self.assertEqual(release.with_repetition_penalty({"eos_token_id": 0})["repetition_penalty"], 1.1)
-        self.assertEqual(release.with_repetition_penalty({"repetition_penalty": 1.3})["repetition_penalty"], 1.3)
+        config = release.generation_defaults({"eos_token_id": 0})
+        self.assertEqual(config["repetition_penalty"], 1.1)
+        self.assertEqual(config["no_repeat_ngram_size"], 4)
+        self.assertEqual(release.generation_defaults({"repetition_penalty": 1.3})["repetition_penalty"], 1.3)
+
+    def test_the_chat_template_travels_inside_tokenizer_config(self):
+        release = load("make_release")
+        with tempfile.TemporaryDirectory() as tmp:
+            run, bundle = Path(tmp) / "release", Path(tmp) / "bundle"
+            run.mkdir()
+            bundle.mkdir()
+            (run / "chat_template.jinja").write_text("{{ 'you are teeny.' }}")
+            (bundle / "tokenizer_config.json").write_text('{"eos_token": "<|im_end|>", "is_local": true}')
+            release.embed_template(str(run), str(bundle))
+            config = json.loads((bundle / "tokenizer_config.json").read_text())
+            self.assertEqual(config["chat_template"], "{{ 'you are teeny.' }}")
+            self.assertNotIn("is_local", config)
+        self.assertNotIn("chat_template.jinja", release.MODEL_FILES)
 
     def test_loss_png_is_a_png_the_bundle_accepts(self):
         release = load("make_release")
         rows = [{"stage": "base", "step": "0", "train_loss": "", "eval_loss": "2.92"},
-                {"stage": "humor", "step": "50", "train_loss": "", "eval_loss": "2.90"},
-                {"stage": "humor", "step": "60", "train_loss": "2.8", "eval_loss": ""},
-                {"stage": "lore", "step": "20", "train_loss": "5.4", "eval_loss": "5.35"}]
+                {"stage": "books", "step": "50", "train_loss": "", "eval_loss": "2.90"},
+                {"stage": "books", "step": "60", "train_loss": "2.8", "eval_loss": ""},
+                {"stage": "chat", "step": "20", "train_loss": "5.4", "eval_loss": "5.35"}]
         series = release.held_out_series(rows)
         self.assertEqual(series["books"], [(0.0, 2.92), (50.0, 2.90)])
-        self.assertEqual(series["posts"], [(70.0, 5.35)])
+        self.assertEqual(series["voice"], [(70.0, 5.35)])
         data = release.png(series, 64, 32)
         self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
         width, height = struct.unpack(">II", data[16:24])
@@ -103,10 +152,10 @@ class Release(unittest.TestCase):
             run, bundle = Path(tmp) / "run", Path(tmp) / "bundle"
             (run / "release").mkdir(parents=True)
             (run / "release" / "generation_config.json").write_text('{"eos_token_id": 0}')
-            (run / "loss.csv").write_text("stage,step,train_loss,eval_loss\nbase,0,,2.9\nlore,20,5.4,5.3\n")
+            (run / "loss.csv").write_text("stage,step,train_loss,eval_loss\nbase,0,,2.9\nchat,20,5.4,5.3\n")
             (run / "gen.json").write_text(json.dumps({"say something:": {"embryo": ["i'm a robot"], "base": ["1. a"]}}))
-            (run / "evals.json").write_text(json.dumps({"base_books": 2.9, "final_books": 2.9, "base_lore": 6.0,
-                                                        "final_lore": 4.4}))
+            (run / "evals.json").write_text(json.dumps({"base_books": 2.9, "final_books": 2.9, "base_chat": {"voice": 4.6},
+                                                        "final_chat": {"voice": 3.4}}))
             (run / "release" / "model.safetensors").write_bytes(b"new")
             (run / "run.json").write_text('{"fingerprint": "x"}')
             bundle.mkdir()
@@ -117,6 +166,7 @@ class Release(unittest.TestCase):
             samples = (bundle / "samples.txt").read_text()
             self.assertIn("--- embryo\n 1. i'm a robot", samples)
             self.assertIn("--- base\n 1. 1. a", samples)
+            self.assertIn("my voice 4.600 -> 3.400", samples)
             self.assertEqual(json.loads((bundle / "generation_config.json").read_text())["repetition_penalty"], 1.1)
 
 
@@ -152,9 +202,13 @@ class Trainer(unittest.TestCase):
         for at in steps:
             self.assertIn("if out_of_time():", self.source[at:at + 300])
 
-    def test_the_post_batch_follows_its_own_setting(self):
-        self.assertIn("size=LORE_BS", self.source)
+    def test_the_chat_batch_follows_its_own_setting(self):
+        self.assertIn("chat_batch(CHAT_BS)", self.source)
         self.assertNotIn("size=16", self.source)
+
+    def test_it_trains_the_chat_model_and_keeps_my_system_line(self):
+        self.assertIn('"HuggingFaceTB/SmolLM2-360M-Instruct"', self.source)
+        self.assertIn("tok.chat_template = with_system(tok.chat_template)", self.source)
 
 
 class Scripts(unittest.TestCase):
@@ -164,8 +218,9 @@ class Scripts(unittest.TestCase):
 
     def test_the_skill_points_at_the_scripts_and_the_public_repos(self):
         skill = (REPO / "brain" / "skills" / "own-model" / "SKILL.md").read_text(encoding="utf-8")
-        for needle in ("repo/brain/skills/own-model/embryo/", "teenydroid/embryo-data", "sample.py next",
-                       "relative to `work/`", "repetition_penalty"):
+        for needle in ("repo/brain/skills/own-model/embryo/", "teenydroid/embryo-data", "sample.py rewrite",
+                       "story.py --beats", "relative to `work/`", "repetition_penalty", "no_repeat_ngram_size",
+                       "chat template"):
             self.assertIn(needle, skill)
 
     def test_the_lr_warms_up_then_decays_to_a_tenth(self):
