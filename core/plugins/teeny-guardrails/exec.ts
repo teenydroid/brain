@@ -160,6 +160,9 @@ const GIT_DENIED_OPTS = [
   "--ext-cmd", "--separate-git-dir", "--bundle-uri",
 ];
 
+/** Exact options that merely start like a denied one (`--text` is diff's own, `--textconv` is the denied one). */
+const GIT_ABBREV_OK = ["--text"];
+
 /**
  * Reads git's own global options the way git does (so `-C dir` cannot hide the subcommand), allows only
  * `-C dir` and the harmless switches, then judges the subcommand and its options.
@@ -186,16 +189,32 @@ function judgeGit(rules: PathRules, args: Word[], cwd: string): string | undefin
   if (!sub) return "git needs a subcommand";
   if (!GIT_SUBCOMMANDS.has(sub)) return `git ${sub} is not on the list of git subcommands this agent may run`;
   const rest = args.slice(i + 1);
+  let options = true; // after `--` every word is a path or a revision, never an option
   for (const w of rest) {
     const t = w.text;
     if (/^[A-Za-z0-9+.-]+::/.test(t) || /^ext:/i.test(t) || /^fd:/i.test(t)) return "git remote helpers (ext::, fd::, x::y) run programs";
-    if (!isFlag(w)) continue;
+    if (t === "--") {
+      options = false;
+      continue;
+    }
+    // Not isFlag: the shell strips the quotes before git sees the word, so `git clone '-c' k=v` is still the option.
+    if (!options || !t.startsWith("-") || t.length < 2) continue;
     const name = t.split("=")[0] as string;
     if (GIT_DENIED_OPTS.some((o) => name === o || (o.length > 2 && name.startsWith(`${o}=`)))) return `git ${sub} ${name} can run a program or write where it is told`;
-    // `git clone -c` is clone's own option (git-clone(1): "Set a configuration variable in the newly-created
-    // repository"), the short form of the --config this list already denies — and the only subcommand that
-    // honours -c as config. checkout/commit keep their own -c (a branch, a message to reuse).
-    if (sub === "clone" && (name === "-c" || t.startsWith("-c"))) return "git clone -c sets config in the new repo, like --config";
+    // git takes any unambiguous prefix of a long option (`--conf` is `--config`), so a prefix of a denied one is refused too.
+    if (name.length >= 3 && name.startsWith("--") && !GIT_ABBREV_OK.includes(name) && GIT_DENIED_OPTS.some((o) => o.startsWith(name))) return `git ${sub} ${name} abbreviates an option that can run a program or write where it is told`;
+    if (sub === "clone" && !name.startsWith("--")) {
+      // `git clone -c` is clone's own option (git-clone(1): "Set a configuration variable in the newly-created
+      // repository"), the short form of the --config denied above, and git reads short options as a cluster:
+      // `-qc k=v` and `-ck=v` set config too, `-qu cmd` runs an upload-pack. Walk the cluster the way git does:
+      // -b and -j take the rest of the word as their value. checkout/commit keep their own -c (a branch, a message).
+      for (const ch of t.slice(1)) {
+        if (ch === "c") return "git clone -c sets config in the new repo, like --config";
+        if (ch === "u") return "git clone -u runs a program (upload-pack)";
+        if (ch === "o") return "git clone -o can run a program or write where it is told";
+        if (ch === "b" || ch === "j") break;
+      }
+    }
     if (/^-O/.test(t) || name === "-x" || name === "-o" || name === "--exec") return `git ${sub} ${name} can run a program or write where it is told`;
     if (name === "-u" && ["clone", "ls-remote", "fetch", "pull"].includes(sub)) return `git ${sub} -u runs a program (upload-pack)`;
   }

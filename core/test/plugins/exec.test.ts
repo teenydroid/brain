@@ -186,6 +186,13 @@ describe("exec allowlist: the mind", () => {
   it("build tools are allowed by name; git cannot be pointed at a program or config, URLs are not paths", async () => {
     const f = makeFixture();
     expect(blocked(await run(f, "mind", "git clone https://github.com/a/b work/b"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git clone -q -b fix-c-thing https://github.com/a/b work/b"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git clone -qbmain --depth 1 https://github.com/a/b work/b"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git commit -m 'fix -c and --config docs'"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git diff --text"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git log --oneline --stat"))).toBeUndefined();
+    // after `--` a word is a path, even one that looks like an option
+    expect(blocked(await run(f, "mind", "git checkout -- -c"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "timeout 60 npm test"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "timeout 60 curl x"))).toMatch(/curl/);
     expect(blocked(await run(f, "mind", "timeout abc ls"))).toMatch(/duration/);
@@ -367,6 +374,17 @@ describe("review findings: exec", () => {
       "git clone -ccore.sshCommand=id https://github.com/a/b work/b",
       "git clone -c protocol.ext.allow=always https://github.com/a/b work/b",
       "git clone --config core.sshCommand=id https://github.com/a/b work/b",
+      // short options are a cluster to git: -c and -u hide inside it
+      "git clone -qc core.sshCommand=id https://github.com/a/b work/b",
+      "git clone -vqcprotocol.ext.allow=always https://github.com/a/b work/b",
+      "git clone -qu id https://github.com/a/b work/b",
+      // the shell strips the quotes before git sees the word
+      "git clone '-c' core.sshCommand=id https://github.com/a/b work/b",
+      "git clone \"--config\" core.sshCommand=id https://github.com/a/b work/b",
+      // git takes any unambiguous prefix of a long option
+      "git clone --conf core.sshCommand=id https://github.com/a/b work/b",
+      "git clone --conf=core.sshCommand=id https://github.com/a/b work/b",
+      "git clone --upload-p id https://github.com/a/b work/b",
     ]) {
       expect(blocked(await run(f, "mind", c)), c).toBeDefined();
     }
@@ -374,6 +392,13 @@ describe("review findings: exec", () => {
     expect(blocked(await run(f, "mind", "git checkout -c my-branch"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "git commit -c HEAD"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "git clone https://github.com/a/b work/b"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git clone -q -b fix-c-thing https://github.com/a/b work/b"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git clone -qbmain --depth 1 https://github.com/a/b work/b"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git commit -m 'fix -c and --config docs'"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git diff --text"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git log --oneline --stat"))).toBeUndefined();
+    // after `--` a word is a path, even one that looks like an option
+    expect(blocked(await run(f, "mind", "git checkout -- -c"))).toBeUndefined();
   });
 
   it("4b. nothing but git itself writes inside .git: hooks and config run programs", async () => {
