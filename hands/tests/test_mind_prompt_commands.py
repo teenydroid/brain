@@ -211,16 +211,14 @@ class TheOtherPagesAgreeWithTheFence(unittest.TestCase):
         # docs/mind.md is where the mind's reach from its shell is described, so
         # the way to give a hand its body belongs there.
         text = DOCS_MIND.read_text(encoding="utf-8")
-        self.assertIn("echo", text)
         self.assertIn("hands/<name> <verb>", text)
+        self.assertIn("< work/body.json", text)
         self.assertIn("$(cat ", text)
 
-    def test_docs_mind_says_how_to_quote_a_body(self) -> None:
-        # A raw apostrophe in a single-quoted command breaks the shell's quoting,
-        # so the page has to say how one is written.
+    def test_docs_mind_says_the_body_comes_from_a_file(self):
+        # The mind's shell is not a native playbook's, so the words of a pipe
+        # are judged as a path and a JSON body is not one: the body goes in a
+        # file and the file is redirected in.
         text = DOCS_MIND.read_text(encoding="utf-8")
-        self.assertIn("u0027", text)
+        self.assertIn("< work/body.json", text)
 
-
-if __name__ == "__main__":
-    unittest.main()

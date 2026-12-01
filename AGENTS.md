@@ -183,9 +183,9 @@ Every hand also has a generated skill, `brain/skills/hands/<name>/SKILL.md`
 flags and whether it reads, acts or writes state. A native playbook agent runs
 its hand through that skill. My mind reads it at `repo/brain/skills/hands/` to
 know what an intent will do. Its shell may also run an open hand itself, as
-`hands/<name> <verb>`, with the body on stdin (`echo '<the JSON>' |
-hands/<name> <verb>`); the closed hands stay out of reach, and it reaches
-those through `bin/teeny do`.
+`hands/<name> <verb>`, with the body redirected in from a file in its home
+(`hands/<name> <verb> < work/body.json`); the closed hands stay out of
+reach, and it reaches those through `bin/teeny do`.
 
 To get a scripts-only hand to do something new, add a cron job in
 `brain/cron.toml` by pull request, write a `home/tools/` tool, or open an

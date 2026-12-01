@@ -243,10 +243,12 @@ bin/teeny fetch '{"url": "https://example.com/"}'  read one public page (FETCHES
 bin/teeny gh <verb> '<json>'                       GitHub: hands/gh whole, but ingest (see "Shipping")
 
 - It can run an open hand itself too, as `hands/<name> <verb>`, with the body
-  on stdin: `echo '<the JSON>' | hands/x post`, with every apostrophe inside the JSON written as `\u0027` and every line break as `\n` (a raw one breaks the quoting and the shell refuses the command). `library/shell.md` lists the
-  programs its shell runs and the syntax it refuses, and it is the fence's own
-  list; a hand's skill says what the hand takes. A body too long for one line
-  goes to a file first, and the file is passed as the argument, as
+  stdin from a file in its home: `hands/x post < work/body.json`. The body
+  goes in the file, never piped: the words of a pipe are judged as a path
+  unless the shell is a native playbook's, and a JSON body is not a path.
+  `library/shell.md` lists the programs its shell runs and the syntax it
+  refuses, and it is the fence's own list; a hand's skill says what the hand
+  takes. The broker takes its body the same way, as
   `bin/teeny pr "$(cat work/pr.json)"`. The closed hands (the ones that move
   money or hold keys) stay out of the shell; those are reached through
   `bin/teeny do`.
