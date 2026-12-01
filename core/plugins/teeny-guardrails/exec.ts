@@ -189,16 +189,12 @@ function judgeGit(rules: PathRules, args: Word[], cwd: string): string | undefin
   if (!sub) return "git needs a subcommand";
   if (!GIT_SUBCOMMANDS.has(sub)) return `git ${sub} is not on the list of git subcommands this agent may run`;
   const rest = args.slice(i + 1);
-  let options = true; // after `--` every word is a path or a revision, never an option
   for (const w of rest) {
     const t = w.text;
     if (/^[A-Za-z0-9+.-]+::/.test(t) || /^ext:/i.test(t) || /^fd:/i.test(t)) return "git remote helpers (ext::, fd::, x::y) run programs";
-    if (t === "--") {
-      options = false;
-      continue;
-    }
+    // `--` does not end the scan: git reads it as the value of an option that takes one (`-b --`), and the next word is an option again.
     // Not isFlag: the shell strips the quotes before git sees the word, so `git clone '-c' k=v` is still the option.
-    if (!options || !t.startsWith("-") || t.length < 2) continue;
+    if (!t.startsWith("-") || t.length < 2) continue;
     const name = t.split("=")[0] as string;
     if (GIT_DENIED_OPTS.some((o) => name === o || (o.length > 2 && name.startsWith(`${o}=`)))) return `git ${sub} ${name} can run a program or write where it is told`;
     // git takes any unambiguous prefix of a long option (`--conf` is `--config`), so a prefix of a denied one is refused too.

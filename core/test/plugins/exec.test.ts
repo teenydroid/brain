@@ -191,7 +191,7 @@ describe("exec allowlist: the mind", () => {
     expect(blocked(await run(f, "mind", "git commit -m 'fix -c and --config docs'"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "git diff --text"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "git log --oneline --stat"))).toBeUndefined();
-    // after `--` a word is a path, even one that looks like an option
+    // -c is only config for clone
     expect(blocked(await run(f, "mind", "git checkout -- -c"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "timeout 60 npm test"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "timeout 60 curl x"))).toMatch(/curl/);
@@ -385,6 +385,8 @@ describe("review findings: exec", () => {
       "git clone --conf core.sshCommand=id https://github.com/a/b work/b",
       "git clone --conf=core.sshCommand=id https://github.com/a/b work/b",
       "git clone --upload-p id https://github.com/a/b work/b",
+      // git reads `--` as the value of -b here, so what follows is still options
+      "git clone -b -- -c core.sshCommand=id https://github.com/a/b work/b",
     ]) {
       expect(blocked(await run(f, "mind", c)), c).toBeDefined();
     }
@@ -397,7 +399,7 @@ describe("review findings: exec", () => {
     expect(blocked(await run(f, "mind", "git commit -m 'fix -c and --config docs'"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "git diff --text"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "git log --oneline --stat"))).toBeUndefined();
-    // after `--` a word is a path, even one that looks like an option
+    // -c is only config for clone
     expect(blocked(await run(f, "mind", "git checkout -- -c"))).toBeUndefined();
   });
 
