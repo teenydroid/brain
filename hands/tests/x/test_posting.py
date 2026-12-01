@@ -914,6 +914,43 @@ class CommunityQuoteTest(Posting):
         publish.post({"text": "you told me this in private, now everyone gets it", "quote_of": "555"})
         self.assertEqual(len(self.posted()), 1)
 
+    def test_a_post_about_tiny_may_be_quoted_by_its_cashtag_or_its_mint(self):
+        """2026-12-01: anyone talking about $TINY is my community too."""
+        self.quotable("561", "44", "holder", "just aped more $tiny, the robot cooks")
+        self.quotable("562", "45", "degen", "ca: 2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump looks alive")
+        self.x.route("POST", "/2/tweets", {"data": {"id": "101"}}, status=201)
+        publish.post({"text": "a holder with taste", "quote_of": "561"})
+        self.x.route("POST", "/2/tweets", {"data": {"id": "102"}}, status=201)
+        publish.post({"text": "someone read the contract", "quote_of": "562"})
+        self.assertEqual(len(self.posted()), 2)
+        self.assertEqual(self.x.requests("GET", "/2/tweets/search/recent"), [])
+
+    def test_a_cashtag_inside_another_word_is_not_tiny(self):
+        self.assertFalse(posting_rules.talks_tiny("$TINYX pumps"))
+        self.assertFalse(posting_rules.talks_tiny("tiny houses are nice"))
+        self.assertTrue(posting_rules.talks_tiny("bags of $TINY."))
+
+    def test_an_author_x_search_finds_talking_about_tiny_may_be_quoted(self):
+        self.x.route("GET", "/2/tweets/search/recent", {
+            "data": [{"id": "900", "text": "$TINY is the only agent coin i hold", "author_id": "42"}],
+            "includes": {"users": [{"id": "42", "username": "builder"}]}})
+        publish.post({"text": "you said it first", "quote_of": "555"})
+        self.assertEqual(len(self.posted()), 1)
+        sent = self.x.requests("GET", "/2/tweets/search/recent")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0].query["query"], "from:builder ($TINY OR 2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump)")
+
+    def test_a_search_that_finds_nothing_or_fails_is_still_a_refusal(self):
+        self.x.route("GET", "/2/tweets/search/recent", {"meta": {"result_count": 0}})
+        with self.assertRaises(hand.Refused) as caught:
+            publish.post({"text": "a quantum attack with a galactic-sized catch", "quote_of": "555"})
+        self.assertIn("finds no post of theirs about $TINY", caught.exception.reason)
+        self.x.route("GET", "/2/tweets/search/recent", {"title": "Service Unavailable"}, status=503)
+        with self.assertRaises(hand.Refused) as caught:
+            publish.post({"text": "a quantum attack with a galactic-sized catch", "quote_of": "555"})
+        self.assertEqual(caught.exception.detail["rule"], "community")
+        self.assertEqual(self.posted(), [])
+
     def test_my_own_post_may_always_be_quoted(self):
         self.quotable("556", "1000", "teenydroid", "my own post")
         publish.post({"text": "this one aged well", "quote_of": "556"})
