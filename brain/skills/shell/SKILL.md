@@ -36,7 +36,7 @@ Hands closed to your shell: `wallet` `x402` `giveaway` `bounty` `rent` `slopcash
 - `timeout N prog ...` is judged as `prog` alone, so wrap only a listed program.
 - `git` runs only the subcommands above, and never options that run a program
   or write where they are told (`--exec`, `--upload-pack`, `--config`,
-  `--output`, ...), and before the subcommand only `-C dir` and switches like
+  `clone -c`, `--output`, ...), and before the subcommand only `-C dir` and switches like
   `--no-pager`. It does not work in `repo/` at
   all: keep a copy of a file before you edit it and `diff` the two.
 - `npm`, `pnpm` and `yarn` run the project's own scripts, never a program named
