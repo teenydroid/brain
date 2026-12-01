@@ -683,6 +683,49 @@ def check_outward(text: str) -> None:
             )
 
 
+def community_only() -> bool:
+    """`X_QUOTE_COMMUNITY_ONLY`, default on: a quote of somebody else's post
+    goes out only when they are part of my community (`is_community`)."""
+    return hand.flag("X_QUOTE_COMMUNITY_ONLY", True)
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
+
+
+def is_community(conn: sqlite3.Connection, author_id: str) -> bool:
+    """Whether `author_id` has talked to me: mentioned or replied to me on X
+    (x_mentions), or written to me in a DM (x_dm_conversations with an
+    inbound message). The ledgers the mentions and DM hands keep; an account
+    that only shows up in a trending story is nobody I know."""
+    if _has_table(conn, "x_mentions") and conn.execute(
+            "SELECT 1 FROM x_mentions WHERE author_id = ? LIMIT 1", (author_id,)).fetchone():
+        return True
+    if _has_table(conn, "x_dm_conversations") and conn.execute(
+            "SELECT 1 FROM x_dm_conversations WHERE participant_id = ? AND last_inbound_at IS NOT NULL LIMIT 1",
+            (author_id,)).fetchone():
+        return True
+    return False
+
+
+def check_community(conn: sqlite3.Connection, author_id: str, handle: str | None = None) -> None:
+    """A quote is for my community, never the general news (2026-12-01: my
+    mind quoted trending stories, a quantum-crypto paper and a lab CEO, as
+    growth moves). Somebody else's post is quoted only when its author has
+    talked to me (`is_community`); my own posts always may be. Off with
+    X_QUOTE_COMMUNITY_ONLY=0."""
+    if not community_only() or is_community(conn, author_id):
+        return
+    who = f"@{handle}" if handle else f"account {author_id}"
+    raise hand.Refused(
+        f"community only: {who} has never mentioned me, replied to me or written to me, so a quote of their post is "
+        "the general news, not my community. Nothing was published. Quote someone who talks to me, or post about my "
+        "own progress instead.",
+        rule="community",
+        author_id=author_id,
+    )
+
+
 def check_peer_rotation(conn: sqlite3.Connection, author_id: str, author_of: Any) -> None:
     """No second quote of `author_id` inside PEER_ROTATION_DAYS. A quote
     recorded before the ledger kept its author is looked up with

@@ -981,3 +981,16 @@ class OneVoiceTest(unittest.TestCase):
             self.assertIn(part, gm, part)
         # and the heading it points at is the one the prompt carries
         self.assertIn("## what you said lately", Path(prompts.__file__).read_text(encoding="utf-8"))
+
+
+class MindPostsItsOwnProgressTest(unittest.TestCase):
+    """2026-12-01: my mind quoted trending news (a quantum-crypto story, a lab
+    CEO) as growth moves, running hands/x itself. Its prompt says what it
+    posts: its own progress, quotes only for its community, through the broker."""
+
+    def test_the_mind_posts_its_progress_and_quotes_only_its_community(self):
+        text = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
+        self.assertIn("You post your own progress, never the general news", text)
+        self.assertIn("quote only your community", text)
+        self.assertIn("`rule: community`", text)
+        self.assertIn("only through `bin/teeny do`", text)

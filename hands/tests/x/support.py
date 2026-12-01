@@ -195,7 +195,10 @@ class Scratch(unittest.TestCase):
         (None removes a key)."""
         # The voice check (posting_rules.check_voice) is off here: these
         # fixtures test the other rules with plain text; VoiceTest turns it on.
-        values: dict[str, str | None] = {**SECRETS, "X_API_BASE": self.x.base, "DRY_RUN": "0", "X_VOICE_CHECK": "0"}
+        # The community rule (posting_rules.check_community) is off too: the
+        # fixtures quote strangers; CommunityQuoteTest turns it on.
+        values: dict[str, str | None] = {**SECRETS, "X_API_BASE": self.x.base, "DRY_RUN": "0", "X_VOICE_CHECK": "0",
+                                         "X_QUOTE_COMMUNITY_ONLY": "0"}
         values.update(self.settings)
         values.update(overrides)
         text = "".join(f"{k}={v}\n" for k, v in values.items() if v is not None)
