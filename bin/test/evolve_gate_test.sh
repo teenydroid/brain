@@ -163,6 +163,25 @@ Write one short morning note.
 EOF
 
 g add -A
+cp "$repo/hands/tests/test_agents_md.py" "$fx/hands/tests/test_agents_md.py"
+cat >"$fx/AGENTS.md" <<'EOF'
+# AGENTS
+
+### Every hand, and how an agent reaches it
+
+| Hand | What it holds or does | How an agent reaches it | Verbs |
+|---|---|---|---|
+| `guard` | The guard | scripts | [docs](docs/hands.md#guard) |
+| `x` | The X keys | beat | [docs](docs/hands.md#x) |
+EOF
+mkdir -p "$fx/docs"
+cat >"$fx/docs/hands.md" <<'EOF'
+# Hands
+
+## Guard
+
+## X
+EOF
 g commit -q -m base
 base="$(g rev-parse HEAD)"
 
@@ -232,6 +251,7 @@ if __name__ == "__main__":
     unittest.main()
 EOF
 }
+agents_row() { printf '| `%s` | A new hand | scripts |\n' "$1" >>"$fx/AGENTS.md"; }
 # A new hand that breaks the contract: a shell script printing two JSON
 # objects, with a shellcheck error of its own (an unquoted variable).
 hand_noisy() {
@@ -292,11 +312,13 @@ passes "a clean playbook edit and one voice line pass"
 
 branch
 hand_sparrow
+agents_row sparrow
 commit
 passes "a new hand with a test that keeps the contract passes"
 
 branch
 hand_sparrow
+agents_row sparrow
 put hands/lib/teeny_hands/sparrow/__init__.py "VERSION = 1"
 commit
 passes "a new hand with a library package of its own passes"
@@ -306,6 +328,7 @@ passes "a new hand with a library package of its own passes"
 # theirs, and the allowlist keeps it.
 branch
 hand_sparrow
+agents_row sparrow
 mkdir -p "$fx/hands/tests/sparrow"
 printf '' >"$fx/hands/tests/sparrow/__init__.py"
 sed 's/parents\[1\]/parents[2]/' "$fx/hands/tests/test_sparrow.py" >"$fx/hands/tests/sparrow/test_sparrow.py"
@@ -315,7 +338,9 @@ passes "a new hand whose test lives in a test package passes"
 
 branch
 hand_sparrow guardian
+agents_row guardian
 hand_sparrow xylophone
+agents_row xylophone
 commit
 passes "names that only start like a frozen path pass"
 if [ "$have_sandbox" = 1 ]; then
@@ -513,6 +538,25 @@ cp "$fx/brain/playbooks/morning.md" "$fx/evals/tasks/copy.md"
 commit
 refuses "a copy into a frozen path is refused" frozen-path escape
 
+branch
+hand_sparrow
+commit
+refuses "a new hand with no AGENTS.md row is refused" checks
+branch
+hand_sparrow
+agents_row sparrow
+printf '| `ghost` | A hand that does not exist | scripts |\n' >>"$fx/AGENTS.md"
+commit
+refuses "an AGENTS.md row for a hand that does not exist is refused" checks
+branch
+hand_sparrow
+printf '| `sparrow` | A new hand | scripts | [docs](docs/hands.md#no-such-hand) |\n' >>"$fx/AGENTS.md"
+commit
+refuses "an AGENTS.md row linking to a missing docs anchor is refused" checks
+branch
+printf 'A line outside the hands table.\n' >>"$fx/AGENTS.md"
+commit
+refuses "an AGENTS.md edit outside the hands table is refused" frozen-path
 # --- the extra checks ------------------------------------------------------------
 branch
 put bin/act "loosened"
