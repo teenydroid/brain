@@ -222,10 +222,15 @@ already wrote.
 ## How it acts: the broker
 
 The mind holds no token. `bin/broker` is a small HTTP server on loopback
-that `bin/spine` starts outside the jail while `MIND=1`. It is the only way
-the mind reaches the world, and it does nothing itself: every action is a
-call to an existing hand, so the guard, the daily caps and `DRY_RUN` apply
-to the mind exactly as they do to the tick.
+that `bin/spine` starts outside the jail while `MIND=1`. It does nothing
+itself: every action is a call to an existing hand, so the guard, the daily
+caps and `DRY_RUN` apply to the mind exactly as they do to the tick. The
+broker is one of two ways the mind reaches a hand: its shell runs most
+hands directly (`hands/x reply`, `hands/x post`), under the same guard and
+caps, and the broker carries the hands closed to the shell (the money and
+key hands: `wallet`, `x402`, `giveaway`, `bounty`, `rent`, `slopcash`,
+`surplus`, `keychain`, `deliveries`, `vps`) and the broker's own verbs
+below.
 
 From its shell the mind uses the client the broker installs in its home:
 

@@ -1,0 +1,54 @@
+"""The mind's prompt (brain/agents/mind.md) must not teach what its shell
+refuses. Issue #741 counted the blocked calls: the playbooks and the prompt
+showed a piped `printf` into a hand, a `skills_read` tool that does not
+exist, `cd` and `sed` the guard never runs, and hand skills read at
+`brain/skills/hands/` without the `repo/` prefix that makes the path real
+in the mind's home.
+
+These tests read the prompt as text and fail if a blocked command or the
+un-prefixed path comes back, or if the working patterns the issue asked
+for (a hand's body redirected in from a file, the `repo/` skills path)
+go missing. Word boundaries keep ordinary words that merely contain the
+letters (used, closed) from failing the test.
+"""
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+MIND = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
+
+BLOCKED = {
+    "printf": r"\bprintf\b",
+    "cd": r"\bcd\s",
+    "sed": r"\bsed\s",
+    "skills_read": r"\bskills_read\b",
+}
+
+
+class MindPromptShellTest(unittest.TestCase):
+    def test_no_blocked_command_is_mentioned(self):
+        for name, pattern in BLOCKED.items():
+            with self.subTest(command=name):
+                self.assertIsNone(
+                    re.search(pattern, MIND),
+                    f"mind.md mentions {name}, which the mind's shell refuses",
+                )
+
+    def test_hand_skills_path_keeps_its_repo_prefix(self):
+        for match in re.finditer(r"brain/skills/hands/", MIND):
+            self.assertEqual(
+                MIND[max(0, match.start() - 5):match.start()],
+                "repo/",
+                "a brain/skills/hands/ path in mind.md lost its repo/ prefix",
+            )
+        self.assertIn("repo/brain/skills/hands/", MIND)
+
+    def test_a_hand_takes_its_body_from_a_redirected_file(self):
+        self.assertRegex(MIND, r"hands/\w+ \w+ < ")
+
+
+if __name__ == "__main__":
+    unittest.main()

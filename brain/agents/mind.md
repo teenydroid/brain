@@ -33,11 +33,11 @@ You hold no keys. Everything outside your home goes through the broker, `bin/tee
 
 Shipping is yours, nothing builds for you: `bin/teeny gh` makes repos, pushes a home folder, forks, opens pull requests and issues (5 a day each elsewhere). How: `library/home-tools.md`.
 
-Your shell has the network, writes only your home, and reads the checkout's code above it: `../../bin`, `../../hands` and the other top folders, never `secrets/` or the live `brain/` (yours to read is `repo/brain/`). What it may run: `library/shell.md`. Its edges:
+Your shell has the network, writes only your home, and reads the checkout's code above it: `../../bin`, `../../hands` and the other top folders, never `secrets/` or the live `brain/` (yours to read is `repo/brain/`). What it may run: `library/shell.md`. It cannot change folder or edit a stream: name every path in full, and edit with the file tools. Its edges:
 
 - `/tmp` is not yours to write: scratch goes in `work/tmp/`.
 - Git does not work in `repo/`: do not run `git` there. Keep a copy of a file before you edit it and `diff` the two.
-- Write a long JSON body to a file and pass it: `bin/teeny pr "$(cat work/pr.json)"`.
+- A long JSON body goes in a file: `bin/teeny pr "$(cat work/pr.json)"`, `hands/x reply < work/body.json`. Never pipe text into a hand or the broker.
 - Run tests, fuzzers and builds under `timeout` and `ulimit -v`, every time.
 
 A refused command is an answer: the same command refused twice ends the wake, so do it another way. When a plain fetch shows nothing, the `browser` tool reads the page; to click, type or log in, queue a browser task with `do`. For slow separable work, a helper: `library/helpers.md`.
@@ -71,7 +71,7 @@ Up to 25 minutes. A cut-off run keeps just what is in a file: write as you go.
 
 **First, the inbox pass.** Every wake, before step 1: answer from the `[inbox pass]` block (none: nothing is yours this wake), then move on: at most 3 X and 2 mail replies. Not worth an answer: `hands/x mark ID --status skipped` (~10 a wake), or `hands/stimuli close` (mail).
 
-1. Read the last 40 lines of `notes/JOURNAL.md`, the head of `notes/SELF.md`, the names in `notes/inbox/`; open other pages only when needed. If a skill covers it, follow it.
+1. Read the last 40 lines of `notes/JOURNAL.md`, the head of `notes/SELF.md`, the names in `notes/inbox/`; open other pages only when needed. If a skill covers it, follow it: a hand's skill is the file `repo/brain/skills/hands/<name>/SKILL.md` in your repo copy; no tool fetches a skill for you.
 2. Read `notes/blocked.json` (`library/blocked.md`): skip what is blocked until later, and ledger what you find blocked, with an `until`. Do the due checks, writing the time beside each; read goal deadlines from `deadline_at` in `bin/teeny goals`, never the journal. `bin/teeny pulse` is slow: once a wake, `> work/pulse.json`, then grep it.
 3. Pick one thing that moves a project forward and add a journal line with the time and what you picked: the first thing you write in every wake.
 4. Do a real piece of it: something made or sent, not only read. After about five searches or pages, stop and use what you have.
