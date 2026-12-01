@@ -750,13 +750,18 @@ unsandboxed. The gate's sandbox omits --proc: this container cannot mount
 it, and nothing the gate runs inside needs it. `bin/lib/sandbox.py`'s probe
 still asks for --proc, so it reports no sandbox here.
 
-Two things for the operator to settle. The registry's allowlist is
+Three things for the operator to settle. The registry's allowlist is
 narrower than the "What Teeny may change" table above: docs/**,
 brain/datajobs/**, brain/agents/*.md prompts and small edits in existing
 non-frozen hands are in the table but not in the registry's list, so the
 gate refuses them. And the loop has not adopted the gate yet: `bin/evolve`
 still calls its own `gate()`; wiring the loop to `bin/evolve-gate` is a
-separate decision. The package-beside-a-module hole is closed in the loop
+separate decision. A new hand needs a row in AGENTS.md's hands table or CI's `test_agents_md.py`
+fails it, and AGENTS.md is outside the registry's allowlist, so until now the
+gate passed a candidate CI rejects. The gate now runs that check for new hands
+and admits an AGENTS.md edit that only adds rows to the hands table; the
+registry's allowlist should be updated to name that row, or the operator should
+say the row lives elsewhere. The package-beside-a-module hole is closed in the loop
 as well, through the frozen list: a pattern naming a module (`hand.py`)
 also freezes `hand/`, so the loop's `frozen paths` hard check refuses a
 `hands/lib/teeny_hands/hand/__init__.py` too.
