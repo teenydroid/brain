@@ -53,7 +53,16 @@ class MindPromptShellTest(unittest.TestCase):
         # CodeRabbit on #750: `hands/x reply` requires `--to ID`
         # (cli.py registers it required=True); the example without it
         # fails with an argparse usage error before it reads the body.
-        self.assertRegex(MIND, r"hands/x reply < [^`]*--to\b")
+        self.assertRegex(MIND, r"hands/x reply < [^`]*(?<!\S)--to [A-Za-z0-9_]+")
+
+    def test_the_reply_target_is_shell_safe(self):
+        # CodeRabbit on #750: `--to <ID>` copied as-is is a redirection.
+        self.assertNotRegex(MIND, r"--to <")
+
+    def test_no_example_pipes_into_a_hand(self):
+        # Issue #741: `echo ... | hands/x ...` is judged as paths and refused.
+        self.assertIsNone(re.search(r"\|\s*(?:\.\./\.\./)?hands/", MIND),
+                          "mind.md pipes output into a hand")
 
 
 if __name__ == "__main__":
