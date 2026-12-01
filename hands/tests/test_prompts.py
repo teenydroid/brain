@@ -993,4 +993,5 @@ class MindPostsItsOwnProgressTest(unittest.TestCase):
         self.assertIn("You post your own progress, never the general news", text)
         self.assertIn("quote only your community", text)
         self.assertIn("`rule: community`", text)
-        self.assertIn("only through `bin/teeny do`", text)
+        self.assertIn("anyone talking to you or about $TINY", text)
+        self.assertIn("via `bin/teeny do`", text)

@@ -30,6 +30,7 @@ from . import open_db, twitr
 from . import cache, media, mentions, peers
 from . import posting_rules as rules
 from .client import XApi, XError
+from .model import SearchOptions
 
 try:
     # Imported by name, so a test can stand in for the other hand's gate.
@@ -174,8 +175,9 @@ def post(body: Any, x: XApi | None = None, *, approved: bool = False) -> Json:
         rules.check_gap(conn, lane)
         rules.check_daily_cap(conn, lane)
         if quoted is not None:
-            rules.check_community(conn, quoted["authorId"], quoted.get("authorUsername"))
             reads = cache.reads(x)
+            rules.check_community(conn, quoted["authorId"], quoted.get("authorUsername"), quoted.get("text"),
+                                  lambda query: reads.search_posts(query, SearchOptions(max_results=10)))
             rules.check_peer_rotation(conn, quoted["authorId"], lambda post_id: _author_of(reads, post_id))
         # The quoted post's address is how a quote goes out, not a link post;
         # a link in the words themselves still counts.

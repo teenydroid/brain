@@ -914,6 +914,80 @@ class CommunityQuoteTest(Posting):
         publish.post({"text": "you told me this in private, now everyone gets it", "quote_of": "555"})
         self.assertEqual(len(self.posted()), 1)
 
+    def test_a_post_about_tiny_may_be_quoted_by_its_cashtag_or_its_mint(self):
+        """2026-12-01: anyone talking about $TINY is my community too."""
+        self.quotable("561", "44", "holder", "just aped more $tiny, the robot cooks")
+        self.quotable("562", "45", "degen", "ca: 2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump looks alive")
+        self.x.route("POST", "/2/tweets", {"data": {"id": "101"}}, status=201)
+        publish.post({"text": "a holder with taste", "quote_of": "561"})
+        self.x.route("POST", "/2/tweets", {"data": {"id": "102"}}, status=201)
+        publish.post({"text": "someone read the contract", "quote_of": "562"})
+        self.assertEqual(len(self.posted()), 2)
+        self.assertEqual(self.x.requests("GET", "/2/tweets/search/recent"), [])
+
+    def test_a_cashtag_inside_another_word_is_not_tiny(self):
+        self.assertFalse(posting_rules.talks_tiny("$TINYX pumps"))
+        self.assertFalse(posting_rules.talks_tiny("tiny houses are nice"))
+        self.assertTrue(posting_rules.talks_tiny("bags of $TINY."))
+
+    def search_hit(self, text="$TINY is the only agent coin i hold", author_id="42", created_at="2026-09-13T07:00:00.000Z"):
+        hit = {"id": "900", "text": text, "author_id": author_id}
+        if created_at:
+            hit["created_at"] = created_at
+        self.x.route("GET", "/2/tweets/search/recent", {
+            "data": [hit], "includes": {"users": [{"id": "42", "username": "builder"}]}})
+
+    def refused_quote(self):
+        with self.assertRaises(hand.Refused) as caught:
+            publish.post({"text": "a quantum attack with a galactic-sized catch", "quote_of": "555"})
+        self.assertEqual(caught.exception.detail["rule"], "community")
+        self.assertEqual(self.posted(), [])
+        return caught.exception
+
+    def test_an_author_x_search_finds_talking_about_tiny_may_be_quoted(self):
+        self.at(T0)
+        self.search_hit()
+        publish.post({"text": "you said it first", "quote_of": "555"})
+        self.assertEqual(len(self.posted()), 1)
+        sent = self.x.requests("GET", "/2/tweets/search/recent")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0].query["query"], "from:builder ($TINY OR 2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump)")
+
+    def test_a_search_hit_by_another_account_is_no_proof(self):
+        """A handle can change hands: the hit must carry the quoted author's own id."""
+        self.at(T0)
+        self.search_hit(author_id="77")
+        self.refused_quote()
+
+    def test_a_search_hit_older_than_seven_days_is_no_proof(self):
+        """The read cache outlives the window, so the age is checked here."""
+        self.at(T0)
+        self.search_hit(created_at="2026-09-06T06:00:00.000Z")
+        self.refused_quote()
+
+    def test_a_search_hit_with_no_readable_time_is_no_proof(self):
+        self.at(T0)
+        self.search_hit(created_at=None)
+        self.refused_quote()
+
+    def test_a_search_hit_with_a_garbled_time_is_no_proof(self):
+        self.at(T0)
+        self.search_hit(created_at="yesterday-ish")
+        self.refused_quote()
+
+    def test_a_search_that_finds_nothing_is_still_a_refusal(self):
+        self.at(T0)
+        self.x.route("GET", "/2/tweets/search/recent", {"meta": {"result_count": 0}})
+        refused = self.refused_quote()
+        self.assertIn("finds no post of theirs about $TINY", refused.reason)
+
+    def test_a_search_that_fails_is_still_a_refusal(self):
+        self.at(T0)
+        self.x.route("GET", "/2/tweets/search/recent", {"title": "Service Unavailable"}, status=503)
+        refused = self.refused_quote()
+        self.assertGreaterEqual(len(self.x.requests("GET", "/2/tweets/search/recent")), 1)
+        self.assertIn("X's search failed", refused.reason)
+
     def test_my_own_post_may_always_be_quoted(self):
         self.quotable("556", "1000", "teenydroid", "my own post")
         publish.post({"text": "this one aged well", "quote_of": "556"})
