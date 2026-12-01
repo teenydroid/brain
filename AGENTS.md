@@ -165,8 +165,9 @@ The beat also has intents that never leave the core: `remember`, `follow_up`,
 
 A hand is `hands/<name> <verb>`. It is the only holder of its secret and
 enforces its own rules (the guard, caps, pacing, `DRY_RUN`) in the same call
-that acts ([hands/README.md](hands/README.md)). Agents never run a hand
-directly. They reach it one of these ways:
+that acts ([hands/README.md](hands/README.md)). The closed hands (the ones that
+move money or hold keys) are never run by an agent. An open hand, an agent
+reaches one of these ways:
 
 - **mind**: `teeny do <intent>`, `teeny gh`, or `teeny call`, as listed in the row.
 - **beat**: the intents the `teeny` agent answers with every five minutes (`bin/tick`).
@@ -181,7 +182,10 @@ Every hand also has a generated skill, `brain/skills/hands/<name>/SKILL.md`
 (`core/scripts/gen-skills.ts`; don't edit it by hand). It lists every verb, its
 flags and whether it reads, acts or writes state. A native playbook agent runs
 its hand through that skill. My mind reads it at `repo/brain/skills/hands/` to
-know what an intent will do; it never runs a hand itself.
+know what an intent will do. Its shell may also run an open hand itself, as
+`hands/<name> <verb>`, with the body on stdin (`echo '<the JSON>' |
+hands/<name> <verb>`); the closed hands stay out of reach, and it reaches
+those through `bin/teeny do`.
 
 To get a scripts-only hand to do something new, add a cron job in
 `brain/cron.toml` by pull request, write a `home/tools/` tool, or open an
