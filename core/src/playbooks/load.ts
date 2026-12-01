@@ -176,7 +176,19 @@ function own<T>(table: Record<string, T>, key: string): T | undefined {
 function pyRepr(value: unknown): string {
   if (typeof value !== "string") return String(value);
   const quote = value.includes("'") && !value.includes('"') ? '"' : "'";
-  const body = value.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
+  // Python's repr escapes every non-printable character, not just \n \r \t: C0 controls and DEL as \xHH,
+  // other non-printables as \uHHHH / \UHHHHHHHH. (str.isprintable: Unicode "Other" and "Separator" except
+  // the ASCII space.) The backslash pass runs first, so the escapes this pass adds stay literal.
+  const body = value
+    .replace(/\\/g, "\\\\")
+    .replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]/gu, (ch) => {
+      if (ch === " ") return ch;
+      const cp = ch.codePointAt(0) as number;
+      if (cp < 0x100) return `\\x${cp.toString(16).padStart(2, "0")}`;
+      if (cp < 0x10000) return `\\u${cp.toString(16).padStart(4, "0")}`;
+      return `\\U${cp.toString(16).padStart(8, "0")}`;
+    });
   return `${quote}${quote === "'" ? body.replace(/'/g, "\\'") : body}${quote}`;
 }
 
