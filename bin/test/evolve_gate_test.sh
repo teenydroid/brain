@@ -263,6 +263,37 @@ if __name__ == "__main__":
     unittest.main()
 EOF
 }
+hand_bare() {
+  cat >"$fx/hands/bare" <<'EOF'
+msg='{"ok": true}'
+echo $msg
+EOF
+  chmod +x "$fx/hands/bare"
+  cat >"$fx/hands/tests/test_bare.py" <<'EOF'
+"""hands/tests/test_bare.py: the bare hand prints one JSON object."""
+import json
+import subprocess
+import unittest
+from pathlib import Path
+
+HAND = Path(__file__).resolve().parents[1] / "bare"
+
+class TestBare(unittest.TestCase):
+    def test_one_object(self):
+        proc = subprocess.run(["sh", str(HAND)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 0)
+        out = json.loads(proc.stdout)
+        self.assertIsInstance(out, dict)
+
+if __name__ == "__main__":
+    unittest.main()
+EOF
+}
+hand_bom() {
+  printf '\xef\xbb\xbf#!/bin/sh\nmsg=%s\necho $msg\n' "'{\"ok\": true}'" >"$fx/hands/bom"
+  chmod +x "$fx/hands/bom"
+  sed 's/bare/bom/g; s/Bare/Bom/g' "$fx/hands/tests/test_bare.py" >"$fx/hands/tests/test_bom.py"
+}
 # A playbook of BODY_LINES body lines (front matter is 5 lines, so the diff
 # is BODY_LINES + 5 lines).
 playbook_lines() {
@@ -477,6 +508,17 @@ else
   # unsandboxed; the shellcheck half of the checks rule still catches it.
   refuses "a new hand printing two JSON objects is refused (shellcheck half)" checks
 fi
+
+branch
+hand_bare
+commit
+refuses "a new hand with no shebang is refused" checks
+
+branch
+hand_bare
+hand_bom
+commit
+refuses "a new hand whose shebang is behind a BOM is refused" checks
 
 branch
 cat >"$fx/brain/playbooks/ghost.md" <<'EOF'
