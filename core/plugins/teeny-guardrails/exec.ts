@@ -192,6 +192,10 @@ function judgeGit(rules: PathRules, args: Word[], cwd: string): string | undefin
     if (!isFlag(w)) continue;
     const name = t.split("=")[0] as string;
     if (GIT_DENIED_OPTS.some((o) => name === o || (o.length > 2 && name.startsWith(`${o}=`)))) return `git ${sub} ${name} can run a program or write where it is told`;
+    // `git clone -c` is clone's own option (git-clone(1): "Set a configuration variable in the newly-created
+    // repository"), the short form of the --config this list already denies — and the only subcommand that
+    // honours -c as config. checkout/commit keep their own -c (a branch, a message to reuse).
+    if (sub === "clone" && (name === "-c" || t.startsWith("-c"))) return "git clone -c sets config in the new repo, like --config";
     if (/^-O/.test(t) || name === "-x" || name === "-o" || name === "--exec") return `git ${sub} ${name} can run a program or write where it is told`;
     if (name === "-u" && ["clone", "ls-remote", "fetch", "pull"].includes(sub)) return `git ${sub} -u runs a program (upload-pack)`;
   }
