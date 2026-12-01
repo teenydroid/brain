@@ -360,6 +360,22 @@ describe("review findings: exec", () => {
     }
   });
 
+  it("4c. git clone -c cannot set config after the subcommand", async () => {
+    const f = makeFixture();
+    for (const c of [
+      "git clone -c core.sshCommand=id https://github.com/a/b work/b",
+      "git clone -ccore.sshCommand=id https://github.com/a/b work/b",
+      "git clone -c protocol.ext.allow=always https://github.com/a/b work/b",
+      "git clone --config core.sshCommand=id https://github.com/a/b work/b",
+    ]) {
+      expect(blocked(await run(f, "mind", c)), c).toBeDefined();
+    }
+    // -c stays what it means elsewhere: a branch, a message to reuse
+    expect(blocked(await run(f, "mind", "git checkout -c my-branch"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git commit -c HEAD"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "git clone https://github.com/a/b work/b"))).toBeUndefined();
+  });
+
   it("4b. nothing but git itself writes inside .git: hooks and config run programs", async () => {
     const f = makeFixture();
     expect(blocked(await f.call("mind", "write", { path: "work/repo/.git/hooks/pre-commit", content: "#!/bin/sh" }))).toMatch(/\.git folder/);
