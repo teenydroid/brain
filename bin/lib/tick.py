@@ -291,11 +291,14 @@ def _studio_or_refuse() -> bool:
 def studio_jobs_enabled() -> bool:
     """Whether any studio job in the active cron is enabled.
 
-    The active cron is brain/cron.toml plus the pinned jobs, parsed by
+    The active cron is the selected workspace's cron.toml (TEENY_BRAIN, else
+    OPENHUMAN_WORKSPACE, else ROOT/brain: the brain bin/seed-cron and
+    bin/studio read) plus the pinned jobs under ROOT/evals, parsed by
     cron_policy.load, the same parse bin/seed-cron and bin/doctor use. A
     studio job runs `bin/studio`. None enabled, or a cron that cannot be
     read, means a pitch would be filed for a slot that never runs."""
-    cron = ROOT / "brain" / "cron.toml"
+    brain = Path(os.environ.get("TEENY_BRAIN") or os.environ.get("OPENHUMAN_WORKSPACE") or ROOT / "brain")
+    cron = brain / "cron.toml"
     pinned = ROOT / "evals" / "cron.pinned.toml"
     try:
         jobs = cron_policy.load(cron, pinned if pinned.is_file() else None)

@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -2989,6 +2990,26 @@ class TickTest(unittest.TestCase):
             self.assertNotIn("pitched", result)
         self.assertEqual(self.sent("post"), [])
         self.assertEqual(self.filed(), [])
+
+    def test_the_studio_job_is_read_from_the_selected_workspace(self):
+        # bin/seed-cron and bin/studio read TEENY_BRAIN / OPENHUMAN_WORKSPACE;
+        # the pitch gate reads the same cron, not only ROOT/brain.
+        self.studio(True)
+        self.studio_cron(False)
+        other = self.scratch / "workspace"
+        other.mkdir()
+        (other / "playbooks").symlink_to(REPO / "brain" / "playbooks")
+        (other / "cron.toml").write_text(
+            "[jobs.studio-1500]\n"
+            'schedule = "0 15 * * 1-6"\n'
+            'command = "bin/studio --slot 1500 --legacy take --detach"\n'
+            "enabled = true\n")
+        stimuli.add("x", "mention", "1", "gm")
+        self.answer({"thought": "", "intents": [{"do": "pitch_x", "text": "an idea for the other workspace"}]})
+        with mock.patch.dict(os.environ, {"OPENHUMAN_WORKSPACE": str(other)}):
+            got = self.tick()
+        self.assertEqual([r["status"] for r in got["results"]], ["done"])
+        self.assertEqual([r["text"] for r in self.filed()], ["an idea for the other workspace"])
 
     def test_with_a_studio_job_enabled_a_pitch_is_filed_as_before(self):
         self.studio(True)
