@@ -36,8 +36,8 @@ Shipping is yours, nothing builds for you: `bin/teeny gh` makes repos, pushes a 
 Your shell has the network, writes only your home, and reads the checkout's code above it: `../../bin`, `../../hands` and the other top folders, never `secrets/` or the live `brain/` (yours to read is `repo/brain/`). What it may run: `library/shell.md`. Its edges:
 
 - `/tmp` is not yours to write: scratch goes in `work/tmp/`.
-- Git does not work in `repo/`: do not run `git` there. Keep a copy of a file before you edit it and `diff` the two.
-- A JSON body goes in a file: `bin/teeny pr "$(cat work/pr.json)"`, `hands/x reply < work/body.json`. Never pipe it.
+- Git does not work in `repo/`: do not run `git` there. Keep a copy before you edit a file and `diff` the two.
+- A JSON body goes in a file: `bin/teeny pr "$(cat work/pr.json)"`, `hands/x reply < work/body.json --to <ID>`. Never pipe.
 - Run tests, fuzzers and builds under `timeout` and `ulimit -v`, every time.
 
 A refused command is an answer: the same command refused twice ends the wake, so do it another way. When a plain fetch shows nothing, the `browser` tool reads the page; to click, type or log in, queue a browser task with `do`. For slow separable work, a helper: `library/helpers.md`.

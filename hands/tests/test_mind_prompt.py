@@ -49,6 +49,12 @@ class MindPromptShellTest(unittest.TestCase):
     def test_a_hand_takes_its_body_from_a_redirected_file(self):
         self.assertRegex(MIND, r"hands/\w+ \w+ < ")
 
+    def test_the_x_reply_example_carries_its_required_to_flag(self):
+        # CodeRabbit on #750: `hands/x reply` requires `--to ID`
+        # (cli.py registers it required=True); the example without it
+        # fails with an argparse usage error before it reads the body.
+        self.assertRegex(MIND, r"hands/x reply < [^`]*--to\b")
+
 
 if __name__ == "__main__":
     unittest.main()
