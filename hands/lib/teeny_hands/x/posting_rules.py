@@ -728,6 +728,25 @@ def tiny_search_query(handle: str) -> str:
     return f"from:{handle.lstrip('@')} ($TINY OR {tiny_mint()})"
 
 
+TINY_SEARCH_DAYS = 7
+
+
+def _is_their_recent_tiny_post(post: Any, author_id: str) -> bool:
+    """A search hit counts only if it is by this very account (a handle can
+    change hands, so the author id must match), is at most 7 days old (a
+    cached search outlives its window), and talks about $TINY. A hit with no
+    readable time is refused."""
+    if not isinstance(post, dict) or str(post.get("authorId")) != str(author_id) or not talks_tiny(post.get("text")):
+        return False
+    try:
+        made = datetime.fromisoformat(str(post.get("createdAt")).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if made.tzinfo is None:
+        made = made.replace(tzinfo=timezone.utc)
+    return hand.now() - TINY_SEARCH_DAYS * 86400.0 <= made.timestamp() <= hand.now() + 300
+
+
 def check_community(conn: sqlite3.Connection, author_id: str, handle: str | None = None, text: str | None = None,
                     search: Any = None) -> None:
     """A quote is for my community, never the general news (2026-12-01: my
@@ -742,7 +761,7 @@ def check_community(conn: sqlite3.Connection, author_id: str, handle: str | None
     searched = "no handle to search"
     if handle and search is not None:
         try:
-            if any(talks_tiny(p.get("text")) for p in search(tiny_search_query(handle)) or []):
+            if any(_is_their_recent_tiny_post(p, author_id) for p in search(tiny_search_query(handle)) or []):
                 return
             searched = "X's search finds no post of theirs about $TINY in the last 7 days"
         except Exception as exc:  # noqa: BLE001 - a failed search is no proof of community
