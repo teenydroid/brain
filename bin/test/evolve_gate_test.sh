@@ -559,6 +559,12 @@ commit
 refuses "a new hand with no shebang is refused" checks
 
 branch
+hand_bare
+printf 'echo "{\\"ok\\": true}"\n' >"$fx/hands/bare"
+commit
+passes "a new hand with no shebang that shellcheck accepts passes"
+
+branch
 hand_bom
 commit
 refuses "a new hand whose shebang is behind a BOM is refused" checks
