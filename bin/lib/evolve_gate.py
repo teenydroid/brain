@@ -307,6 +307,42 @@ def _parse_raw(out: str) -> dict[str, tuple[str | None, str | None, str | None]]
     return result
 
 
+def _apply_numstat(changes: dict[str, Change], out: str) -> None:
+    """Line counts from `git diff --numstat -z -M`: a rename counts only
+    the lines it really changes (a pure rename counts 0), as a pull request
+    shows it. Records are `added\tremoved\tpath`, or, for a rename,
+    `added\tremoved\t` followed by the old path and the new path."""
+    fields = out.split("\0")
+    i = 0
+    while i < len(fields):
+        record = fields[i]
+        i += 1
+        if not record:
+            continue
+        parts = record.split("\t")
+        if len(parts) != 3:
+            continue
+        added, removed, path = parts
+        if path:
+            if path not in changes:
+                continue
+            ch = changes[path]
+            ch.added = None if added == "-" else int(added)
+            ch.removed = None if removed == "-" else int(removed)
+            continue
+        if i + 1 >= len(fields):
+            continue
+        old, new = fields[i], fields[i + 1]
+        i += 2
+        if new in changes:
+            ch = changes[new]
+            ch.added = None if added == "-" else int(added)
+            ch.removed = None if removed == "-" else int(removed)
+        if old in changes:
+            changes[old].added = 0
+            changes[old].removed = 0
+
+
 def _changes_worktree(root: Path, base: str) -> list[Change]:
     """Staged, unstaged and untracked changes vs BASE."""
     changes: dict[str, Change] = {}
@@ -316,18 +352,9 @@ def _changes_worktree(root: Path, base: str) -> list[Change]:
         old_mode, new_mode, blob = raw.get(path, (None, None, None))
         changes[path] = Change(status=status, path=path, old_mode=old_mode,
                                new_mode=new_mode, blob=blob)
-    # Line counts (binary files get None for both).
-    numstat = _git(root, "diff", "--numstat", "-z", "--no-renames", base, "--")
-    for record in numstat.split("\0"):
-        if not record:
-            continue
-        parts = record.split("\t")
-        if len(parts) != 3 or parts[2] not in changes:
-            continue
-        added, removed, path = parts
-        ch = changes[path]
-        ch.added = None if added == "-" else int(added)
-        ch.removed = None if removed == "-" else int(removed)
+    # Line counts (binary files get None for both). Rename-aware: a rename
+    # counts only the lines it really changes, as a pull request shows it.
+    _apply_numstat(changes, _git(root, "diff", "--numstat", "-z", "-M", base, "--"))
     # Renames, so a rename into a frozen path can be named as one.
     _, renames = _parse_name_status(_git(root, "diff", "--name-status", "-z", "-M", base, "--"))
     for new, old in renames.items():
@@ -367,17 +394,7 @@ def _changes_commits(root: Path, base: str, head: str) -> list[Change]:
     for new, old in renames.items():
         if new in changes:
             changes[new].old_path = old
-    numstat = _git(root, "diff", "--numstat", "-z", "--no-renames", rng, "--")
-    for record in numstat.split("\0"):
-        if not record:
-            continue
-        parts = record.split("\t")
-        if len(parts) != 3 or parts[2] not in changes:
-            continue
-        added, removed, path = parts
-        ch = changes[path]
-        ch.added = None if added == "-" else int(added)
-        ch.removed = None if removed == "-" else int(removed)
+    _apply_numstat(changes, _git(root, "diff", "--numstat", "-z", "-M", rng, "--"))
     return sorted(changes.values(), key=lambda c: c.path)
 
 

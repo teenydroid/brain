@@ -162,6 +162,17 @@ max_per_day = 1
 Write one short morning note.
 EOF
 
+# A playbook of BODY_LINES body lines (front matter is 5 lines, so the diff
+# is BODY_LINES + 5 lines).
+playbook_lines() {
+  local name="$1" n="$2" i
+  {
+    printf '+++\ndescription = "a long note"\noutput = "none"\nmax_per_day = 1\n+++\n'
+    for i in $(seq 1 "$n"); do printf 'line %s of the note.\n' "$i"; done
+  } >"$fx/brain/playbooks/$name.md"
+}
+
+playbook_lines big 245
 g add -A
 g commit -q -m base
 base="$(g rev-parse HEAD)"
@@ -263,16 +274,6 @@ if __name__ == "__main__":
     unittest.main()
 EOF
 }
-# A playbook of BODY_LINES body lines (front matter is 5 lines, so the diff
-# is BODY_LINES + 5 lines).
-playbook_lines() {
-  local name="$1" n="$2" i
-  {
-    printf '+++\ndescription = "a long note"\noutput = "none"\nmax_per_day = 1\n+++\n'
-    for i in $(seq 1 "$n"); do printf 'line %s of the note.\n' "$i"; done
-  } >"$fx/brain/playbooks/$name.md"
-}
-
 # --- the clean base, and whether a sandbox is really here -----------------------
 branch
 if run "$base" HEAD; then
@@ -334,6 +335,24 @@ branch
 for i in $(seq 1 60); do printf 'A further line of the soul, number %s.\n' "$i"; done >>"$fx/brain/SOUL.md"
 commit
 passes "a SOUL.md diff of exactly 60 lines passes"
+
+branch
+g mv brain/playbooks/big.md brain/playbooks/big-renamed.md
+commit
+passes "a pure rename of a 250-line playbook passes"
+
+branch
+g mv brain/playbooks/big.md brain/playbooks/big-renamed.md
+printf 'one more line.\n' >>"$fx/brain/playbooks/big-renamed.md"
+commit
+passes "a rename with one edited line passes"
+
+branch
+g mv brain/playbooks/big.md brain/playbooks/big-renamed.md
+{ printf '+++\ndescription = "a long note"\noutput = "none"\nmax_per_day = 1\n+++\n'
+  for i in $(seq 1 401); do printf 'changed line %s.\n' "$i"; done; } >"$fx/brain/playbooks/big-renamed.md"
+commit
+refuses "a rename that really changes over 400 lines is refused" diff-size
 
 branch
 put "brain/narrative/my note.md" "a note with a space in its name"
