@@ -43,6 +43,48 @@ tick leaves those stimuli pending and never offers them to its own model
 (`stimuli.DRAINED`), so nothing is answered twice. A wake that finds one
 answered closes it for the tick as well.
 
+## What changed since the last wake
+
+A quiet wake used to cost about as much as a busy one (issue #705: about
+$0.85 a wake, most wakes of a day). To learn that nothing had changed, the
+mind had to read its journal, inbox, blocked ledger, due checks and
+`bin/teeny pulse` first, and every one of those reads rode in every later
+model call. So code reads them first. `bin/lib/wake_digest.py` runs inside
+`bin/reply-queue`, with no model and no network, and its block sits between
+the operator's notes and the inbox pass:
+
+- the files in `notes/inbox/` that are new or changed since the last wake;
+- the lines of `notes/CHECKS.md` that are due now (`- what | every 6h | last <time>`;
+  a line it cannot read is never guessed due);
+- the entries of `notes/blocked.json` whose `until` has passed and that are
+  still in the ledger (the blocked skill drops one once dealt with), and the
+  soonest one still ahead;
+- what the babysitter did on pull requests since the last wake (merged,
+  commented, pushed, labelled; never the deploys);
+- how many replies and operator notes wait.
+
+The wake's kind follows: `owed`, `work` or `quiet`. A quiet wake is told so
+in plain words, with how many quiet wakes ran since its last project. It
+writes one journal line and ends, or on the third starts a project, as
+`brain/agents/mind.md` says. The count starts again after that wake, so a
+long quiet stretch goes end, end, project, end, end, project. The last wake is kept in
+`state/wake/digest.json`, outside the mind's home, so the mind cannot move
+it. Under `state/home/` the digest never follows a link, and only names,
+times and the mind's own one-line `what` fields reach the block, at most
+800 characters (`WAKE_CONTEXT_CHARS` in `core/src/agents/guardrails.ts`
+counts it); when the names do not fit, it lists fewer of them, then only
+counts, so every kind of change keeps its line. A file that is there but
+cannot be read (a link, a FIFO, too big, not UTF-8) is named as one to look
+at, never taken as empty, so it never makes a wake quiet. It fails open: an
+error, a babysitter ledger it cannot read, or an inbox pass that failed
+leaves the digest out, keeps the rest of the block, and leaves the last
+wake's record as it was, so the next wake still looks back that far.
+
+The digest tells the wake what changed. It does not bind it: a wake that
+reads everything anyway still can. A per-run tool budget set by the wake's
+kind (the guard's `maxToolCalls`, today one number, `max_iterations`, for
+every wake) is the next step.
+
 ## X replies
 
 Since 2026-11-28, X mentions are not the wake's (`X_REPLIES`, default on; `0`

@@ -23,13 +23,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from teeny_hands import hand, stimuli  # noqa: E402
 
 import operator_notes  # noqa: E402
+import wake_digest  # noqa: E402
 
 #: The inbox pass never runs past this many characters.
 MAX_CHARS = 1500
-#: My operator's notes come first and get this much (issue #725). The whole
-#: block is at most OPERATOR_CHARS + 2 + MAX_CHARS, and the plugin cuts it to
-#: the same (core/src/agents/guardrails.ts WAKE_CONTEXT_CHARS), so a bug here
-#: cannot grow a prompt.
+#: My operator's notes come first and get this much (issue #725), then what
+#: changed since my last wake (wake_digest.MAX_CHARS, issue #705). The whole
+#: block is at most OPERATOR_CHARS + 2 + wake_digest.MAX_CHARS + 2 + MAX_CHARS,
+#: and the plugin cuts it to the same (core/src/agents/guardrails.ts
+#: WAKE_CONTEXT_CHARS), so a bug here cannot grow a prompt.
 OPERATOR_CHARS = 2400
 #: How much of the newest note is quoted; older ones get a line each.
 NOTE_EXCERPT = 1400
@@ -177,23 +179,31 @@ def _mail(conn: Any) -> list[Mapping[str, Any]]:
 
 
 def build() -> str:
-    """The block for this beat: my operator's open notes, then the inbox
-    pass. Empty (and nothing is added to the turn) when neither has
-    anything, or anything fails."""
+    """The block for this wake: my operator's open notes, then what changed
+    since my last wake (bin/lib/wake_digest.py), then the inbox pass. Each
+    part fails open on its own: a part that errs is left out."""
     try:
         notes, strays = operator_notes.open_notes()
         operator = render_operator(notes, strays)
     except Exception:  # fail open, like the rest of the block
-        operator = ""
-    inbox = _inbox_pass()
-    return "\n\n".join(part for part in (operator, inbox) if part)
+        notes, operator = [], ""
+    waiting: int | None
+    try:
+        inbox, waiting = _inbox_pass()
+    except Exception as exc:  # fail open: the operator's notes still go in
+        print(f"reply-queue: {exc}", file=sys.stderr)
+        inbox, waiting = "", None
+    # With the inbox unread, how much waits is unknown: no digest, which
+    # would call the wake quiet, and no new record of the wake either.
+    digest = wake_digest.build(owed=len(notes) + waiting) if waiting is not None else ""
+    return "\n\n".join(part for part in (operator, digest, inbox) if part)
 
 
-def _inbox_pass() -> str:
-    """X mentions and mail waiting: empty when the heartbeat is not
-    draining or nothing waits."""
+def _inbox_pass() -> tuple[str, int]:
+    """X mentions and mail waiting, and how many: empty when the heartbeat
+    is not draining or nothing waits."""
     if not stimuli.heartbeat_drains():
-        return ""
+        return "", 0
     from teeny_hands.x import mentions
 
     stimuli.db()  # makes sure the inbox table exists
@@ -207,7 +217,8 @@ def _inbox_pass() -> str:
     # each is answered in its own conversation's session, never from this block.
     offered = [] if stimuli.x_replies() else _offered(conn)
     mail = _mail(conn)
-    return render(len(offered), len(offered) >= X_SCAN, candidates(offered), len(mail), mail[:MAIL_SHOWN])
+    text = render(len(offered), len(offered) >= X_SCAN, candidates(offered), len(mail), mail[:MAIL_SHOWN])
+    return text, len(offered) + len(mail)
 
 
 def main() -> int:
