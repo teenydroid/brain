@@ -227,10 +227,11 @@ itself: every action is a call to an existing hand, so the guard, the daily
 caps and `DRY_RUN` apply to the mind exactly as they do to the tick. The
 broker is one of two ways the mind reaches a hand: its shell runs most
 hands directly (`hands/x reply`, `hands/x post`), under the same guard and
-caps, and the broker carries the hands closed to the shell (the money and
-key hands: `wallet`, `x402`, `giveaway`, `bounty`, `rent`, `slopcash`,
-`surplus`, `keychain`, `deliveries`, `vps`) and the broker's own verbs
-below.
+caps, and the broker carries the hands closed to the shell that have a
+broker route (the money hands: `wallet`, `x402`, `rent`, `deliveries`)
+and the broker's own verbs below. `giveaway`, `bounty`, `slopcash`,
+`surplus`, `keychain` and `vps` have no broker route: no `teeny do`
+intent reaches them.
 
 From its shell the mind uses the client the broker installs in its home:
 

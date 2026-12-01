@@ -181,8 +181,9 @@ Every hand also has a generated skill, `brain/skills/hands/<name>/SKILL.md`
 (`core/scripts/gen-skills.ts`; don't edit it by hand). It lists every verb, its
 flags and whether it reads, acts or writes state. A native playbook agent runs
 its hand through that skill. My mind reads it at `repo/brain/skills/hands/` to
-know what a hand will do, and runs most hands from its shell; the ones
-closed to the shell it reaches through the broker.
+know what a hand will do, and runs most hands from its shell; the hands
+closed to the shell it reaches through the broker are `wallet`, `x402`,
+`rent` and `deliveries`.
 
 To get a scripts-only hand to do something new, add a cron job in
 `brain/cron.toml` by pull request, write a `home/tools/` tool, or open an

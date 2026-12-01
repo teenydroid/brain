@@ -22,8 +22,8 @@ MIND = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
 
 BLOCKED = {
     "printf": r"\bprintf\b",
-    "cd": r"\bcd\s",
-    "sed": r"\bsed\s",
+    "cd": r"\bcd\b",
+    "sed": r"\bsed\b",
     "skills_read": r"\bskills_read\b",
 }
 
