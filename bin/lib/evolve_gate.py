@@ -666,7 +666,13 @@ def check_invariants(gate_root: Path, copy: Path, rules: BaseRules) -> Refusal |
 
 
 def _shell_files(copy: Path, changes: list[Change]) -> list[str]:
-    """Changed shell scripts in COPY: a .sh name, or a shell shebang."""
+    """Changed shell scripts in COPY: a .sh name, a shell shebang, or a hand
+    launcher with no usable shebang. The probe runs hands/<name> as a
+    command, and without a shebang the kernel runs it as /bin/sh, so such
+    a launcher is a shell script for rule 8 whatever its author meant;
+    a Python hand without one is already refused by the probe wherever a
+    sandbox exists. Anything that is not a launcher keeps the old test:
+    an executable text file elsewhere must not newly fail shellcheck."""
     out: list[str] = []
     for change in changes:
         if change.status == "D":
@@ -683,6 +689,9 @@ def _shell_files(copy: Path, changes: list[Change]) -> list[str]:
             continue
         match = re.match(r"^#!\s*(\S+)(.*)$", first)
         if not match:
+            parts = change.path.split("/")
+            if len(parts) == 2 and parts[0] == "hands" and parts[1] not in ("lib", "tests"):
+                out.append(change.path)
             continue
         interp, args = match.group(1), match.group(2)
         if interp.endswith(("sh", "bash")) or (
