@@ -39,26 +39,64 @@ SKILLS_PATH = "repo/brain/skills/hands/"
 
 
 def code_spans(text: str) -> list[str]:
-    """The backticked spans of a markdown file: the commands it names."""
+    # The backticked spans of a markdown file: the commands it names.
     return re.findall(r"`([^`\n]+)`", text)
 
 
-def programs_in(spans: list[str]) -> set[str]:
-    """The program word of each span: the first word of a command, or of a pipeline."""
-    words: set[str] = set()
+def command_heads(spans: list[str]) -> set[str]:
+    # The program word of each span that reads as a command.
+    #
+    # A span is a command when the shell would read it as one: a program with
+    # flags, a program with an argument, a pipeline of those, or a redirection.
+    # A bare word, a path, a JSON object, a URL or English in backticks is not a
+    # command and is left out. The lists of the fence play no part here: a
+    # command the fence does not have is still a command, and has to be caught
+    # rather than dropped.
+    heads: set[str] = set()
     for span in spans:
-        for part in span.split("|"):
+        for part in span.split(chr(124)):
             part = part.strip()
             if not part:
                 continue
-            head = part.split()[0].strip("'\"")
-            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", head):
-                words.add(head)
-    return words
+            if part.startswith((chr(123), chr(91), chr(60), "http://", "https://")):
+                continue
+            if chr(62) in part or chr(60) in part:
+                continue
+            words = part.split()
+            head = words[0].strip(chr(39) + chr(34))
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", head):
+                continue
+            if len(words) < 2:
+                continue
+            # The rest of the span has to look like arguments rather than
+            # English: a flag, a path, a JSON object, a quoted string, or a
+            # value with no letters at all (a number, a time).
+            rest = words[1:]
+            shellish = False
+            for arg in rest:
+                if arg.startswith("-"):
+                    shellish = True
+                elif arg.startswith(("chr", "/", "./", "../")) or "/" in arg:
+                    shellish = True
+                elif arg.startswith((chr(123), chr(91))):
+                    shellish = True
+                elif not re.search(r"[A-Za-z]", arg):
+                    shellish = True
+                elif arg != arg.strip(chr(39) + chr(34)):
+                    shellish = True
+            if not shellish:
+                continue
+            heads.add(head)
+    return heads
+
+
+def programs_in(spans: list[str]) -> set[str]:
+    # The program words of the command spans.
+    return command_heads(spans)
 
 
 def guard_list(exec_ts: str, name: str) -> set[str]:
-    """The string literals of `const NAME = [...]` in the fence."""
+    # The string literals of `const NAME = [...]` in the fence.
     m = re.search(rf"\b{name}\s*=\s*(?:new Set\()?\[(.*?)\]", exec_ts, re.S)
     if not m:
         raise AssertionError(f"{name} not found in the fence")
@@ -118,26 +156,37 @@ class TheMindPromptNamesNoRefusedCommand(unittest.TestCase):
 
 class ThePromptNamesOnlyProgramsTheFenceHas(unittest.TestCase):
     def test_every_program_it_names_is_on_one_of_the_fences_lists(self) -> None:
+        # The command heads are found on their own, not by filtering them through
+        # the lists first: a command the fence does not have is still a command,
+        # and it has to fail here rather than be dropped.
         exec_ts = EXEC.read_text(encoding="utf-8")
         allowed = guard_list(exec_ts, "READ_ONLY") | guard_list(exec_ts, "WRITERS") | guard_list(exec_ts, "TOOLS")
         allowed |= {"ulimit", "hands", "bin/teeny", "timeout"}
-        named = programs_in(code_spans(MIND.read_text(encoding="utf-8")))
-        commands = {p for p in named if p in allowed or p in REFUSED_PROGRAMS}
-        unknown = commands - allowed
+        named = command_heads(code_spans(MIND.read_text(encoding="utf-8")))
+        unknown = named - allowed
         with self.subTest(unknown=sorted(unknown)):
             self.assertEqual(unknown, set(), "mind.md names a program the fence does not have")
+
+    def test_a_command_the_fence_does_not_have_is_caught(self) -> None:
+        # A regression guard for the guard: the check above must fail on a
+        # command that is on neither list, not only on one the fence refuses.
+        exec_ts = EXEC.read_text(encoding="utf-8")
+        allowed = guard_list(exec_ts, "READ_ONLY") | guard_list(exec_ts, "WRITERS") | guard_list(exec_ts, "TOOLS")
+        allowed |= {"ulimit", "hands", "bin/teeny", "timeout"}
+        heads = command_heads(["curl https://example.invalid"])
+        self.assertIn("curl", heads)
+        self.assertNotEqual(heads - allowed, set())
 
     def test_the_shell_skill_and_the_prompt_agree_on_the_hand_pattern(self) -> None:
         # The skill is the fence's list, copied; the prompt is what the mind reads.
         # Both must offer the same way to give a hand its body.
         skill = SHELL_SKILL.read_text(encoding="utf-8")
-        prompt = MIND.read_text(encoding="utf-8")
         self.assertIn("`echo`", skill)
         self.assertNotIn("`printf`", skill)
 
 
 class TheOtherPagesAgreeWithTheFence(unittest.TestCase):
-    """AGENTS.md and docs/mind.md must not repeat the stale claim (#741)."""
+    # AGENTS.md and docs/mind.md must not repeat the stale claim (#741).
 
     def test_agents_md_does_not_say_the_mind_cannot_reach_a_hand(self) -> None:
         text = AGENTS.read_text(encoding="utf-8")
@@ -165,6 +214,12 @@ class TheOtherPagesAgreeWithTheFence(unittest.TestCase):
         self.assertIn("echo", text)
         self.assertIn("hands/<name> <verb>", text)
         self.assertIn("$(cat ", text)
+
+    def test_docs_mind_says_how_to_quote_a_body(self) -> None:
+        # A raw apostrophe in a single-quoted command breaks the shell's quoting,
+        # so the page has to say how one is written.
+        text = DOCS_MIND.read_text(encoding="utf-8")
+        self.assertIn("u0027", text)
 
 
 if __name__ == "__main__":

@@ -243,7 +243,7 @@ bin/teeny fetch '{"url": "https://example.com/"}'  read one public page (FETCHES
 bin/teeny gh <verb> '<json>'                       GitHub: hands/gh whole, but ingest (see "Shipping")
 
 - It can run an open hand itself too, as `hands/<name> <verb>`, with the body
-  on stdin: `echo '<the JSON>' | hands/x post`. `library/shell.md` lists the
+  on stdin: `echo '<the JSON>' | hands/x post`, with every apostrophe inside the JSON written as `\u0027` and every line break as `\n` (a raw one breaks the quoting and the shell refuses the command). `library/shell.md` lists the
   programs its shell runs and the syntax it refuses, and it is the fence's own
   list; a hand's skill says what the hand takes. A body too long for one line
   goes to a file first, and the file is passed as the argument, as
