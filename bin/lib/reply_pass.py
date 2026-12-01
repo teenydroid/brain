@@ -187,12 +187,15 @@ def build() -> str:
         operator = render_operator(notes, strays)
     except Exception:  # fail open, like the rest of the block
         notes, operator = [], ""
+    waiting: int | None
     try:
         inbox, waiting = _inbox_pass()
-    except Exception as exc:  # fail open: the digest and the notes still go in
+    except Exception as exc:  # fail open: the operator's notes still go in
         print(f"reply-queue: {exc}", file=sys.stderr)
-        inbox, waiting = "", 0
-    digest = wake_digest.build(owed=len(notes) + waiting)
+        inbox, waiting = "", None
+    # With the inbox unread, how much waits is unknown: no digest, which
+    # would call the wake quiet, and no new record of the wake either.
+    digest = wake_digest.build(owed=len(notes) + waiting) if waiting is not None else ""
     return "\n\n".join(part for part in (operator, digest, inbox) if part)
 
 

@@ -30,8 +30,12 @@ stretch goes end, end, project, end, end, project.
 The last wake is state/wake/digest.json, outside the mind's home: the mind
 cannot move it. Everything under state/home/ is read without following a
 link (this runs outside any jail), and only names, times and the mind's own
-one-line `what` fields reach the block, cut short. It fails open: any error
-and the block simply has no digest.
+one-line `what` fields reach the block, cut short. A file that is there but
+cannot be read (a link, not a plain file, too big, not UTF-8) is named in the
+block as one to look at, never taken as empty, so it never makes a wake
+quiet. It fails open: any other error, the babysitter's ledger included, and
+the block has no digest and the last wake's record is left as it was, so
+nothing is skipped next time.
 """
 
 from __future__ import annotations
@@ -81,6 +85,7 @@ class Digest:
     soonest_until: str | None = None
     pr_activity: list[str] = field(default_factory=list)
     owed: int = 0
+    unreadable: list[str] = field(default_factory=list)
 
 
 def state_path() -> Path:
@@ -139,22 +144,31 @@ def _folder_fd(*steps: str) -> int | None:
     return fd
 
 
+class Unreadable(Exception):
+    """A file that is there but is not one the digest may read."""
+
+
 def _read(folder: int, name: str) -> str | None:
     """NAME in FOLDER as text, only a plain file of at most MAX_BYTES; never
-    through a link."""
+    through a link. None when there is no such file; Unreadable when there
+    is one the digest will not read, so it is never mistaken for empty.
+    O_NONBLOCK: a FIFO left there opens at once and is refused, instead of
+    holding the whole block until the core's timeout drops it."""
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=folder)
-    except OSError:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    except FileNotFoundError:
         return None
+    except OSError as exc:
+        raise Unreadable(name) from exc
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
-            return None
+            raise Unreadable(name)
         with os.fdopen(fd, "rb") as fh:
             fd = -1
             return fh.read(MAX_BYTES + 1).decode("utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Unreadable(name) from exc
     finally:
         if fd >= 0:
             os.close(fd)
@@ -274,42 +288,67 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
     new_notes = [n for n, mtime in notes.items() if n not in seen or mtime > float(seen.get(n) or 0)]
 
     folder = _folder_fd(*HOME)
-    checks_text = blocked_text = None
+    texts: dict[str, str | None] = {"CHECKS.md": None, "blocked.json": None}
+    unreadable: list[str] = []
     if folder is not None:
         try:
-            checks_text = _read(folder, "CHECKS.md")
-            blocked_text = _read(folder, "blocked.json")
+            for name in texts:
+                try:
+                    texts[name] = _read(folder, name)
+                except Unreadable:
+                    unreadable.append(f"notes/{name}")
         finally:
             os.close(folder)
+    checks_text, blocked_text = texts["CHECKS.md"], texts["blocked.json"]
     due = due_checks(checks_text, now) if checks_text else []
     unblocked, soonest = blocked(blocked_text, now) if blocked_text else ([], None)
-    try:
-        activity = pr_activity(since if since is not None else now - FIRST_LOOKBACK, now)
-    except Exception:  # noqa: BLE001  a ledger that is not there yet
-        activity = []
+    # No fallback: a ledger that cannot be read fails the digest (build), so
+    # the window is not moved past actions it never saw. connect() makes the
+    # tables, so a new box reads an empty ledger, not an error.
+    activity = pr_activity(since if since is not None else now - FIRST_LOOKBACK, now)
 
     if owed:
         kind = "owed"
-    elif new_notes or due or unblocked or activity:
+    elif new_notes or due or unblocked or activity or unreadable:
         kind = "work"
     else:
         kind = "quiet"
     streak = int(last.get("quiet_streak") or 0) + 1 if kind == "quiet" else 0
     digest = Digest(kind=kind, since=since, quiet_streak=streak, new_notes=new_notes, due_checks=due,
-                    unblocked=unblocked, soonest_until=soonest, pr_activity=activity, owed=owed)
+                    unblocked=unblocked, soonest_until=soonest, pr_activity=activity, owed=owed,
+                    unreadable=unreadable)
     # The wake told to start a project starts the count again, or every quiet
     # wake after the third would be a project wake too.
     record = {"at": now, "kind": kind, "quiet_streak": 0 if streak >= PROJECT_EVERY else streak, "inbox": notes}
     return digest, record
 
 
-def _listed(label: str, items: list[str]) -> str:
-    shown = ", ".join(items[:SHOWN]) + (f" and {len(items) - SHOWN} more" if len(items) > SHOWN else "")
-    return f"- {label}: {shown}"
+def _listed(label: str, items: list[str], shown: int = SHOWN) -> str:
+    if shown <= 0:
+        return f"- {label}: {len(items)}"
+    names = ", ".join(items[:shown]) + (f" and {len(items) - shown} more" if len(items) > shown else "")
+    return f"- {label}: {names}"
 
 
 def render(d: Digest, now: float, limit: int = MAX_CHARS) -> str:
-    """The block, cut to LIMIT characters at a line end."""
+    """The block within LIMIT characters. Names are shortened first (fewer
+    of each kind, then counts only), so every kind of change keeps its line;
+    only if even the counts do not fit is it cut at a line end."""
+    for shown in (SHOWN, 2, 1, 0):
+        text = "\n".join(_lines(d, now, shown))
+        if len(text) <= limit:
+            return text
+    out: list[str] = []
+    used = 0
+    for line in text.split("\n"):
+        if used + len(line) + 1 > limit:
+            break
+        out.append(line)
+        used += len(line) + 1
+    return "\n".join(out)
+
+
+def _lines(d: Digest, now: float, shown: int) -> list[str]:
     if d.since is None:
         head = "[since your last wake] No earlier wake on record, so everything below counts as new."
     else:
@@ -332,25 +371,20 @@ def render(d: Digest, now: float, limit: int = MAX_CHARS) -> str:
         if d.owed:
             lines.append(f"- waiting for you: {d.owed} (below)")
         if d.new_notes:
-            lines.append(_listed("new or changed in notes/inbox/", [_short(n) for n in d.new_notes]))
+            lines.append(_listed("new or changed in notes/inbox/", [_short(n) for n in d.new_notes], shown))
         if d.due_checks:
-            lines.append(_listed("checks due in notes/CHECKS.md", d.due_checks))
+            lines.append(_listed("checks due in notes/CHECKS.md", d.due_checks, shown))
         if d.unblocked:
-            lines.append(_listed("unblocked in notes/blocked.json", d.unblocked))
+            lines.append(_listed("unblocked in notes/blocked.json", d.unblocked, shown))
         if d.pr_activity:
-            lines.append(_listed("the babysitter on pull requests", d.pr_activity))
+            lines.append(_listed("the babysitter on pull requests", d.pr_activity, shown))
+        if d.unreadable:
+            lines.append(_listed("there but not readable by code, look yourself", d.unreadable, shown))
         if d.soonest_until:
             lines.append(f"Soonest still blocked until: {d.soonest_until}. Read only what is listed here.")
         else:
             lines.append("Read only what is listed here.")
-    out: list[str] = []
-    used = 0
-    for line in lines:
-        if used + len(line) + 1 > limit:
-            break
-        out.append(line)
-        used += len(line) + 1
-    return "\n".join(out)
+    return lines
 
 
 def build(owed: int) -> str:

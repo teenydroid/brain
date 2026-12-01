@@ -162,6 +162,33 @@ class Fences(Scratch):
         self.assertNotIn("leaked", text)
         self.assertNotIn("key.md", text)
 
+    def test_a_file_it_cannot_read_is_named_and_never_makes_the_wake_quiet(self):
+        self.wake(at=NOW - 3600)
+        (self.notes / "CHECKS.md").write_text("- pulse | every 1h | last 2020-01-01T00:00Z\n" + "x" * wd.MAX_BYTES)
+        (self.notes / "blocked.json").write_bytes(b"\xff\xfe not utf-8")
+        text = self.wake()
+        self.assertNotIn("Nothing new", text)
+        self.assertIn("look yourself: notes/CHECKS.md, notes/blocked.json", text)
+        self.assertEqual(wd.load_last()["quiet_streak"], 0)
+
+    def test_a_fifo_is_refused_without_waiting_for_a_writer(self):
+        import threading
+        os.mkfifo(self.notes / "CHECKS.md")
+        out = []
+        reader = threading.Thread(target=lambda: out.append(self.wake()), daemon=True)
+        reader.start()
+        reader.join(5)
+        self.assertFalse(reader.is_alive(), "the digest blocked on a FIFO")
+        self.assertIn("notes/CHECKS.md", out[0])
+
+    def test_a_ledger_it_cannot_read_leaves_the_digest_out_and_the_record_as_it_was(self):
+        from unittest import mock
+        self.wake(at=NOW - 3600)
+        before = wd.state_path().read_text()
+        with mock.patch.object(wd, "pr_activity", side_effect=RuntimeError("database is locked")):
+            self.assertEqual(self.wake(), "")
+        self.assertEqual(wd.state_path().read_text(), before, "the next wake still looks back to the last one it judged")
+
     def test_an_inbox_folder_that_is_a_link_is_not_read(self):
         (self.notes / "inbox" / "done").rmdir()
         (self.notes / "inbox").rmdir()
@@ -190,7 +217,26 @@ class Fences(Scratch):
                                                       for i in range(40)))
         text = self.wake(owed=7)
         self.assertLessEqual(len(text), wd.MAX_CHARS)
-        self.assertIn("and 36 more", text)
+        self.assertIn("more", text)
+
+    def test_long_names_never_push_a_kind_of_change_out_of_the_block(self):
+        # Long inbox, check and blocked names used to fill the cap and cut the
+        # babysitter's line, whose actions the next wake then never saw.
+        from teeny_hands.babysit import ledger
+        self.wake(at=NOW - 3600)
+        for i in range(6):
+            (self.notes / "inbox" / (f"n{i}-" + "x" * 150 + ".md")).write_text("x")
+        (self.notes / "CHECKS.md").write_text("".join(f"- {'c' * 200}{i} | every 1h | last 2020-01-01T00:00Z\n"
+                                                      for i in range(6)))
+        (self.notes / "blocked.json").write_text(json.dumps(
+            [{"what": "b" * 200 + str(i), "until": iso(NOW - 60)} for i in range(6)]))
+        os.environ["TEENY_NOW"] = str(int(NOW - 60))
+        ledger.record_action("self_merge", "teenydroid/brain", 718, "abc")
+        text = self.wake(owed=3)
+        self.assertLessEqual(len(text), wd.MAX_CHARS)
+        for line in ("waiting for you: 3", "notes/inbox/", "notes/CHECKS.md", "notes/blocked.json", "#718 self_merge",
+                     "Read only what is listed here."):
+            self.assertIn(line, text)
 
 
 if __name__ == "__main__":

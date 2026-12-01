@@ -72,8 +72,13 @@ long quiet stretch goes end, end, project, end, end, project. The last wake is k
 it. Under `state/home/` the digest never follows a link, and only names,
 times and the mind's own one-line `what` fields reach the block, at most
 800 characters (`WAKE_CONTEXT_CHARS` in `core/src/agents/guardrails.ts`
-counts it). It fails open: an error leaves the digest out and the rest of
-the block goes in.
+counts it); when the names do not fit, it lists fewer of them, then only
+counts, so every kind of change keeps its line. A file that is there but
+cannot be read (a link, a FIFO, too big, not UTF-8) is named as one to look
+at, never taken as empty, so it never makes a wake quiet. It fails open: an
+error, a babysitter ledger it cannot read, or an inbox pass that failed
+leaves the digest out, keeps the rest of the block, and leaves the last
+wake's record as it was, so the next wake still looks back that far.
 
 The digest tells the wake what changed. It does not bind it: a wake that
 reads everything anyway still can. A per-run tool budget set by the wake's
