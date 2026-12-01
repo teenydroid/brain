@@ -98,6 +98,8 @@ describe.skipIf(python === undefined)("playbook.py parity", () => {
       "input-no-such-hand": '+++\ndescription = "x"\noutput = "none"\n[[inputs]]\nrun = "hands/nope read"\n+++\ngo',
       "input-quote": '+++\ndescription = "x"\noutput = "none"\n[[inputs]]\nrun = "hands/x \\"open"\n+++\ngo',
       "input-bell": '+++\ndescription = "x"\noutput = "none"\n[[inputs]]\nrun = "ls \\u0007"\n+++\ngo',
+      "input-del-c1-spaces": '+++\ndescription = "x"\noutput = "none"\n[[inputs]]\nrun = "ls \\u007f\\u0085\\u00a0\\u00ad\\u200b\\u2028 caf\\u00e9 \\U0001F600"\n+++\ngo',
+      "input-private-use-quote": '+++\ndescription = "x"\noutput = "none"\n[[inputs]]\nrun = "ls it\'s \\ue000 \\U000F0000 \\u0001"\n+++\ngo',
       "input-backslash": '+++\ndescription = "x"\noutput = "none"\n[[inputs]]\nrun = "hands/x trailing\\\\"\n+++\ngo',
       "input-money": '+++\ndescription = "x"\noutput = "none"\n[[inputs]]\nrun = "hands/wallet"\n+++\ngo',
       "input-secret": '+++\ndescription = "x"\noutput = "none"\n[[inputs]]\nrun = "hands/keychain get"\n+++\ngo',
