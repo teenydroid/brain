@@ -16,7 +16,7 @@ from unittest import mock
 
 from .support import HOUR, MINUTE, T0, Guard, Scratch, me, shout
 from teeny_hands import hand
-from teeny_hands.x import posting_rules, publish
+from teeny_hands.x import dms, mentions, posting_rules, publish
 from teeny_hands.x.client import XError
 
 
@@ -869,6 +869,61 @@ class OutwardTest(Posting):
             publish.post({"text": "kept the same layer", "quote_of": "557"})
         self.assertEqual(caught.exception.detail["rule"], "target")
         self.assertEqual(self.posted(), [])
+
+
+class CommunityQuoteTest(Posting):
+    """2026-12-01: my mind quoted trending news (a quantum-crypto story, a lab
+    CEO) as growth moves. A quote of somebody else's post now goes out only
+    when they have talked to me: a mention, or a DM they wrote (rule:
+    community). The rule holds in the hand, whoever calls it."""
+
+    settings = {"QUOTE_MIN_GAP_HOURS": "0", "QUOTE_AFTER_POST_MINUTES": "0", "X_QUOTES_MAX_PER_DAY": "12",
+                "X_QUOTE_COMMUNITY_ONLY": "1"}
+
+    def mention_from(self, author_id: str, username: str) -> None:
+        conn = hand.db()
+        conn.executescript(mentions.SCHEMA)
+        conn.execute("INSERT INTO x_mentions (id, author_id, author_username, text, post, status, seen_at, updated_at)"
+                     " VALUES (?, ?, ?, 'gm teeny', '{}', 'answered', 0, 0)", (f"m{author_id}", author_id, username))
+        conn.commit()
+
+    def test_a_quote_of_a_stranger_in_the_news_is_refused_and_nothing_goes_out(self):
+        with self.assertRaises(hand.Refused) as caught:
+            publish.post({"text": "a quantum attack with a galactic-sized catch", "quote_of": "555"})
+        self.assertEqual((caught.exception.detail["rule"], caught.exception.detail["author_id"]), ("community", "42"))
+        self.assertIn("@builder", caught.exception.reason)
+        self.assertEqual(self.posted(), [])
+
+    def test_refused_as_a_rehearsal_too(self):
+        self.configure(DRY_RUN="1")
+        with self.assertRaises(hand.Refused) as caught:
+            publish.post({"text": "a quantum attack with a galactic-sized catch", "quote_of": "555"})
+        self.assertEqual(caught.exception.detail["rule"], "community")
+
+    def test_someone_who_mentioned_me_may_be_quoted(self):
+        self.mention_from("42", "builder")
+        publish.post({"text": "you said it first and you said it to me", "quote_of": "555"})
+        self.assertEqual(len(self.posted()), 1)
+
+    def test_someone_who_wrote_me_a_dm_may_be_quoted(self):
+        conn = hand.db()
+        conn.executescript(dms.SCHEMA)
+        conn.execute("INSERT INTO x_dm_conversations (conversation_id, participant_id, handle, first_seen, last_inbound_at)"
+                     " VALUES ('c1', '42', 'builder', 0, 1)")
+        conn.commit()
+        publish.post({"text": "you told me this in private, now everyone gets it", "quote_of": "555"})
+        self.assertEqual(len(self.posted()), 1)
+
+    def test_my_own_post_may_always_be_quoted(self):
+        self.quotable("556", "1000", "teenydroid", "my own post")
+        publish.post({"text": "this one aged well", "quote_of": "556"})
+        self.assertEqual(len(self.posted()), 1)
+
+    def test_it_is_on_unless_switched_off(self):
+        self.configure(X_QUOTE_COMMUNITY_ONLY=None)
+        self.assertTrue(posting_rules.community_only())
+        self.configure(X_QUOTE_COMMUNITY_ONLY="0")
+        self.assertFalse(posting_rules.community_only())
 
 
 class PeerRotationTest(Posting):
