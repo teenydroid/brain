@@ -128,7 +128,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import tomllib
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
@@ -302,7 +301,9 @@ def studio_jobs_enabled() -> bool:
     pinned = ROOT / "evals" / "cron.pinned.toml"
     try:
         jobs = cron_policy.load(cron, pinned if pinned.is_file() else None)
-    except (cron_policy.PolicyError, OSError, tomllib.TOMLDecodeError):
+    except Exception:  # noqa: BLE001
+        # A cron that will not parse (wrong shape included) is one this pitch
+        # cannot trust: refuse it, never fail the beat's other intents.
         return False
     return any(job.get("enabled") and str(job.get("command") or "").split()[:1] == ["bin/studio"] for job in jobs)
 

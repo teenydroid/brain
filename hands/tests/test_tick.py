@@ -155,7 +155,7 @@ class TickTest(unittest.TestCase):
         for key in ("DRY_RUN", "FAKE_TURN_FAIL", "FAKE_TURN_SLEEP", "TEENY_MIND_THREAD", "TEENY_MIND_LEARN", "FAKE_FEED",
                     "FAKE_REFUSALS_X", "FAKE_REFUSALS_MOLTBOOK", "FAKE_REFUSALS_MAIL", "FAKE_REFUSALS_TELEGRAM",
                     "FAKE_REFUSALS_GH", "TEENY_TICK_BUDGET_SECS", "FAKE_GUARD_HOLD", "TEENY_BORN", "FAKE_UPLOAD_FAIL", "FAKE_CLARITY",
-                    "STUDIO"):
+                    "STUDIO", "TEENY_BRAIN", "OPENHUMAN_WORKSPACE"):
             os.environ.pop(key, None)
         hand._ENV_CACHE = None
         self.answer({"thought": "", "intents": []})
@@ -3010,6 +3010,21 @@ class TickTest(unittest.TestCase):
             got = self.tick()
         self.assertEqual([r["status"] for r in got["results"]], ["done"])
         self.assertEqual([r["text"] for r in self.filed()], ["an idea for the other workspace"])
+
+    def test_a_cron_of_the_wrong_shape_refuses_the_pitch_and_the_beat_goes_on(self):
+        # Valid TOML whose `jobs` is not a table: the loader raises something
+        # outside its own PolicyError. The pitch is refused; the next intent runs.
+        self.studio(True)
+        (self.root / "brain" / "cron.toml").write_text('jobs = "oops"\n')
+        stimuli.add("x", "mention", "1", "gm")
+        self.answer({"thought": "", "intents": [
+            {"do": "pitch_x", "text": "an idea nobody will read"},
+            {"do": "journal", "text": "still here"},
+        ]})
+        got = self.tick()
+        self.assertEqual(got["results"][0]["status"], "refused")
+        self.assertEqual(len(got["results"]), 2)
+        self.assertEqual(self.filed(), [])
 
     def test_with_a_studio_job_enabled_a_pitch_is_filed_as_before(self):
         self.studio(True)
