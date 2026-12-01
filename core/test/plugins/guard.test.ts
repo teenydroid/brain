@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { countMarks } from "../../plugins/teeny-guardrails/exec.js";
+import { Guardrails, type TurnEnd } from "../../plugins/teeny-guardrails/guard.js";
 import { describe, expect, it } from "vitest";
-import { blocked, link, makeFixture, rewritten } from "./fixture.js";
+import { blocked, link, makeFixture, rewritten, type Fixture } from "./fixture.js";
 
 describe("file tools", () => {
   it("read, write and edit judge every path they carry, and run on the absolute path that was judged", async () => {
@@ -423,5 +424,124 @@ describe("a call repeated in a row", () => {
     const f = makeFixture();
     expect(f.agent("mind").repeatLimit).toBeUndefined();
     for (let i = 0; i < 10; i++) expect(blocked(await f.call("mind", "tool_search", { query: "x" }, { runId: "rep-4" }))).toBeUndefined();
+  });
+
+  // A stand-in for the tool OpenClaw would run: it runs only when the guard does not refuse.
+  function drive(guard: Guardrails, runId: string) {
+    const reached: Record<string, unknown>[] = [];
+    const call = async (params: Record<string, unknown> = { path: "pr.json" }) => {
+      const d = await guard.beforeToolCall({ toolName: "read", params }, { agentId: "babysitter", sessionKey: "agent:babysitter:t", runId });
+      if (!blocked(d)) reached.push(params);
+      return d;
+    };
+    return { call, reached };
+  }
+
+  function loopLines(f: Fixture): unknown[] {
+    return readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  }
+
+  it("aborts the turn once a loop is detected, and nothing after that verdict reaches the tool", async () => {
+    const f = makeFixture();
+    const aborts: TurnEnd[] = [];
+    const sessions: TurnEnd[] = [];
+    const guard = new Guardrails(f.policy, {
+      abortTurn: (turn) => {
+        aborts.push(turn);
+        return true;
+      },
+      endSession: (turn) => {
+        sessions.push(turn);
+      },
+    });
+    const run = drive(guard, "rep-abort");
+    for (let i = 0; i < 4; i++) await run.call();
+    // the third and fourth are the "change it or stop" refusals: the turn is still going
+    expect(aborts).toEqual([]);
+    expect(sessions).toEqual([]);
+    expect(blocked(await run.call())).toMatch(/ends here as a loop/);
+    expect(aborts).toEqual([
+      expect.objectContaining({ agentId: "babysitter", sessionKey: "agent:babysitter:t", runId: "rep-abort", reason: expect.stringMatching(/ends here as a loop/) }),
+    ]);
+    expect(sessions).toEqual([]);
+    // the two calls before the repeat limit are the only ones that reach the tool
+    expect(run.reached).toHaveLength(2);
+    for (let i = 0; i < 4; i++) expect(blocked(await run.call())).toMatch(/ended as a loop/);
+    expect(aborts).toHaveLength(1);
+    expect(sessions).toEqual([]);
+    expect(run.reached).toHaveLength(2);
+    expect(loopLines(f)).toEqual([expect.objectContaining({ agent: "babysitter", run: "rep-abort", status: "loop", tool: "read", calls: 5 })]);
+  });
+
+  it("ends the session once, on the first refusal after the verdict, when the host has no abort", async () => {
+    const f = makeFixture();
+    const sessions: TurnEnd[] = [];
+    const guard = new Guardrails(f.policy, {
+      endSession: (turn) => {
+        sessions.push(turn);
+      },
+    });
+    const run = drive(guard, "rep-fallback");
+    for (let i = 0; i < 4; i++) await run.call();
+    expect(blocked(await run.call())).toMatch(/ends here as a loop/);
+    expect(sessions).toEqual([]);
+    expect(run.reached).toHaveLength(2);
+    expect(blocked(await run.call())).toMatch(/ended as a loop/);
+    expect(sessions).toEqual([
+      expect.objectContaining({ agentId: "babysitter", sessionKey: "agent:babysitter:t", runId: "rep-fallback", reason: expect.stringMatching(/ended as a loop/) }),
+    ]);
+    for (let i = 0; i < 3; i++) expect(blocked(await run.call())).toMatch(/ended as a loop/);
+    expect(sessions).toHaveLength(1);
+    expect(run.reached).toHaveLength(2);
+    expect(loopLines(f)).toHaveLength(1);
+  });
+
+  it("ends the session once when the host's abort cannot be issued", async () => {
+    const f = makeFixture();
+    const aborts: TurnEnd[] = [];
+    const sessions: TurnEnd[] = [];
+    const guard = new Guardrails(f.policy, {
+      abortTurn: (turn) => {
+        aborts.push(turn);
+        return false;
+      },
+      endSession: (turn) => {
+        sessions.push(turn);
+        return false;
+      },
+    });
+    const run = drive(guard, "rep-declined");
+    for (let i = 0; i < 4; i++) await run.call();
+    expect(blocked(await run.call())).toMatch(/ends here as a loop/);
+    expect(aborts).toHaveLength(1);
+    expect(sessions).toEqual([]);
+    expect(blocked(await run.call())).toMatch(/ended as a loop/);
+    expect(sessions).toHaveLength(1);
+    for (let i = 0; i < 3; i++) expect(blocked(await run.call())).toMatch(/ended as a loop/);
+    expect(aborts).toHaveLength(1);
+    expect(sessions).toHaveLength(1);
+    expect(run.reached).toHaveLength(2);
+    expect(loopLines(f)).toHaveLength(1);
+  });
+
+  it("ends the session on the next refusal when an issued abort is declined", async () => {
+    const f = makeFixture();
+    const sessions: TurnEnd[] = [];
+    const guard = new Guardrails(f.policy, {
+      abortTurn: async () => false,
+      endSession: (turn) => {
+        sessions.push(turn);
+      },
+    });
+    const run = drive(guard, "rep-late");
+    for (let i = 0; i < 4; i++) await run.call();
+    expect(blocked(await run.call())).toMatch(/ends here as a loop/);
+    expect(sessions).toEqual([]);
+    expect(blocked(await run.call())).toMatch(/ended as a loop/);
+    expect(sessions).toEqual([expect.objectContaining({ agentId: "babysitter", runId: "rep-late", reason: expect.stringMatching(/ended as a loop/) })]);
+    expect(blocked(await run.call())).toMatch(/ended as a loop/);
+    expect(sessions).toHaveLength(1);
+    expect(run.reached).toHaveLength(2);
+    expect(loopLines(f)).toHaveLength(1);
   });
 });

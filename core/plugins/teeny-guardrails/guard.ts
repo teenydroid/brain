@@ -1,7 +1,11 @@
 // Every rule on one tool call, in one place, so the hook in index.ts is a thin
 // shell and the rules are testable without a Gateway. The plugin can only
 // refuse a call or narrow it (an absolute program path, a typed password); it
-// never adds a tool, a path, a program or an environment variable.
+// never adds a tool, a path, a program or an environment variable. A detected
+// loop also stops the turn. before_tool_call's result has no abort field
+// (params, block, blockReason, requireApproval), so the stop is a side effect:
+// the host aborts the chat run, or, when that cannot be issued, ends the
+// session on the next refusal.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { checkPath, expandHome, type PathRules } from "./paths.js";
@@ -75,11 +79,29 @@ function stable(v: unknown): string {
 
 const refuse = (why: string): Decision => ({ block: true, blockReason: `teeny-guardrails: ${why}` });
 
+/** What the host is asked to stop, and why. */
+export interface TurnEnd {
+  agentId: string;
+  sessionKey?: string;
+  runId?: string;
+  reason: string;
+}
+
 export interface GuardDeps {
   fill?: (program: string, host: string) => Promise<string>;
   liveUrl?: (profile: string, targetId: string | undefined) => Promise<string>;
   /** The clock, for the native playbooks' UTC day. */
   now?: () => number;
+  /**
+   * Abort this turn. Return false when it could not be issued. A returned promise is not awaited:
+   * the host's abort waits for this hook, and waiting here would deadlock.
+   */
+  abortTurn?: (turn: TurnEnd) => void | boolean | Promise<void | boolean>;
+  /**
+   * End the session. Used once, on the first refusal after a loop verdict, when the turn was not aborted.
+   * Same return as `abortTurn`.
+   */
+  endSession?: (turn: TurnEnd) => void | boolean | Promise<void | boolean>;
 }
 
 export class Guardrails {
@@ -88,6 +110,8 @@ export class Guardrails {
   private readonly repeats = new Map<string, { sig: string; n: number }>();
   /** Runs that ended as a `loop`: every further call is refused. */
   private readonly looped = new Set<string>();
+  /** Runs whose turn was aborted, or whose session end was already asked for. One stop per loop. */
+  private readonly stopped = new Set<string>();
   /** Replies sent so far by each run (the same key as `runs`), against AgentPolicy.replyCaps. */
   private readonly replies = new Map<string, { x: number; mail: number }>();
   /** Runs given an inbox-pass block, and how many mentions or mail each marked as not worth an answer. */
@@ -155,6 +179,7 @@ export class Guardrails {
       if (id === undefined) continue;
       this.repeats.delete(`${agent.id}|${id}`);
       this.looped.delete(`${agent.id}|${id}`);
+      this.stopped.delete(`${agent.id}|${id}`);
     }
     if (agent.replyCaps) this.recordPass(agent, this.runKeyOf(agent, full), full);
     if (!agent.exec?.native) return;
@@ -175,14 +200,21 @@ export class Guardrails {
 
   /**
    * A call identical to the run's last one (same tool, same arguments) is counted. The repeat_limit-th is refused
-   * with a message to change it or stop; two more ends the run as a `loop`, which is recorded to
-   * state/mind/loops.jsonl and refuses every call after it. A different call resets the count. Counted whether or
-   * not the call is then allowed, so a refused repeat still counts. Only for an agent that sets repeat_limit.
+   * with a message to change it or stop; two more ends the run as a `loop`, which is recorded once to
+   * state/mind/loops.jsonl and refuses every call after it. The verdict aborts the turn. When that abort cannot
+   * be issued, the first refused call after it ends the session, once. A different call resets the count. Counted
+   * whether or not the call is then allowed, so a refused repeat still counts. Only for an agent that sets
+   * repeat_limit.
    */
-  private repeated(agent: AgentPolicy, key: string, tool: string, params: Record<string, unknown>): string | undefined {
+  private repeated(agent: AgentPolicy, key: string, tool: string, params: Record<string, unknown>, ctx: ToolContext, event: ToolEvent): string | undefined {
     const limit = agent.repeatLimit;
     if (limit === undefined) return undefined;
-    if (this.looped.has(key)) return `this run ended as a loop on ${agent.id}; end the run`;
+    if (this.looped.has(key)) {
+      const reason = `this run ended as a loop on ${agent.id}; end the run`;
+      // the verdict already tried to abort. this is the one refusal that follows it.
+      if (!this.stopped.has(key)) this.arm(this.deps.endSession, this.turnOf(agent, ctx, event, reason), key, true);
+      return reason;
+    }
     const sig = `${tool}\0${stable(params)}`;
     const last = this.repeats.get(key);
     const n = last && last.sig === sig ? last.n + 1 : 1;
@@ -199,10 +231,60 @@ export class Guardrails {
         if (oldest !== undefined) this.looped.delete(oldest);
       }
       this.recordLoop(agent, key, tool, n);
-      return `you have made this exact ${tool} call ${n} times in a row; the run ends here as a loop`;
+      const reason = `you have made this exact ${tool} call ${n} times in a row; the run ends here as a loop`;
+      this.arm(this.deps.abortTurn, this.turnOf(agent, ctx, event, reason), key, false);
+      return reason;
     }
     if (n >= limit) return `you have made this exact ${tool} call ${n} times in a row; change it or stop`;
     return undefined;
+  }
+
+  private turnOf(agent: AgentPolicy, ctx: ToolContext, event: ToolEvent, reason: string): TurnEnd {
+    const runId = ctx.runId ?? event.runId;
+    return { agentId: agent.id, ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(runId ? { runId } : {}), reason };
+  }
+
+  private markStopped(key: string): void {
+    this.stopped.add(key);
+    if (this.stopped.size > MAX_RUNS_KEPT) {
+      const oldest = this.stopped.values().next().value;
+      if (oldest !== undefined) this.stopped.delete(oldest);
+    }
+  }
+
+  /**
+   * Ask the host to stop this run. The promise, when there is one, is not awaited: aborting this run waits for
+   * the hook that is asking, and waiting here would deadlock. `once` records the ask even when the host declines,
+   * so a session is ended a single time. An abort that later declines is forgotten, and the next refusal ends
+   * the session instead.
+   */
+  private arm(fn: ((turn: TurnEnd) => void | boolean | Promise<void | boolean>) | undefined, turn: TurnEnd, key: string, once: boolean): void {
+    if (!fn) {
+      if (once) this.markStopped(key);
+      return;
+    }
+    let result: void | boolean | Promise<void | boolean>;
+    try {
+      result = fn(turn);
+    } catch {
+      if (once) this.markStopped(key);
+      return;
+    }
+    if (result !== null && typeof result === "object" && typeof result.then === "function") {
+      this.markStopped(key);
+      if (!once) {
+        void result.then(
+          (issued) => {
+            if (issued === false) this.stopped.delete(key);
+          },
+          () => {
+            this.stopped.delete(key);
+          },
+        );
+      }
+      return;
+    }
+    if (result !== false || once) this.markStopped(key);
   }
 
   /** The loop, one line to state/mind/loops.jsonl. Best effort: a record that cannot be written never stops a run. */
@@ -228,7 +310,7 @@ export class Guardrails {
     const runKey = this.runKeyOf(agent, ctx, event);
     const budget = this.spent(agent, runKey);
     if (budget.over) return refuse(`this run has made its ${agent.maxToolCalls} tool calls (the budget for ${agent.id}); end the run`);
-    const again = this.repeated(agent, runKey, tool, event.params ?? {});
+    const again = this.repeated(agent, runKey, tool, event.params ?? {}, ctx, event);
     if (again) return refuse(again);
     // A native playbook runs one at a time: the first call of a run takes its lock (the same one bin/act takes).
     const native = agent.exec?.native;

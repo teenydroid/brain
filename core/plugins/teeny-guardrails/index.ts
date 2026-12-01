@@ -16,11 +16,51 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { keepPagePicture, maskSecrets, PICTURED_ACTIONS, picturePaths, savePicture } from "./browser.js";
-import { Guardrails } from "./guard.js";
+import { Guardrails, type TurnEnd } from "./guard.js";
 import { parsePolicy } from "./policy.js";
 import { threadContext, wakeContext } from "./wake.js";
 
 export const PLUGIN_ID = "teeny-guardrails";
+
+/**
+ * Ask the Gateway to stop, and do not wait for it. `chat.abort` cancels the chat run
+ * (docs/plugins/sdk-runtime/gateway-and-nodes.md: `{ sessionKey, runId? }`). `sessions.abort`
+ * ends the session (`{ key, runId? }`). `api.runtime.gateway.request` is the plugin runtime's
+ * dispatch. A promise that rejects, or a call that throws, means the host did not take the stop.
+ */
+function gatewayStop(
+  api: { runtime?: { gateway?: { request?: (method: string, params?: Record<string, unknown>) => Promise<unknown> } }; logger: { warn: (line: string) => void } },
+  method: "chat.abort" | "sessions.abort",
+  turn: TurnEnd,
+): boolean | Promise<boolean> {
+  const gateway = api.runtime?.gateway;
+  if (!gateway || typeof gateway.request !== "function") return false;
+  const params: Record<string, unknown> = {};
+  if (method === "chat.abort") {
+    if (!turn.sessionKey) return turn.runId ? gatewayStop(api, "sessions.abort", turn) : false;
+    params.sessionKey = turn.sessionKey;
+    if (turn.runId) params.runId = turn.runId;
+  } else if (turn.sessionKey) {
+    params.key = turn.sessionKey;
+    if (turn.runId) params.runId = turn.runId;
+  } else if (turn.runId) {
+    params.runId = turn.runId;
+  } else {
+    return false;
+  }
+  try {
+    return gateway.request(method, params).then(
+      () => true,
+      (err: unknown) => {
+        api.logger.warn(`teeny-guardrails: could not ${method}: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      },
+    );
+  } catch (err) {
+    api.logger.warn(`teeny-guardrails: could not ${method}: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
 
 export default definePluginEntry({
   id: PLUGIN_ID,
@@ -30,7 +70,11 @@ export default definePluginEntry({
     let guard: Guardrails | undefined;
     let problem: string | undefined;
     try {
-      guard = new Guardrails(parsePolicy(api.pluginConfig));
+      guard = new Guardrails(parsePolicy(api.pluginConfig), {
+        // a loop aborts the chat run. when the host cannot take that, the next refusal ends the session.
+        abortTurn: (turn) => gatewayStop(api, "chat.abort", turn),
+        endSession: (turn) => gatewayStop(api, "sessions.abort", turn),
+      });
     } catch (e) {
       problem = (e as Error).message;
       api.logger.error(`teeny-guardrails: ${problem}; every tool call will be blocked`);

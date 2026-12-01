@@ -96,6 +96,75 @@ describe("the plugin", () => {
     expect(() => parsePolicy({ policy: { ...raw, agents: undefined } })).toThrow(/agents/);
   });
 
+  it("aborts the chat run once a loop is detected, and does not ask again", async () => {
+    const f = makeFixture();
+    const requests: { method: string; params?: Record<string, unknown> }[] = [];
+    const hooks = new Map<string, { handler: Handler }>();
+    const api = {
+      pluginConfig: { policy: JSON.parse(JSON.stringify(f.policy)) },
+      registrationMode: "full",
+      logger: { error: () => undefined, warn: () => undefined, info: () => undefined, debug: () => undefined },
+      runtime: {
+        gateway: {
+          request: async (method: string, params?: Record<string, unknown>) => {
+            requests.push({ method, params });
+            return { ok: true };
+          },
+        },
+      },
+      on: (name: string, handler: Handler) => hooks.set(name, { handler }),
+    };
+    (plugin as unknown as { register: (a: unknown) => void }).register(api);
+    const hook = hooks.get("before_tool_call")?.handler as Handler;
+    const ctx = { agentId: "babysitter", sessionKey: "agent:babysitter:t", runId: "loop-1" };
+    const reached: unknown[] = [];
+    for (let i = 0; i < 5; i++) {
+      const decision = await hook({ toolName: "read", params: { path: "pr.json" } }, ctx);
+      const blocked = decision !== null && typeof decision === "object" && "block" in decision && (decision as { block?: boolean }).block === true;
+      if (!blocked) reached.push(decision);
+    }
+    expect(requests).toEqual([{ method: "chat.abort", params: { sessionKey: "agent:babysitter:t", runId: "loop-1" } }]);
+    expect(reached).toHaveLength(2);
+    const again = await hook({ toolName: "read", params: { path: "other.json" } }, ctx);
+    expect(again).toMatchObject({ block: true, blockReason: expect.stringMatching(/ended as a loop/) });
+    expect(requests).toHaveLength(1);
+    const lines = readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim().split("\n");
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({ agent: "babysitter", run: "loop-1", status: "loop", tool: "read", calls: 5 });
+  });
+
+  it("ends the session on the next refusal when the host rejects the abort", async () => {
+    const f = makeFixture();
+    const requests: { method: string; params?: Record<string, unknown> }[] = [];
+    const hooks = new Map<string, { handler: Handler }>();
+    const api = {
+      pluginConfig: { policy: JSON.parse(JSON.stringify(f.policy)) },
+      registrationMode: "full",
+      logger: { error: () => undefined, warn: () => undefined, info: () => undefined, debug: () => undefined },
+      runtime: {
+        gateway: {
+          request: (method: string, params?: Record<string, unknown>) => {
+            requests.push({ method, params });
+            throw new Error("not a trusted plugin");
+          },
+        },
+      },
+      on: (name: string, handler: Handler) => hooks.set(name, { handler }),
+    };
+    (plugin as unknown as { register: (a: unknown) => void }).register(api);
+    const hook = hooks.get("before_tool_call")?.handler as Handler;
+    const ctx = { agentId: "babysitter", sessionKey: "agent:babysitter:t", runId: "loop-2" };
+    for (let i = 0; i < 5; i++) await hook({ toolName: "read", params: { path: "pr.json" } }, ctx);
+    expect(requests.map((r) => r.method)).toEqual(["chat.abort"]);
+    await hook({ toolName: "read", params: { path: "pr.json" } }, ctx);
+    expect(requests.map((r) => r.method)).toEqual(["chat.abort", "sessions.abort"]);
+    expect(requests[1]?.params).toEqual({ key: "agent:babysitter:t", runId: "loop-2" });
+    await hook({ toolName: "read", params: { path: "pr.json" } }, ctx);
+    expect(requests).toHaveLength(2);
+    const lines = readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim().split("\n");
+    expect(lines).toHaveLength(1);
+  });
+
   it("masks a typed password in what is persisted", async () => {
     const f = makeFixture({ fill: async () => "pw-fake-123", liveUrl: async () => "https://example.org/" });
     const { hooks } = register({ policy: JSON.parse(JSON.stringify(f.policy)) });
