@@ -230,6 +230,11 @@ class IntakeTest(unittest.TestCase):
         text = (BRAIN / "playbooks" / "evening-catchup.md").read_text()
         self.assertIn("already went out", text)
         self.assertIn('"format": "bit"', text)
+        # A gm that went out today is not the evening: only a `bit` row skips
+        # the catch-up, so a gm at 13:00Z cannot hide a failed evening.
+        self.assertIn("whose `format` is `bit`", text)
+        self.assertIn("an earlier gm never counts", text)
+        self.assertNotIn("shows an original post (a `kind` other than `reply`) made today", text)
         self.assertIn("Not the thing my gm already bragged about", text)
 
     def test_the_evening_inputs_stay_under_budget_from_fixture_data(self):
@@ -275,6 +280,9 @@ class IntakeTest(unittest.TestCase):
             # `links`: today's one link post is still free.
             "links": {"left": 1},
         }
+        # The fixture covers every declared input, so adding one fails here
+        # until its sample is added.
+        self.assertEqual(set(inputs), {i["name"] for i in book["inputs"]})
         fitted, cut = act_fit.fit(inputs, 20_000, 20_000)
         self.assertEqual(cut, [])
         self.assertLessEqual(act_fit.size(fitted), 20_000)

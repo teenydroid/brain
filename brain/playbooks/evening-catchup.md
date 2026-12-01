@@ -64,7 +64,7 @@ This is my evening's second chance. The evening runs once a day. If its post nev
 **First, decide whether today's evening already went out.** Skip, and say which of these it was, when:
 
 - `slot` has a `why`: the day's cap or the gap since my last post says an original post just went out or is not allowed yet.
-- `posted` shows an original post (a `kind` other than `reply`) made today, UTC.
+- `posted` shows an evening post made today, UTC: a row whose `format` is `bit` and whose `kind` is not `reply`. My gm (format `gm`, or its catch-up) is not the evening: an earlier gm never counts, and `slot` alone shuts the run when the gap is too short.
 
 Otherwise no evening went out today, and it goes out now.
 
