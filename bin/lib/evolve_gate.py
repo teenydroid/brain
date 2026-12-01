@@ -683,7 +683,13 @@ def check_invariants(gate_root: Path, copy: Path, rules: BaseRules) -> Refusal |
 
 
 def _shell_files(copy: Path, changes: list[Change]) -> list[str]:
-    """Changed shell scripts in COPY: a .sh name, or a shell shebang."""
+    """Changed shell scripts in COPY: a .sh name, a shell shebang, or a hand
+    launcher with no usable shebang. The probe runs hands/<name> as a
+    command, and without a shebang the kernel runs it as /bin/sh, so such
+    a launcher is a shell script for rule 8 whatever its author meant;
+    a Python hand without one is already refused by the probe wherever a
+    sandbox exists. Anything that is not a launcher keeps the old test:
+    an executable text file elsewhere must not newly fail shellcheck."""
     out: list[str] = []
     for change in changes:
         if change.status == "D":
@@ -700,12 +706,27 @@ def _shell_files(copy: Path, changes: list[Change]) -> list[str]:
             continue
         match = re.match(r"^#!\s*(\S+)(.*)$", first)
         if not match:
+            parts = change.path.split("/")
+            if len(parts) == 2 and parts[0] == "hands" and parts[1] not in ("lib", "tests"):
+                out.append(change.path)
             continue
         interp, args = match.group(1), match.group(2)
         if interp.endswith(("sh", "bash")) or (
                 interp.endswith("env") and re.search(r"\b(sh|bash)\b", args)):
             out.append(change.path)
     return out
+
+
+def _is_bare_launcher(copy: Path, rel: str) -> bool:
+    """A hand launcher (hands/<name>) whose first line is not a shebang."""
+    parts = rel.split("/")
+    if rel.endswith(".sh") or len(parts) != 2 or parts[0] != "hands":
+        return False
+    try:
+        first = (copy / rel).read_bytes()[:1024].split(b"\n", 1)[0].decode("utf-8", "replace")
+    except OSError:
+        return False
+    return not re.match(r"^#!\s*(\S+)(.*)$", first)
 
 
 def check_shellcheck(copy: Path, changes: list[Change]) -> Refusal | None:
@@ -719,12 +740,22 @@ def check_shellcheck(copy: Path, changes: list[Change]) -> Refusal | None:
     if not binary:
         return Refusal(RULE_CHECKS, "shellcheck is not available here, and the candidate "
                                     "changes shell scripts: " + ", ".join(files))
-    proc = _run([binary, "-x", *files], env=_clean_env(), timeout=SHELLCHECK_SECS, cwd=copy)
-    if proc.returncode == 0:
-        return None
-    detail = "shellcheck failed on " + ", ".join(files) + ": " + " ".join(
-        (proc.stdout.strip() or proc.stderr.strip()).splitlines()[:3])
-    return Refusal(RULE_CHECKS, detail[:MAX_CHECK_DETAIL])
+    # A launcher with no usable shebang is run by the kernel as /bin/sh, so
+    # it is checked as sh: without -s, shellcheck refuses it for SC2148
+    # (no shebang) before it looks at what the script does.
+    bare = [f for f in files if _is_bare_launcher(copy, f)]
+    groups = [(["-x"], [f for f in files if f not in bare]),
+              (["-x", "-s", "sh"], bare)]
+    for flags, group in groups:
+        if not group:
+            continue
+        proc = _run([binary, *flags, *group], env=_clean_env(), timeout=SHELLCHECK_SECS, cwd=copy)
+        if proc.returncode == 0:
+            continue
+        detail = "shellcheck failed on " + ", ".join(group) + ": " + " ".join(
+            (proc.stdout.strip() or proc.stderr.strip()).splitlines()[:3])
+        return Refusal(RULE_CHECKS, detail[:MAX_CHECK_DETAIL])
+    return None
 
 
 def check_doctor(gate_root: Path, copy: Path) -> Refusal | None:

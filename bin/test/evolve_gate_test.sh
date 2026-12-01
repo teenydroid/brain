@@ -274,6 +274,62 @@ if __name__ == "__main__":
     unittest.main()
 EOF
 }
+hand_bare() {
+  cat >"$fx/hands/bare" <<'EOF'
+msg='{"ok": true}'
+echo $msg
+EOF
+  chmod +x "$fx/hands/bare"
+  cat >"$fx/hands/tests/test_bare.py" <<'EOF'
+"""hands/tests/test_bare.py: the bare hand prints one JSON object."""
+import json
+import subprocess
+import unittest
+from pathlib import Path
+
+HAND = Path(__file__).resolve().parents[1] / "bare"
+
+class TestBare(unittest.TestCase):
+    def test_one_object(self):
+        proc = subprocess.run(["sh", str(HAND)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 0)
+        out = json.loads(proc.stdout)
+        self.assertIsInstance(out, dict)
+
+if __name__ == "__main__":
+    unittest.main()
+EOF
+}
+hand_bom() {
+  {
+    printf '\xef\xbb\xbf'
+    cat <<'EOF'
+#!/bin/sh
+msg='{"ok": true}'
+echo $msg
+EOF
+  } >"$fx/hands/bom"
+  chmod +x "$fx/hands/bom"
+  cat >"$fx/hands/tests/test_bom.py" <<'EOF'
+"""hands/tests/test_bom.py: the bom hand prints one JSON object."""
+import json
+import subprocess
+import unittest
+from pathlib import Path
+
+HAND = Path(__file__).resolve().parents[1] / "bom"
+
+class TestBom(unittest.TestCase):
+    def test_one_object(self):
+        proc = subprocess.run(["sh", str(HAND)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 0)
+        out = json.loads(proc.stdout)
+        self.assertIsInstance(out, dict)
+
+if __name__ == "__main__":
+    unittest.main()
+EOF
+}
 # --- the clean base, and whether a sandbox is really here -----------------------
 branch
 if run "$base" HEAD; then
@@ -496,6 +552,22 @@ else
   # unsandboxed; the shellcheck half of the checks rule still catches it.
   refuses "a new hand printing two JSON objects is refused (shellcheck half)" checks
 fi
+
+branch
+hand_bare
+commit
+refuses "a new hand with no shebang is refused" checks
+
+branch
+hand_bare
+printf 'echo "{\\"ok\\": true}"\n' >"$fx/hands/bare"
+commit
+passes "a new hand with no shebang that shellcheck accepts passes"
+
+branch
+hand_bom
+commit
+refuses "a new hand whose shebang is behind a BOM is refused" checks
 
 branch
 cat >"$fx/brain/playbooks/ghost.md" <<'EOF'
