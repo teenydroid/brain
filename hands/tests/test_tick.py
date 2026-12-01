@@ -2878,6 +2878,24 @@ class TickTest(unittest.TestCase):
     def studio(self, on: bool) -> None:
         (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + f"STUDIO={1 if on else 0}\n")
         hand._ENV_CACHE = None
+        # STUDIO=1 with a slot that actually runs: the pitch is filed for it.
+        # A test that turns the slot off writes its own cron after this.
+        if on:
+            self.studio_cron(True)
+
+    def studio_cron(self, enabled: bool) -> None:
+        """One studio job in the active cron, enabled or not. The legacy
+        playbook is the repo's, so cron_policy.load accepts the file."""
+        brain = self.root / "brain"
+        brain.mkdir(exist_ok=True)
+        plays = brain / "playbooks"
+        if not plays.exists():
+            plays.symlink_to(REPO / "brain" / "playbooks")
+        (brain / "cron.toml").write_text(
+            "[jobs.studio-1500]\n"
+            'schedule = "0 15 * * 1-6"\n'
+            'command = "bin/studio --slot 1500 --legacy take --detach"\n'
+            f"enabled = {'true' if enabled else 'false'}\n")
 
     def filed(self) -> list[dict]:
         conn = stimuli.db()
@@ -2950,6 +2968,42 @@ class TickTest(unittest.TestCase):
             self.assertEqual(self.sent("post"), [])
             self.assertEqual(self.filed(), [])
             self.assertNotIn('{"do": "post_x", "text": "...", "anchor": "<', self.chats()[-1]["message"])
+
+    def test_with_no_studio_job_enabled_a_pitch_is_refused_and_files_nothing(self):
+        # STUDIO=1, but every studio job is disabled: filing would sit unread.
+        self.studio(True)
+        self.studio_cron(False)
+        stimuli.add("x", "mention", "1", "gm")
+        self.answer({"thought": "", "intents": [
+            {"do": "post_x", "text": "amazon built a trap for bots", "anchor": "hn:1"},
+            {"do": "pitch_x", "text": "an idea nobody will read"},
+        ]})
+        got = self.tick()
+        self.assertEqual([r["status"] for r in got["results"]], ["refused", "refused"])
+        for result in got["results"]:
+            reason = result["result"]["refused"]
+            self.assertIn("studio is off", reason)
+            self.assertIn("hands/x post", reason)
+            self.assertIn("<", reason)
+            self.assertIn("posting caps", reason)
+            self.assertNotIn("pitched", result)
+        self.assertEqual(self.sent("post"), [])
+        self.assertEqual(self.filed(), [])
+
+    def test_with_a_studio_job_enabled_a_pitch_is_filed_as_before(self):
+        self.studio(True)
+        stimuli.add("x", "mention", "1", "gm")
+        self.answer({"thought": "", "intents": [
+            {"do": "pitch_x", "text": "my thinking bill came to twenty cents", "why": "money, small"},
+            {"do": "post_x", "text": "gm lab", "anchor": "listen:7"},
+        ]})
+        got = self.tick()
+        self.assertEqual([r["status"] for r in got["results"]], ["done", "done"])
+        self.assertTrue(all(r.get("pitched") for r in got["results"]))
+        self.assertEqual(self.sent("post"), [])
+        rows = self.filed()
+        self.assertEqual(sorted(r["text"] for r in rows), ["gm lab", "my thinking bill came to twenty cents"])
+        self.assertTrue(all(r["kind"] == "pitch" and r["status"] == "filed" for r in rows))
 
     def test_with_the_studio_off_post_x_posts_and_pitch_x_is_refused(self):
         self.studio(False)

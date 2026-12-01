@@ -564,9 +564,55 @@ class MoltbookIsTheScriptsTest(BrokerCase):
         self.assertIn("pull request", line)
 
 
+def _studio_cron(root: Path, enabled: bool) -> None:
+    """One studio job in the scratch checkout's active cron."""
+    brain = root / "brain"
+    brain.mkdir(exist_ok=True)
+    plays = brain / "playbooks"
+    if not plays.exists():
+        plays.symlink_to(REPO / "brain" / "playbooks")
+    (brain / "cron.toml").write_text(
+        "[jobs.studio-1500]\n"
+        'schedule = "0 15 * * 1-6"\n'
+        'command = "bin/studio --slot 1500 --legacy take --detach"\n'
+        f"enabled = {'true' if enabled else 'false'}\n")
+
+
 class StudioPitchTest(BrokerCase):
     """With the studio on, a post_x is filed as a pitch (tick._post_x), never
-    posted: the broker's answer says so, so the mind does not record a post."""
+    posted: the broker's answer says so, so the mind does not record a post.
+    That filing needs a studio job enabled. With none, the pitch is refused
+    and the stimuli hand is never called."""
+
+    def start(self, env=None, **settings):
+        # The studio-on cases file a pitch, which needs a slot that runs.
+        # A case that turns the slot off writes its cron first.
+        if not (self.root / "brain" / "cron.toml").exists():
+            _studio_cron(self.root, True)
+        super().start(env=env, **settings)
+
+    def test_a_pitch_is_refused_when_no_studio_job_is_enabled(self):
+        _studio_cron(self.root, False)
+        self.start(STUDIO="1")
+        for verb in ("post_x", "pitch_x"):
+            code, out = self.post("/do", {"do": verb, "text": "a thought about the news"})
+            self.assertEqual((code, out["status"]), (403, "refused"), out)
+            self.assertIn("studio is off", out["reason"])
+            self.assertIn("hands/x post", out["reason"])
+            self.assertIn("<", out["reason"])
+            self.assertIn("posting caps", out["reason"])
+            self.assertNotIn("filed", out)
+        self.assertEqual([c for c in self.hand_calls() if c["hand"] == "stimuli"], [])
+        self.assertTrue(all("filed" not in line for line in self.ledger()))
+
+    def test_a_pitch_is_filed_when_a_studio_job_is_enabled(self):
+        self.start(STUDIO="1")
+        code, out = self.post("/do", {"do": "pitch_x", "text": "a thought about the news"})
+        self.assertEqual((code, out["status"], out.get("filed")), (200, "ok", "studio_pitch"), out)
+        self.assertIn("not posted", out["message"])
+        self.assertEqual([c["hand"] for c in self.hand_calls()], ["stimuli"])
+        body = self.hand_calls()[0]["body"]
+        self.assertEqual((body["surface"], body["kind"]), ("studio", "pitch"))
 
     def test_a_post_x_while_the_studio_is_on_is_answered_as_a_filed_pitch(self):
         self.start(STUDIO="1")
