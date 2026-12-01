@@ -118,9 +118,11 @@ def refresh(x: XApi | None = None) -> Json:
     return out
 
 
-def listing(days: int = 7) -> Json:
+def listing(days: int = 7, fmt: str | None = None) -> Json:
     """The latest row of each own post measured in the last `days`, newest
-    post first, with its kind, format and the first 120 characters."""
+    post first, with its kind, format and the first 120 characters. `fmt`
+    keeps only the posts made in that format (a playbook asking "did my
+    reveal ever go out?" reads a long window without every reply)."""
     conn = db()
     try:
         rows = conn.execute(
@@ -130,9 +132,9 @@ def listing(days: int = 7) -> Json:
             " JOIN (SELECT post_id, max(checkpoint) AS checkpoint FROM x_post_metrics GROUP BY post_id) newest"
             "   USING (post_id, checkpoint)"
             " JOIN x_posts p ON p.id = m.post_id"
-            " WHERE m.at >= ? ORDER BY p.created_at DESC",
-            (hand.now() - days * DAY,),
+            " WHERE m.at >= ?" + (" AND p.format = ?" if fmt else "") + " ORDER BY p.created_at DESC",
+            (hand.now() - days * DAY, *([fmt] if fmt else [])),
         ).fetchall()
     finally:
         conn.close()
-    return {"days": days, "metrics": [{k: row[k] for k in row.keys() if row[k] is not None} for row in rows]}
+    return {"days": days, **({"format": fmt} if fmt else {}), "metrics": [{k: row[k] for k in row.keys() if row[k] is not None} for row in rows]}

@@ -50,6 +50,30 @@ class ShowMadeTest(unittest.TestCase):
         self.assertIn("embryo", book["prompt"])
         self.assertIn("skip", book["prompt"].lower())
 
+    def test_the_reveal_is_remembered_beyond_the_24_hour_inputs(self):
+        """CodeRabbit on #753: `lately` and the recent posts look back 24 hours, so
+        the reveal could repeat. `shown` reads 30 days of my own `show` posts,
+        required, and the playbook ends the reveal on any row of it. There is no
+        Moltbook material (#740: big inputs trip preflight compaction)."""
+        book = playbook.load(BRAIN, "show-made", HANDS)
+        by_name = {entry["name"]: entry for entry in book["inputs"]}
+        self.assertNotIn("material", by_name)
+        shown = by_name["shown"]
+        self.assertTrue(shown["required"])
+        self.assertEqual(shown["argv"], ["hands/x", "metrics", "list", "--days", "30", "--format", "show"])
+        self.assertIn('"format": "show"', book["prompt"])
+        self.assertIn("Once `shown` has any row", book["prompt"])
+        self.assertIn("never the material again", book["prompt"])
+
+    def test_show_made_does_not_hide_a_failed_gm_or_evening_from_their_catch_ups(self):
+        """The catch-ups used to skip on any original made today, UTC. The
+        show-made post at 02:00Z is one, so it would have shut both. They skip
+        only on their own format now (gm, bit), and show-made is neither."""
+        self.assertIn("whose `format` is `gm`", (BRAIN / "playbooks" / "gm-catchup.md").read_text())
+        self.assertIn("whose `format` is `bit`", (BRAIN / "playbooks" / "evening-catchup.md").read_text())
+        self.assertNotIn('"format": "gm"', (BRAIN / "playbooks" / "show-made.md").read_text())
+        self.assertNotIn('"format": "bit"', (BRAIN / "playbooks" / "show-made.md").read_text())
+
     def test_the_playbook_is_not_held_to_the_studio_switch(self):
         self.assertNotIn("show-made", playbook.STUDIO_HELD)
 
@@ -80,7 +104,7 @@ class ShowMadeTest(unittest.TestCase):
         jobs = doc["jobs"]
         show = _utc_fire_minutes(jobs["show-made"]["schedule"])
         self.assertEqual(show, [2 * 60])
-        for other in ("gm", "evening", "gm-catchup"):
+        for other in ("gm", "evening", "gm-catchup", "evening-catchup"):
             gap = min(_circular_gap(s, o) for s in show for o in _utc_fire_minutes(jobs[other]["schedule"]))
             self.assertGreaterEqual(gap, MIN_GAP_MINUTES, other)
 

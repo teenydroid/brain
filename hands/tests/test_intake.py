@@ -99,8 +99,8 @@ class IntakeTest(unittest.TestCase):
         """2026-11-27, the operator: "just one cron post on X which is the gm
         post where it combines its context (its history of actions), the news
         and a gm style message". Every enabled job, mine or pinned, that puts
-        an original post on X is the gm or the evening, or one of their
-        catch-ups; replies are not posts."""
+        an original post on X is the gm, the evening or show-made (#739, a
+        skip when nothing new shipped), or one of the first two's catch-ups; replies are not posts."""
         jobs = tomllib.loads((BRAIN / "cron.toml").read_text())["jobs"]
         pinned = tomllib.loads((REPO / "evals" / "cron.pinned.toml").read_text())["jobs"]
         on_x = []
@@ -116,7 +116,7 @@ class IntakeTest(unittest.TestCase):
                 surface = book.get("surface") or "x"
                 if surface == "x" and (output == "post" or output.startswith(("hand:x", "hand:brief", "hand:firsts"))):
                     on_x.append(name)
-        self.assertEqual(on_x, ["gm", "evening", "evening-catchup", "gm-catchup"])
+        self.assertEqual(on_x, ["gm", "evening", "show-made", "evening-catchup", "gm-catchup"])
 
         self.assertEqual((jobs["gm"]["schedule"], jobs["gm"].get("tz"), jobs["gm"]["command"]),
                          ("30 18 * * *", "Asia/Kolkata", "bin/act gm"))

@@ -110,6 +110,20 @@ class XStudyTest(unittest.TestCase):
         got = x_study.summary(now)
         self.assertEqual([w["id"] for w in got["windows"][7]], ["1"])
 
+    def test_metrics_list_can_keep_one_format_for_a_long_look_back(self):
+        """#739: show-made asks whether its embryo reveal ever went out, over 30
+        days, without every reply of those days coming back with it."""
+        now = T0 + 10 * DAY
+        self.post("1", 5, 100, now - 20 * DAY, fmt="show")
+        self.post("2", 5, 100, now - 2 * DAY, fmt="gm")
+        self.post("r1", 0, 10, now - 3 * DAY, kind="reply", to="ana")
+        everything = x_metrics.listing(30)
+        self.assertEqual({row["post_id"] for row in everything["metrics"]}, {"1", "2", "r1"})
+        shown = x_metrics.listing(30, "show")
+        self.assertEqual([row["post_id"] for row in shown["metrics"]], ["1"])
+        self.assertEqual(shown["format"], "show")
+        self.assertEqual(x_metrics.listing(7, "show")["metrics"], [])
+
     def test_nothing_measured_is_no_lines(self):
         self.assertEqual(x_study.summary_lines(), [])
 

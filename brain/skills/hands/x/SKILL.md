@@ -24,7 +24,7 @@ Run it from the repository root with your shell (exec) tool: `hands/x <verb> [fl
 - Acting (side effects in the world, each goes through the guard and the caps): peer-suggest; reply, post; post-thread; follow-up [--to ID]; upload [--alt TEXT]; like; unsay; dm-send
 - Job (writes state or calls the core): ingest [--max N] [--no-offer] [--poll]; mentions [--status S]; mark ID --status S [--note T]; requests [--max N]; metrics refresh; dms ingest [--poll]; dms [list] [--status S] [--limit N]; dms pending [--limit N]; dm-mark
 - Operator only (never call): twitr-connect HANDLE, twitr-accounts; subscribe --webhook-id ID [--confirm]; dm-connect [--redirect-uri U], dm-callback URL
-- Read only: get, thread, user, search, whoami; peers [--max-age-hours H] [--per-peer N] [--skip-quoted] [--reuse-hours H]; peers trending [--max-age-hours H] [--stories N] [--per-story N] [--skip-quoted]; peers quoted; peers suggestions [--days N]; peers report [--days N]; users --ids A,B,...; slot [--quote]; links; metrics list [--days N]
+- Read only: get, thread, user, search, whoami; peers [--max-age-hours H] [--per-peer N] [--skip-quoted] [--reuse-hours H]; peers trending [--max-age-hours H] [--stories N] [--per-story N] [--skip-quoted]; peers quoted; peers suggestions [--days N]; peers report [--days N]; users --ids A,B,...; slot [--quote]; links; metrics list [--days N] [--format F]
 
 ## Verbs
 
@@ -51,7 +51,7 @@ Run it from the repository root with your shell (exec) tool: `hands/x <verb> [fl
 | `like` | A | Off unless `X_LIKES=1`: refused with `rule: likes_off`, under `DRY_RUN` too. |
 | `unsay` | A | Deletes an own post. |
 | `metrics refresh` | J | Measures the account's own posts, quotes and replies of the last 14 days about 1h, 24h and 72h after they went out: likes, replies, reposts, quotes, impressions and bookmarks, one `x_post_metrics` row per checkpoint, never fetched again once recorded. |
-| `metrics list [--days N]` | R | The latest row of each own post measured in the last N days (7), newest first, with its kind, `format`, `experiment` and the first 120 characters. |
+| `metrics list [--days N] [--format F]` | R | The latest row of each own post measured in the last N days (7), newest first, with its kind, `format`, `experiment` and the first 120 characters; `--format F` keeps only posts of that format. |
 | `twitr-connect HANDLE`, `twitr-accounts` | O | Links an X account to the wallet on twitr.sh (below), and lists the linked ones. |
 | `subscribe --webhook-id ID [--confirm]` | O | Subscribes the registered webhook (X's id for it) to every X Activity event the webhook reads (`webhook.SUBSCRIBED_EVENTS`: `post.mention.create`, `post.reply.create`, `post.quote.create`, `follow.follow`, `follow.unfollow`, `chat.received`; the follow events with the `inbound`… |
 | `dms ingest [--poll]` | J | Decrypts the DMs the webhook queued (`x_dm_inbox`, ciphertext) and, once a day (`X_DM_POLL_HOURS`, 24; `--poll` now), the newest 10 events of each direct conversation (reads are billed per event). |
@@ -65,6 +65,6 @@ Kinds: R = read: no side effect beyond its read cache; A = acting: posts, sends,
 
 Verbs named in the hand's source: `dm-callback`, `dm-connect`, `dm-mark`, `dm-send`, `dms`, `follow-up`, `get`, `ingest`, `like`, `links`, `mark`, `mentions`, `metrics`, `peer-suggest`, `peers`, `post`, `post-thread`, `quoted`, `reply`, `report`, `requests`, `search`, `skip-unreplyable`, `slot`, `subscribe`, `suggestions`, `thread`, `trending`, `twitr-accounts`, `twitr-connect`, `unsay`, `upload`, `user`, `users`, `whoami`.
 
-Flags named in the hand's source: `--alt`, `--confirm`, `--days`, `--file`, `--ids`, `--limit`, `--max`, `--max-age-hours`, `--no-offer`, `--note`, `--per-peer`, `--per-story`, `--poll`, `--quote`, `--redirect-uri`, `--reuse-hours`, `--skip-quoted`, `--status`, `--stories`, `--to`, `--webhook-id`.
+Flags named in the hand's source: `--alt`, `--confirm`, `--days`, `--file`, `--format`, `--ids`, `--limit`, `--max`, `--max-age-hours`, `--no-offer`, `--note`, `--per-peer`, `--per-story`, `--poll`, `--quote`, `--redirect-uri`, `--reuse-hours`, `--skip-quoted`, `--status`, `--stories`, `--to`, `--webhook-id`.
 
 For one verb's exact flags, run `hands/x <verb> --help` (never put a VAR= in front of a command: the shell refuses it, and DRY_RUN is not yours to set). The full account is in docs/hands.md.

@@ -38,7 +38,7 @@ and are safe to expose to a drafting agent; acting verbs (A) only go through
   J  skip-unreplyable       offered mentions with no @tag in their text (X refuses a reply), marked skipped
   J  requests [--max N]     asks to build something in the stored mentions, into build_requests
   J  metrics refresh        own posts and replies due a checkpoint (1h, 24h, 72h) into x_post_metrics
-  R  metrics list [--days N]  the latest row per own post measured in the last N days (7)
+  R  metrics list [--days N] [--format F]  the latest row per own post measured in the last N days (7), only those of format F
   O  twitr-connect HANDLE   start linking HANDLE to the wallet on twitr.sh: a link for the operator
   O  twitr-accounts         the X accounts linked to the wallet on twitr.sh
   O  subscribe --webhook-id ID [--confirm]   subscribe the webhook to the X Activity events it reads
@@ -178,7 +178,7 @@ def _requests(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
 
 
 def _metrics(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
-    return metrics.refresh() if args.action == "refresh" else metrics.listing(args.days)
+    return metrics.refresh() if args.action == "refresh" else metrics.listing(args.days, args.format)
 
 
 def _peers(args: argparse.Namespace, _: Any) -> Mapping[str, Any]:
@@ -361,6 +361,7 @@ def parser() -> argparse.ArgumentParser:
     measuring = verb("metrics", _metrics, "how the account's own posts and replies landed")
     measuring.add_argument("action", choices=("refresh", "list"))
     measuring.add_argument("--days", type=_days, default=7)
+    measuring.add_argument("--format", default=None, help="list only own posts made in this format")
     verb("twitr-connect", _twitr_connect, "start linking an X account to the wallet on twitr.sh").add_argument("handle")
     verb("twitr-accounts", _twitr_accounts, "the X accounts linked to the wallet on twitr.sh")
     subscribing = verb("subscribe", _subscribe, "subscribe the webhook to the X Activity events it reads")
