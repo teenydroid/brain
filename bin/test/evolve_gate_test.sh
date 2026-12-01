@@ -301,7 +301,14 @@ if __name__ == "__main__":
 EOF
 }
 hand_bom() {
-  printf '\xef\xbb\xbf#!/bin/sh\nmsg=%s\necho $msg\n' "'{\"ok\": true}'" >"$fx/hands/bom"
+  {
+    printf '\xef\xbb\xbf'
+    cat <<'EOF'
+#!/bin/sh
+msg='{"ok": true}'
+echo $msg
+EOF
+  } >"$fx/hands/bom"
   chmod +x "$fx/hands/bom"
   cat >"$fx/hands/tests/test_bom.py" <<'EOF'
 """hands/tests/test_bom.py: the bom hand prints one JSON object."""
