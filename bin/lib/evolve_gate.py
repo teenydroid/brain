@@ -354,7 +354,7 @@ def _changes_worktree(root: Path, base: str) -> list[Change]:
                                new_mode=new_mode, blob=blob)
     # Line counts (binary files get None for both). Rename-aware: a rename
     # counts only the lines it really changes, as a pull request shows it.
-    _apply_numstat(changes, _git(root, "diff", "--numstat", "-z", "-M", base, "--"))    
+    _apply_numstat(changes, _git(root, "diff", "--numstat", "-z", "-M", base, "--"))
     # Renames, so a rename into a frozen path can be named as one.
     _, renames = _parse_name_status(_git(root, "diff", "--name-status", "-z", "-M", base, "--"))
     for new, old in renames.items():
@@ -394,7 +394,7 @@ def _changes_commits(root: Path, base: str, head: str) -> list[Change]:
     for new, old in renames.items():
         if new in changes:
             changes[new].old_path = old
-    _apply_numstat(changes, _git(root, "diff", "--numstat", "-z", "-M", rng, "--"))    
+    _apply_numstat(changes, _git(root, "diff", "--numstat", "-z", "-M", rng, "--"))
     return sorted(changes.values(), key=lambda c: c.path)
 
 

@@ -162,8 +162,18 @@ max_per_day = 1
 Write one short morning note.
 EOF
 
-g add -A
+# A playbook of BODY_LINES body lines (front matter is 5 lines, so the diff
+# is BODY_LINES + 5 lines).
+playbook_lines() {
+  local name="$1" n="$2" i
+  {
+    printf '+++\ndescription = "a long note"\noutput = "none"\nmax_per_day = 1\n+++\n'
+    for i in $(seq 1 "$n"); do printf 'line %s of the note.\n' "$i"; done
+  } >"$fx/brain/playbooks/$name.md"
+}
+
 playbook_lines big 245
+g add -A
 g commit -q -m base
 base="$(g rev-parse HEAD)"
 
@@ -264,16 +274,6 @@ if __name__ == "__main__":
     unittest.main()
 EOF
 }
-# A playbook of BODY_LINES body lines (front matter is 5 lines, so the diff
-# is BODY_LINES + 5 lines).
-playbook_lines() {
-  local name="$1" n="$2" i
-  {
-    printf '+++\ndescription = "a long note"\noutput = "none"\nmax_per_day = 1\n+++\n'
-    for i in $(seq 1 "$n"); do printf 'line %s of the note.\n' "$i"; done
-  } >"$fx/brain/playbooks/$name.md"
-}
-
 # --- the clean base, and whether a sandbox is really here -----------------------
 branch
 if run "$base" HEAD; then
