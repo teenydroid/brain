@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -154,7 +155,7 @@ class TickTest(unittest.TestCase):
         for key in ("DRY_RUN", "FAKE_TURN_FAIL", "FAKE_TURN_SLEEP", "TEENY_MIND_THREAD", "TEENY_MIND_LEARN", "FAKE_FEED",
                     "FAKE_REFUSALS_X", "FAKE_REFUSALS_MOLTBOOK", "FAKE_REFUSALS_MAIL", "FAKE_REFUSALS_TELEGRAM",
                     "FAKE_REFUSALS_GH", "TEENY_TICK_BUDGET_SECS", "FAKE_GUARD_HOLD", "TEENY_BORN", "FAKE_UPLOAD_FAIL", "FAKE_CLARITY",
-                    "STUDIO"):
+                    "STUDIO", "TEENY_BRAIN", "OPENHUMAN_WORKSPACE"):
             os.environ.pop(key, None)
         hand._ENV_CACHE = None
         self.answer({"thought": "", "intents": []})
@@ -2878,6 +2879,24 @@ class TickTest(unittest.TestCase):
     def studio(self, on: bool) -> None:
         (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\n" + f"STUDIO={1 if on else 0}\n")
         hand._ENV_CACHE = None
+        # STUDIO=1 with a slot that actually runs: the pitch is filed for it.
+        # A test that turns the slot off writes its own cron after this.
+        if on:
+            self.studio_cron(True)
+
+    def studio_cron(self, enabled: bool) -> None:
+        """One studio job in the active cron, enabled or not. The legacy
+        playbook is the repo's, so cron_policy.load accepts the file."""
+        brain = self.root / "brain"
+        brain.mkdir(exist_ok=True)
+        plays = brain / "playbooks"
+        if not plays.exists():
+            plays.symlink_to(REPO / "brain" / "playbooks")
+        (brain / "cron.toml").write_text(
+            "[jobs.studio-1500]\n"
+            'schedule = "0 15 * * 1-6"\n'
+            'command = "bin/studio --slot 1500 --legacy take --detach"\n'
+            f"enabled = {'true' if enabled else 'false'}\n")
 
     def filed(self) -> list[dict]:
         conn = stimuli.db()
@@ -2950,6 +2969,77 @@ class TickTest(unittest.TestCase):
             self.assertEqual(self.sent("post"), [])
             self.assertEqual(self.filed(), [])
             self.assertNotIn('{"do": "post_x", "text": "...", "anchor": "<', self.chats()[-1]["message"])
+
+    def test_with_no_studio_job_enabled_a_pitch_is_refused_and_files_nothing(self):
+        # STUDIO=1, but every studio job is disabled: filing would sit unread.
+        self.studio(True)
+        self.studio_cron(False)
+        stimuli.add("x", "mention", "1", "gm")
+        self.answer({"thought": "", "intents": [
+            {"do": "post_x", "text": "amazon built a trap for bots", "anchor": "hn:1"},
+            {"do": "pitch_x", "text": "an idea nobody will read"},
+        ]})
+        got = self.tick()
+        self.assertEqual([r["status"] for r in got["results"]], ["refused", "refused"])
+        for result in got["results"]:
+            reason = result["result"]["refused"]
+            self.assertIn("studio is off", reason)
+            self.assertIn("hands/x post", reason)
+            self.assertIn("<", reason)
+            self.assertIn("posting caps", reason)
+            self.assertNotIn("pitched", result)
+        self.assertEqual(self.sent("post"), [])
+        self.assertEqual(self.filed(), [])
+
+    def test_the_studio_job_is_read_from_the_selected_workspace(self):
+        # bin/seed-cron and bin/studio read TEENY_BRAIN / OPENHUMAN_WORKSPACE;
+        # the pitch gate reads the same cron, not only ROOT/brain.
+        self.studio(True)
+        self.studio_cron(False)
+        other = self.scratch / "workspace"
+        other.mkdir()
+        (other / "playbooks").symlink_to(REPO / "brain" / "playbooks")
+        (other / "cron.toml").write_text(
+            "[jobs.studio-1500]\n"
+            'schedule = "0 15 * * 1-6"\n'
+            'command = "bin/studio --slot 1500 --legacy take --detach"\n'
+            "enabled = true\n")
+        stimuli.add("x", "mention", "1", "gm")
+        self.answer({"thought": "", "intents": [{"do": "pitch_x", "text": "an idea for the other workspace"}]})
+        with mock.patch.dict(os.environ, {"OPENHUMAN_WORKSPACE": str(other)}):
+            got = self.tick()
+        self.assertEqual([r["status"] for r in got["results"]], ["done"])
+        self.assertEqual([r["text"] for r in self.filed()], ["an idea for the other workspace"])
+
+    def test_a_cron_of_the_wrong_shape_refuses_the_pitch_and_the_beat_goes_on(self):
+        # Valid TOML whose `jobs` is not a table: the loader raises something
+        # outside its own PolicyError. The pitch is refused; the next intent runs.
+        self.studio(True)
+        (self.root / "brain" / "cron.toml").write_text('jobs = "oops"\n')
+        stimuli.add("x", "mention", "1", "gm")
+        self.answer({"thought": "", "intents": [
+            {"do": "pitch_x", "text": "an idea nobody will read"},
+            {"do": "journal", "text": "still here"},
+        ]})
+        got = self.tick()
+        self.assertEqual(got["results"][0]["status"], "refused")
+        self.assertEqual(len(got["results"]), 2)
+        self.assertEqual(self.filed(), [])
+
+    def test_with_a_studio_job_enabled_a_pitch_is_filed_as_before(self):
+        self.studio(True)
+        stimuli.add("x", "mention", "1", "gm")
+        self.answer({"thought": "", "intents": [
+            {"do": "pitch_x", "text": "my thinking bill came to twenty cents", "why": "money, small"},
+            {"do": "post_x", "text": "gm lab", "anchor": "listen:7"},
+        ]})
+        got = self.tick()
+        self.assertEqual([r["status"] for r in got["results"]], ["done", "done"])
+        self.assertTrue(all(r.get("pitched") for r in got["results"]))
+        self.assertEqual(self.sent("post"), [])
+        rows = self.filed()
+        self.assertEqual(sorted(r["text"] for r in rows), ["gm lab", "my thinking bill came to twenty cents"])
+        self.assertTrue(all(r["kind"] == "pitch" and r["status"] == "filed" for r in rows))
 
     def test_with_the_studio_off_post_x_posts_and_pitch_x_is_refused(self):
         self.studio(False)

@@ -337,7 +337,9 @@ PITCH_REHEARSED = ("would be filed as a pitch for the studio (STUDIO=1), not pos
 
 def _filed_pitch(name: str, hand_body: Any) -> bool:
     """Whether the route turned the intent into a studio pitch (tick._pitch_x:
-    a `studio` stimulus of kind `pitch`), as a post_x is while STUDIO=1."""
+    a `studio` stimulus of kind `pitch`), as a post_x is while STUDIO=1 and a
+    studio job is enabled. With none enabled the route refuses first
+    (tick.STUDIO_OFF_PITCH) and no stimulus is written."""
     return (name == "stimuli" and isinstance(hand_body, dict) and hand_body.get("surface") == "studio"
             and hand_body.get("kind") == "pitch")
 
@@ -434,8 +436,9 @@ def do(body: Json, entry: Json) -> Json:
     """One intent, the way a beat carries it out (tick.carry_out): the route
     (its fields, and its daily cap where one applies), the cap counted once
     the call reaches the hand, then the hand, once. An intent the route files
-    as a studio pitch (a post_x while STUDIO=1) is answered as filed, not
-    posted."""
+    as a studio pitch (a post_x while STUDIO=1, with a studio job enabled)
+    is answered as filed, not posted. With the switch on but no studio job
+    enabled, the route refuses and nothing is filed."""
     entry["intent"] = _clipped(body)
     verb = body.get("do")
     entry["verb"] = _clipped(verb) if isinstance(verb, str) else None

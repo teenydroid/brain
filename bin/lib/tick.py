@@ -71,11 +71,16 @@
    2026-11-22 it was read cold first (hands/guard clarity) and refused when a
    stranger could not say it back; that was taste, and the guard keeps only
    its content list now. That is with the studio off (STUDIO=0). With it on (bin/lib/studio_switch.py)
-   the studio owns every original post: the mind's answer shape offers
-   `pitch_x` instead of `post_x`, and either one files the idea for the
-   studio (a `studio` stimulus, filed, which hands/story desk shows the
-   writer as an idea): nothing is read cold, no picture is made, nothing is
-   posted, and the entry says `pitched`. Replies are unchanged.
+   and a studio job enabled in the active cron (brain/cron.toml, parsed by
+   cron_policy), the studio owns every original post: the mind's answer
+   shape offers `pitch_x` instead of `post_x`, and either one files the idea
+   for the studio (a `studio` stimulus, filed, which hands/story desk shows
+   the writer as an idea): nothing is read cold, no picture is made, nothing
+   is posted, and the entry says `pitched`. With the switch on but no studio
+   job enabled, that filing would sit unread: both are refused, nothing is
+   filed, and the refusal says the studio is off and that originals go
+   through `hands/x post` (the text read from a file with `<`), within the
+   posting caps. Replies are unchanged.
 10. A refused answer is not an answer. With fewer than FEW_COMMENTS Moltbook
    comments left in the day's cap (teeny_hands.moltbook.rules,
    comment_allowance), the beat says how many; with none left it says when
@@ -138,6 +143,7 @@ from teeny_hands.guard.style import post_length  # noqa: E402
 from teeny_hands.wallet import chains  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cron_policy  # noqa: E402
 import mind_home  # noqa: E402
 import outcomes  # noqa: E402
 import rhythm  # noqa: E402
@@ -281,18 +287,47 @@ def _studio_or_refuse() -> bool:
         raise ValueError(f"the studio switch cannot be read ({exc}); nothing was posted or filed") from None
 
 
+def studio_jobs_enabled() -> bool:
+    """Whether any studio job in the active cron is enabled.
+
+    The active cron is the selected workspace's cron.toml (TEENY_BRAIN, else
+    OPENHUMAN_WORKSPACE, else ROOT/brain: the brain bin/seed-cron and
+    bin/studio read) plus the pinned jobs under ROOT/evals, parsed by
+    cron_policy.load, the same parse bin/seed-cron and bin/doctor use. A
+    studio job runs `bin/studio`. None enabled, or a cron that cannot be
+    read, means a pitch would be filed for a slot that never runs."""
+    brain = Path(os.environ.get("TEENY_BRAIN") or os.environ.get("OPENHUMAN_WORKSPACE") or ROOT / "brain")
+    cron = brain / "cron.toml"
+    pinned = ROOT / "evals" / "cron.pinned.toml"
+    try:
+        jobs = cron_policy.load(cron, pinned if pinned.is_file() else None)
+    except Exception:  # noqa: BLE001
+        # A cron that will not parse (wrong shape included) is one this pitch
+        # cannot trust: refuse it, never fail the beat's other intents.
+        return False
+    return any(job.get("enabled") and str(job.get("command") or "").split()[:1] == ["bin/studio"] for job in jobs)
+
+
 #: The most of a pitch's text the studio's desk keeps.
 PITCH_CHARS = 1200
+#: What a pitch hears when the switch is on but no studio slot will read it.
+STUDIO_OFF_PITCH = (
+    "the studio is off: no studio job in the active cron is enabled, so nothing was filed. "
+    "Originals go through `hands/x post`, reading the text from a file with `<`, within the posting caps.")
 
 
 def _pitch_x(i):
-    """An idea for an original post, filed for the studio (STUDIO=1): a
-    `studio` stimulus, which hands/story desk shows the writer as one of its
-    `ideas` (untrusted: the mind writes it while it reads strangers' words).
-    Filed, never posted: the studio decides at its next slot whether
-    anything comes of it. A post_x while the studio is on lands here too."""
+    """An idea for an original post, filed for the studio (STUDIO=1, and a
+    studio job enabled): a `studio` stimulus, which hands/story desk shows
+    the writer as one of its `ideas` (untrusted: the mind writes it while it
+    reads strangers' words). Filed, never posted: the studio decides at its
+    next slot whether anything comes of it. A post_x while the studio is on
+    lands here too. With no studio job enabled the pitch is refused and
+    nothing is filed: the slot that would read it is not running."""
     if not _studio_or_refuse():
         raise ValueError("pitch_x is for the studio, which is off (STUDIO=0): post with post_x")
+    if not studio_jobs_enabled():
+        raise ValueError(STUDIO_OFF_PITCH)
     text = _text(i)
     if len(text) > PITCH_CHARS:
         text = text[:PITCH_CHARS].rstrip() + " [...cut]"
@@ -313,8 +348,10 @@ def _post_x(i):
     """An own post. `anchor` may name the one thing in front of the mind it
     is about; `quote_of` (a post id) makes it a quote, anchored on that post
     unless it names another; `format` tags it for the lab. Pictures are made in carry_out and added as `media_ids`. With
-    the studio on (STUDIO=1) it is a pitch (`_pitch_x`), never a post: a
-    mind still in the habit of posting is filed, not refused."""
+    the studio on (STUDIO=1) and a studio job enabled it is a pitch
+    (`_pitch_x`), never a post: a mind still in the habit of posting is
+    filed, not refused. With the switch on but no studio job enabled, that
+    pitch is refused and nothing is filed."""
     if _studio_or_refuse():
         return _pitch_x(i)
     body = {"text": _text(i), **_gif(i)}

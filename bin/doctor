@@ -283,6 +283,18 @@ fi
 studio_check="$(TEENY_SECRETS="$secrets" python3 "$TEENY_ROOT/bin/lib/studio_switch.py" doctor 2>&1)" ||
   studio_check="fail $studio_check"
 note "studio switch" "${studio_check%% *}" "${studio_check#* }"
+# STUDIO=1 with every studio slot disabled used to answer a pitch "filed"
+# for a slot that never runs. The pitch path refuses that; say so here too.
+if [ -n "${jobs:-}" ]; then
+  case "$studio_check" in
+    "ok on"*|"warn on"*)
+      slots="$(jq '[.[] | select(.enabled) | select((.command // "") | split(" ")[0] == "bin/studio")] | length' <<<"$jobs")"
+      if [ "$slots" = 0 ]; then
+        note "studio slots" warn "STUDIO=1 but no studio job is enabled, so a pitch is refused and nothing is filed: originals go through hands/x post, reading the text from a file with <, within the posting caps"
+      fi
+      ;;
+  esac
+fi
 for agent in writer editor; do
   [ -s "$brain/agents/$agent.toml" ] || note "agent $agent.toml" fail "missing: bin/studio drafts and picks with it"
 done

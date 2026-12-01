@@ -54,6 +54,8 @@ fails() { # NAME CHECK-SUBSTRING: the doctor exits 1 and names the failing check
 # --- a healthy checkout ------------------------------------------------------------
 fresh
 check "passes a fresh copy of the checkout" doctor
+check "does not warn about studio slots while STUDIO is off" \
+  bash -c "! grep -q '^warn studio slots:' '$scratch/doctor.log'"
 check "writes its report to state/doctor.json" test "$(jq -r .ok "$root/state/doctor.json")" = true
 check "prints the same report" test "$(jq -r .ok "$scratch/report.json")" = true
 check "checks every scheduled playbook" grep -q '^ok   playbook morning' "$scratch/doctor.log"
@@ -238,6 +240,25 @@ check "warns when the studio's judges are the writer's model" grep -q '^warn stu
 fresh; mkdir -p "$root/secrets"; printf 'STUDIO=1\nSTUDIO_WRITER_MODEL=w\nSAFETY_JUDGE_MODEL=j\n' >"$root/secrets/teeny.env"
 doctor || true
 check "and is quiet when they are not" grep -q '^ok   studio switch: on' "$scratch/doctor.log"
+check "warns when STUDIO=1 but no studio job is enabled" \
+  grep -q '^warn studio slots: .*no studio job is enabled' "$scratch/doctor.log"
+check "and the warning points at hands/x post" grep -q 'hands/x post' "$scratch/doctor.log"
+python3 - "$root/brain/cron.toml" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+marker = 'command = "bin/studio --slot 1500 --legacy take --detach"\n'
+at = text.find(marker)
+if at < 0:
+    raise SystemExit("studio-1500 job not found")
+rest = text[at:]
+if "enabled = false" not in rest:
+    raise SystemExit("studio-1500 is not disabled")
+path.write_text(text[:at] + rest.replace("enabled = false", "enabled = true", 1))
+PY
+doctor || true
+check "an enabled studio job clears the studio-slots warning" \
+  bash -c "grep -q '^ok   studio switch: on' '$scratch/doctor.log' && ! grep -q '^warn studio slots:' '$scratch/doctor.log'"
 fresh; mkdir -p "$root/secrets"; printf 'BABYSIT_MERGE=1\nBABYSIT_SELF_MERGE=1\n' >"$root/secrets/teeny.env"
 check "passes BABYSIT_SELF_MERGE=1 with self-merge at L5" doctor
 printf 'EVOLVE_AUTO_PROMOTE=1\n' >"$root/secrets/evolve.env"

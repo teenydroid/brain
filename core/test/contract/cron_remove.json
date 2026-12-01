@@ -1,8 +1,8 @@
 {
   "method": "openhuman.cron_remove",
   "call_sites": [
-    "bin/lib/broker.py:1532",
-    "bin/lib/broker.py:689",
+    "bin/lib/broker.py:1535",
+    "bin/lib/broker.py:692",
     "bin/seed-cron:160",
     "bin/seed-cron:169"
   ],
