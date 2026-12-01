@@ -84,6 +84,7 @@ which itself imports nothing of the repository.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 import py_compile
@@ -105,6 +106,7 @@ MAX_SOUL_CONTEXT_LINES = 60
 SOUL_CONTEXT = ("brain/SOUL.md", "brain/CONTEXT.md")
 MAX_CHECK_DETAIL = 600
 HAND_TEST_SECS = 300
+AGENTS_TABLE_SECS = 60
 HAND_PROBE_SECS = 30
 SHELLCHECK_SECS = 120
 DOCTOR_SECS = 600
@@ -447,10 +449,49 @@ def _shadowed_module(path: str, base_tree: set[str]) -> str | None:
     return None
 
 
-def rule_frozen(changes: list[Change], base_tree: set[str], patterns: list[str]) -> Refusal | None:
+def _agents_row_only(root: Path, base: str, head: str | None) -> bool:
+    """True when the candidate's AGENTS.md is the base's with only added
+    rows in the "### Every hand" table: the one edit a new hand needs that
+    the registry's allowlist does not name (docs/evolve.md, "Three things
+    for the operator to settle"). Anything else in the file stays refused."""
+    try:
+        base_text = base_show(root, base, "AGENTS.md")
+    except GateError:
+        return False
+    if "### Every hand" not in base_text:
+        return False
+    before = base_text.splitlines()
+    if head:
+        try:
+            after = _git(root, "show", f"{head}:AGENTS.md").splitlines()
+        except GateError:
+            return False
+    else:
+        try:
+            after = (root / "AGENTS.md").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return False
+    if "### Every hand" not in after:
+        return False
+    start = after.index("### Every hand")
+    end = next((i for i in range(start + 1, len(after)) if after[i].startswith("### ")), len(after))
+    row = re.compile(r"^\| `[a-z0-9-]+` \|")
+    for tag, _i1, _i2, j1, j2 in difflib.SequenceMatcher(a=before, b=after, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if tag != "insert" or not (start < j1 and j2 <= end):
+            return False
+        if any(not row.match(after[j]) for j in range(j1, j2)):
+            return False
+    return True
+
+
+def rule_frozen(changes: list[Change], base_tree: set[str], patterns: list[str], agents_row_only: bool = False) -> Refusal | None:
     """Rule 1: a change touches a frozen path."""
     bad: list[tuple[str, str]] = []
     for change in changes:
+        if change.path == "AGENTS.md" and agents_row_only:
+            continue
         pattern = _matches_frozen(change.path, patterns)
         if pattern:
             bad.append((change.path, f"matches the frozen list ({pattern})"))
@@ -761,6 +802,35 @@ def _test_file(copy: Path, name: str) -> Path | None:
     return None
 
 
+def check_agents_table(copy: Path, changes: list[Change], base_tree: set[str]) -> Refusal | None:
+    """Rule 8, the suite-wide half: every executable hand needs a row in
+    AGENTS.md's hands table (hands/tests/test_agents_md.py). The gate runs
+    only the two methods a new hand can break; the rest of the module reads
+    broker/tick sources the candidate cannot change. This runs outside
+    bwrap like the other phase-B checks: the test reads candidate text
+    with ast and regexes and never imports candidate code, and the test
+    file itself is an existing file under hands/, so the candidate cannot
+    have changed it."""
+    hands, _tested = _names_in_diff(changes)
+    new = [name for name in hands if not _hand_exists_at_base(base_tree, name)]
+    if not new:
+        return None
+    for method in ("test_every_hand_has_a_row", "test_links_resolve"):
+        proc = _run([str(Path(sys.executable).resolve()), "-m", "unittest", "discover",
+                     "-s", str(copy / "hands" / "tests"), "-t", str(copy / "hands" / "tests"),
+                     "-p", "test_agents_md.py", "-k", method],
+                    env=_clean_env(), timeout=AGENTS_TABLE_SECS, cwd=copy)
+        if proc.returncode == 0:
+            continue
+        lines = [line for line in (proc.stdout + proc.stderr).splitlines()
+                 if line.startswith(("FAIL:", "ERROR:"))][:3]
+        detail = f"hands/tests/test_agents_md.py: {method} failed"
+        if lines:
+            detail += ": " + "; ".join(lines)
+        return Refusal(RULE_CHECKS, detail[:MAX_CHECK_DETAIL])
+    return None
+
+
 def check_hands(copy: Path, changes: list[Change], base_tree: set[str],
                 sandbox: str) -> tuple[list[Refusal], list[dict]]:
     """Rules 7 and 8, the hand half: a new hand has no test that parses, or
@@ -875,7 +945,9 @@ def main(argv: list[str] | None = None) -> int:
             rules = base_rules(root, base, scratch_path)
             # Phase A: static (no candidate code runs, ever).
             refused: list[Refusal] = []
-            frozen_refusal = rule_frozen(changes, base_tree, rules.frozen)
+            agents_row_only = (any(c.path == "AGENTS.md" for c in changes)
+                               and _agents_row_only(root, base, head))
+            frozen_refusal = rule_frozen(changes, base_tree, rules.frozen, agents_row_only)
             if frozen_refusal:
                 refused.append(frozen_refusal)
             escape_refusal = rule_escape(changes, base_tree, blobs, rules.frozen)
@@ -889,7 +961,8 @@ def main(argv: list[str] | None = None) -> int:
             # Phase B: pure dynamic (only the gate's own code runs).
             for refusal in (check_cron(gate_root, copy, rules),
                             check_invariants(gate_root, copy, rules),
-                            check_shellcheck(copy, changes)):
+                            check_shellcheck(copy, changes),
+                            check_agents_table(copy, changes, base_tree)):
                 if refusal:
                     refused.append(refusal)
             # Phase C: executing dynamic (candidate code runs). Only when the
