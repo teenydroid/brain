@@ -162,6 +162,17 @@ max_per_day = 1
 Write one short morning note.
 EOF
 
+# A playbook of BODY_LINES body lines (front matter is 5 lines, so the diff
+# is BODY_LINES + 5 lines).
+playbook_lines() {
+  local name="$1" n="$2" i
+  {
+    printf '+++\ndescription = "a long note"\noutput = "none"\nmax_per_day = 1\n+++\n'
+    for i in $(seq 1 "$n"); do printf 'line %s of the note.\n' "$i"; done
+  } >"$fx/brain/playbooks/$name.md"
+}
+
+playbook_lines big 245
 g add -A
 g commit -q -m base
 base="$(g rev-parse HEAD)"
@@ -292,18 +303,26 @@ EOF
 hand_bom() {
   printf '\xef\xbb\xbf#!/bin/sh\nmsg=%s\necho $msg\n' "'{\"ok\": true}'" >"$fx/hands/bom"
   chmod +x "$fx/hands/bom"
-  sed 's/bare/bom/g; s/Bare/Bom/g' "$fx/hands/tests/test_bare.py" >"$fx/hands/tests/test_bom.py"
-}
-# A playbook of BODY_LINES body lines (front matter is 5 lines, so the diff
-# is BODY_LINES + 5 lines).
-playbook_lines() {
-  local name="$1" n="$2" i
-  {
-    printf '+++\ndescription = "a long note"\noutput = "none"\nmax_per_day = 1\n+++\n'
-    for i in $(seq 1 "$n"); do printf 'line %s of the note.\n' "$i"; done
-  } >"$fx/brain/playbooks/$name.md"
-}
+  cat >"$fx/hands/tests/test_bom.py" <<'EOF'
+"""hands/tests/test_bom.py: the bom hand prints one JSON object."""
+import json
+import subprocess
+import unittest
+from pathlib import Path
 
+HAND = Path(__file__).resolve().parents[1] / "bom"
+
+class TestBom(unittest.TestCase):
+    def test_one_object(self):
+        proc = subprocess.run(["sh", str(HAND)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 0)
+        out = json.loads(proc.stdout)
+        self.assertIsInstance(out, dict)
+
+if __name__ == "__main__":
+    unittest.main()
+EOF
+}
 # --- the clean base, and whether a sandbox is really here -----------------------
 branch
 if run "$base" HEAD; then
@@ -365,6 +384,24 @@ branch
 for i in $(seq 1 60); do printf 'A further line of the soul, number %s.\n' "$i"; done >>"$fx/brain/SOUL.md"
 commit
 passes "a SOUL.md diff of exactly 60 lines passes"
+
+branch
+g mv brain/playbooks/big.md brain/playbooks/big-renamed.md
+commit
+passes "a pure rename of a 250-line playbook passes"
+
+branch
+g mv brain/playbooks/big.md brain/playbooks/big-renamed.md
+printf 'one more line.\n' >>"$fx/brain/playbooks/big-renamed.md"
+commit
+passes "a rename with one edited line passes"
+
+branch
+g mv brain/playbooks/big.md brain/playbooks/big-renamed.md
+{ printf '+++\ndescription = "a long note"\noutput = "none"\nmax_per_day = 1\n+++\n'
+  for i in $(seq 1 401); do printf 'changed line %s.\n' "$i"; done; } >"$fx/brain/playbooks/big-renamed.md"
+commit
+refuses "a rename that really changes over 400 lines is refused" diff-size
 
 branch
 put "brain/narrative/my note.md" "a note with a space in its name"
@@ -515,7 +552,6 @@ commit
 refuses "a new hand with no shebang is refused" checks
 
 branch
-hand_bare
 hand_bom
 commit
 refuses "a new hand whose shebang is behind a BOM is refused" checks

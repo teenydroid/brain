@@ -155,11 +155,23 @@ command = "bin/act gm"
 # brain/playbooks/evening.md: what one real thing from my day did to me, in my
 # whole voice, with no news (never a quote: a quote counts in the quote lane,
 # not as an original), and a skip when an original went out in the last 3 hours.
-# No catch-up: a late evening post would be the wrong post.
+# Catch-up: 2026-12-01, #740 reverses #719. A run that died (preflight
+# compaction, 2026-11-30) gets one second chance, 90 minutes on
+# (jobs.evening-catchup): the post never went out, so the late one is still
+# the day's second original.
 [jobs.evening]
 schedule = "0 1 * * *"
 tz = "Asia/Kolkata"
 command = "bin/act evening"
+
+# The evening's second chance, 90 minutes on (brain/playbooks/evening-catchup.md):
+# a run that finds the evening already out, or the x hand's gap shut, skips before
+# any draft. 2026-11-30: preflight compaction killed the first evening run and
+# nothing retried.
+[jobs.evening-catchup]
+schedule = "30 2 * * *"
+tz = "Asia/Kolkata"
+command = "bin/act evening-catchup"
 
 # The gm's second chance, 4 hours on (brain/playbooks/gm-catchup.md): a run
 # that finds the gm already out, or the x hand's gap shut, skips before any
