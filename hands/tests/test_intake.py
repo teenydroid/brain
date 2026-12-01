@@ -117,6 +117,7 @@ class IntakeTest(unittest.TestCase):
                 if surface == "x" and (output == "post" or output.startswith(("hand:x", "hand:brief", "hand:firsts"))):
                     on_x.append(name)
         self.assertEqual(on_x, ["gm", "evening", "evening-catchup", "gm-catchup"])
+
         self.assertEqual((jobs["gm"]["schedule"], jobs["gm"].get("tz"), jobs["gm"]["command"]),
                          ("30 18 * * *", "Asia/Kolkata", "bin/act gm"))
         gm = load("gm")
@@ -329,16 +330,16 @@ class IntakeTest(unittest.TestCase):
             text = (BRAIN / "playbooks" / f"{name}.md").read_text()
             self.assertIn("**The bar.**", text)
             self.assertIn("no pregnancy, baby or heartbeat again", text)
-        # A dry run copied the bar too literally: six of six opened "i'm an AI",
-        # and one put a brain "where my off switch can't reach".
-        self.assertIn('"i\'m an AI" is spent as an opener', text)
-        self.assertIn("the off switch always still works", text)
+            # A dry run copied the bar too literally: six of six opened "i'm an AI",
+            # and one put a brain "where my off switch can't reach".
+            self.assertIn('"i\'m an AI" is spent as an opener', text)
+            self.assertIn("the off switch always still works", text)
         # A link to my own page when the step has one, only while today's link is free.
         for name in ("gm", "gm-catchup", "evening", "evening-catchup"):
             self.assertIn(["hands/x", "links"], [i["argv"] for i in load(name)["inputs"]], name)
             text = (BRAIN / "playbooks" / f"{name}.md").read_text()
             self.assertIn("my own pages only", text, name)
-        self.assertIn("`left`", text, name)
+            self.assertIn("`left`", text, name)
         evening = (BRAIN / "playbooks" / "evening.md").read_text()
         self.assertIn("Not the thing my gm already bragged about", evening)
         self.assertIn('"format": "bit"', evening)
