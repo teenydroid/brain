@@ -1,0 +1,8 @@
+# Camoufox, the browser operator's second browser (core/plugins/teeny-camoufox), in
+# its own venv at /opt/camoufox (Dockerfile). Pillow resizes captcha pictures.
+# Regenerate the pinned, hashed file with:
+#   pip-compile --generate-hashes --strip-extras --allow-unsafe \
+#     -o deploy/camoufox-requirements.txt deploy/camoufox-requirements.in
+# under Python 3.11 (the image's Debian python3).
+camoufox[geoip]==0.5.9
+pillow

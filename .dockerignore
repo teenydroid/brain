@@ -11,6 +11,7 @@ brain
 web
 deploy
 !deploy/ml-requirements.txt
+!deploy/camoufox-requirements.txt
 docs
 hands
 evals
