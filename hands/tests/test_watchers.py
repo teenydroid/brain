@@ -87,6 +87,8 @@ ENVIRONMENT = {
     "TEENY_AGENT_TURN_SECS": "how long an agent turn may run",
     "DRY_RUN": "can only force a rehearsal on (hand.dry_run, evolve), never off",
     "EVOLVE_NOW": "a pinned clock for the tests",
+    "WANTS": ("bin/wants' switch, which the environment can only turn off (evolve.wants_on): off, frozen work goes to "
+              "a public issue instead of the mind; it never turns a watcher off"),
     "EVOLVE_BASE": "the base ref a generation starts from (tests)",
     "EVOLVE_DOCTOR": "the doctor a red report is checked again with (tests); a doctor that cannot run leaves the run skipped",
     "EVOLVE_GIT_DIR": "Teeny's clone's git dir (tests)",

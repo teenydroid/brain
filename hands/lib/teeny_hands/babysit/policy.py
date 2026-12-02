@@ -209,6 +209,18 @@ def is_teeny_branch(ref: Any) -> bool:
     return isinstance(ref, str) and TEENY_BRANCH.fullmatch(ref) is not None
 
 
+#: A change of Teeny's to frozen paths, sent to a person as a draft (the
+#: mind's `teeny pr` frozen route, build/mindclone.py; bin/evolve's frozen
+#: route): teeny/frozen-<slug>. The babysitter never merges one, whoever
+#: approved it, and its agent never works one: CI's `frozen` job stays red on
+#: it on purpose, and a person lands it from a branch of their own.
+FROZEN_BRANCH = re.compile(r"teeny/frozen-[a-z0-9._/-]{0,99}")
+
+
+def is_frozen_branch(ref: Any) -> bool:
+    return isinstance(ref, str) and FROZEN_BRANCH.fullmatch(ref) is not None
+
+
 # --- paths -------------------------------------------------------------------------------
 
 #: Changes a person who owns the box signs off, in any watched repository:

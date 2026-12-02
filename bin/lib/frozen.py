@@ -35,6 +35,21 @@ from typing import Iterable, NamedTuple
 
 LIST_PATH = "evals/frozen.txt"
 
+#: The fence itself (docs/governance.md): the list, its checker, the test,
+#: the charter, CI and the keys. A change of Teeny's that touches a frozen
+#: path may still go to a person as a draft pull request (teeny pr's frozen
+#: route, bin/evolve's frozen route); one that touches any of these never
+#: leaves the box. Hard-coded here, not read from the list: the list is
+#: what these protect.
+FENCE = (
+    LIST_PATH,
+    "bin/lib/frozen.py",
+    "DIRECTIVE.md",
+    "docs/governance.md",
+    ".github/",
+    "secrets/",
+)
+
 #: The frozen things a self change most often reaches for, where each lives,
 #: and what is Teeny's to change instead. A proposer that wants one of these
 #: should know before it spends a turn finding out: on 2026-11-13 a self
@@ -139,6 +154,12 @@ def frozen_pattern(path: str, patterns: Iterable[str]) -> str | None:
         if _regex(pattern).fullmatch(path):
             return pattern
     return None
+
+
+def fenced(path: str) -> str | None:
+    """The FENCE entry PATH falls under, or None: what no route of Teeny's
+    may send to a person, not even as a draft."""
+    return frozen_pattern(path, FENCE)
 
 
 def violations(changes: Iterable[tuple[str, str]], patterns: list[str]) -> list[Hit]:

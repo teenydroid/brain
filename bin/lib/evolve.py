@@ -1068,6 +1068,17 @@ def _route_after() -> int:
         return int(SETTINGS["EVOLVE_ROUTE_AFTER"][0])
 
 
+def wants_on() -> bool:
+    """bin/wants' switch, WANTS in secrets/evolve.env (the environment can
+    only turn it off): whether a want handed to the agentic mind reaches it.
+    While it is on, a fix or a learning that needs frozen paths (none in the
+    fence) goes to the mind, whose `teeny pr` sends it to a person as a draft
+    pull request; while it is off, to a public issue as before."""
+    if os.environ.get("WANTS", "").strip() == "0":
+        return False
+    return _read_env(secrets_dir() / "evolve.env").get("WANTS", "0").strip() == "1"
+
+
 def routed_log() -> Path:
     """The public issues filed for routed findings, one per family."""
     return evolve_dir() / "routed.jsonl"
@@ -1079,7 +1090,8 @@ def finding_routes(entries: Mapping[str, Json], findings: list[Any], cfg: "Confi
     cool-off waits for it)."""
     cooloff = cfg["EVOLVE_SKIP_COOLOFF_DAYS"]
     routed = [f for f in findings if standing(entries, f, cooloff).state == "routed"]
-    return evolve_route.routes(entries, routed, cfg["EVOLVE_ROUTE_AFTER"], outcome_horizons(cfg), CODE)
+    return evolve_route.routes(entries, routed, cfg["EVOLVE_ROUTE_AFTER"], outcome_horizons(cfg), CODE,
+                               frozen_to_mind=wants_on())
 
 
 def route_findings(cfg: "Config", entries: Mapping[str, Json], findings: list[Any],
@@ -5447,6 +5459,14 @@ def raise_problem(cfg: Config, problem: Problem, publisher: "Publisher | None") 
     return entry
 
 
+def frozen_to_mind(cand: Mapping[str, Any]) -> bool:
+    """Whether CAND, skipped as needing a frozen path, goes to the agentic
+    mind as a want (bin/wants, kind `frozen`) rather than to an issue: the
+    wants lane on, and its `where` naming paths none of which is in the
+    fence or Moltbook's code."""
+    return wants_on() and not evolve_route.names_fence(str((cand.get("skip") or {}).get("where") or ""))
+
+
 def frozen_issue(cfg: Config, cand: Mapping[str, Any], where: str, note: str, publisher: "Publisher | None") -> Json:
     """A learning whose change needs a frozen path: one issue for the
     operator, naming the learning and the path, once per learning text."""
@@ -7366,7 +7386,14 @@ def _run_generation(cfg: Config, n: int | None, proposals: str | None, publisher
                            siblings, mutations, tried, budget, reviewer=reviewer, same_learning=same)
         if (cand["verdict"] == "skipped" and cand["skip"]["why"] == "frozen"
                 and not evolve_route.is_moltbook_code(str(cand["skip"]["where"]))):
-            cand["skip"]["issue"] = frozen_issue(cfg, cand, cand["skip"]["where"], cand["skip"]["note"], publisher)
+            if frozen_to_mind(cand):
+                # The mind writes the patch, and its teeny pr sends it to a
+                # person as a draft (bin/wants, kind `frozen`): a patch, not
+                # prose (2026-12-02).
+                cand["skip"]["to"] = "mind"
+            else:
+                cand["skip"]["issue"] = frozen_issue(cfg, cand, cand["skip"]["where"], cand["skip"]["note"],
+                                                     publisher)
         record(cand)
         if cand.get("deferred_for") == "screen":
             holds = 1 + len(list(itertools.takewhile(

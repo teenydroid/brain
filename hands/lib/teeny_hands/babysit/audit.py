@@ -25,6 +25,11 @@ Every merge needs a person's approval of the exact head it merges: the
 babysitter is the hand on the button (L4, "a person signs off the risky
 steps"), never the one who decides the change is good.
 
+A pull request from a teeny/frozen-* branch (policy.FROZEN_BRANCH: a change
+of Teeny's to frozen paths, sent to a person as a draft) is `frozen_branch`,
+a block, whoever approved it, and never a self-merge candidate: the
+babysitter never merges it and its agent never works it. A person lands it.
+
 One exception, the self-merge path (`self-merge` at L5 in
 evals/autonomy.toml; the operator's decision of 2026-11-15, "if the
 internal babysitter checks out, we merge"). With BABYSIT_SELF_MERGE=1, a
@@ -184,7 +189,7 @@ class _Audit:
         pr = self.pr
         return (policy.self_merge_all_on() and policy.is_brain(self.repo) and self.author_tier == policy.TEENY
                 and bool(pr.get("head_repo")) and pr.get("head_repo") == pr.get("base_repo")
-                and policy.is_teeny_branch(pr.get("head_ref")))
+                and policy.is_teeny_branch(pr.get("head_ref")) and not policy.is_frozen_branch(pr.get("head_ref")))
 
     def _judgement(self) -> str:
         """The severity of what a reviewer weighs rather than a fence holds."""
@@ -406,6 +411,10 @@ class _Audit:
 
     def _shape(self) -> None:
         pr = self.pr
+        if policy.is_frozen_branch(pr.get("head_ref")):
+            # A frozen-route draft (policy.FROZEN_BRANCH): never merged here,
+            # whoever approved it. A person lands it from a branch of theirs.
+            self.add("frozen_branch", "block", "pr", "a change to frozen paths, for a person to land by hand")
         if pr.get("draft"):
             self.add("draft", "wait", "pr")
         if pr.get("head_repo") and pr.get("head_repo") != pr.get("base_repo"):

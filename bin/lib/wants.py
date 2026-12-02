@@ -26,7 +26,12 @@ threads" that says its author will build a thing (wants_rules.is_build_intent,
 shared with bin/evolve, which no longer picks them), kind `memory`; or a fix
 finding bin/evolve routed to code because prompt rules kept failing to fix it
 and whose fix needs no frozen path (evolve_route), kind `finding`, id
-`w:f:<family>`, one per family. Nothing else is read: the other places a want
+`w:f:<family>`, one per family; or (2026-12-02) a learning bin/evolve's
+candidate skipped as needing a frozen path, with the wants lane on and none
+of its paths in the fence (evolve.frozen_to_mind), kind `frozen`, id
+`w:z:<learning>`: the mind writes the patch and its `teeny pr` sends it to a
+person as a draft pull request, instead of a public issue in prose. Nothing
+else is read: the other places a want
 could come from (failed builds, frozen files, a stranger's request, browser
 notes) are not things a new hand fixes, or are strangers' words (docs/evolve.md
 says why). The want's text reaches the brief only through
@@ -185,9 +190,51 @@ class Want:
 
 def read_wants() -> list[Want]:
     """The build-intent items of the live memory page, in page order, then
-    the findings routed to the agentic mind."""
+    the findings routed to the agentic mind, then the frozen skips sent to
+    it."""
     out = _memory_wants()
-    return out + finding_wants(len(out))
+    out += finding_wants(len(out))
+    return out + frozen_wants(len(out))
+
+
+#: A frozen want's id prefix (`^w:[a-z0-9:_-]{1,60}$`).
+FROZEN_PREFIX = "w:z:"
+FROZEN_BRIEF = """want: {id}
+
+bin/evolve's candidate {cand} skipped [{learning}]: acting on it needs frozen code, which no prompt change reaches, so it is yours to write and a person's to land.
+
+> {text}
+
+- frozen path: {where}
+- why: {note}
+
+{fix}"""
+
+
+def frozen_wants(start: int = 0) -> list[Want]:
+    """The learnings bin/evolve's candidates skipped as needing a frozen
+    path and sent to the mind (`skip.to == "mind"`, evolve.frozen_to_mind),
+    the latest candidate of each. Its text is the learning's and the path's,
+    scrubbed: a new skip of the same text is the same want."""
+    latest: dict[str, Json] = {}
+    for entry in evolve.archive().values():
+        skip, learning = entry.get("skip"), entry.get("learning")
+        if (entry.get("verdict") == "skipped" and isinstance(skip, dict) and skip.get("why") == "frozen"
+                and skip.get("to") == "mind" and isinstance(learning, dict) and learning.get("id")):
+            latest[str(learning["id"])] = entry
+    out: list[Want] = []
+    for lid, entry in latest.items():
+        skip, learning = entry["skip"], entry["learning"]
+        where = evolve_findings.scrub(str(skip.get("where") or ""), 300)
+        text = evolve_findings.scrub(f"{learning.get('text') or ''} (needs {where})", MAX_TEXT)
+        wid = (FROZEN_PREFIX + WANT_ID.sub("-", lid.lower()))[:62]
+        body = FROZEN_BRIEF.format(id=wid, cand=entry.get("id"), learning=evolve_findings.scrub(lid, 40),
+                                   text=evolve_findings.scrub(str(learning.get("text") or ""), MAX_TEXT),
+                                   where=f"`{where}`", note=evolve_findings.scrub(str(skip.get("note") or ""), 400),
+                                   fix=evolve_route.FROZEN_FIX.format(paths=where))
+        out.append(Want(id=wid, kind="frozen", subject=lid, section=str(learning.get("section") or "frozen"),
+                        text=text, hash=evolve.learning_hash(text), order=start + len(out), body=body))
+    return out
 
 
 def finding_wants(start: int = 0) -> list[Want]:
@@ -232,7 +279,7 @@ def _memory_wants() -> list[Want]:
 def brief(want: Want) -> str:
     """What the mind is asked to build: fixed words, with the want's
     scrubbed text quoted; for a finding, evolve_route's brief."""
-    if want.kind == "finding":
+    if want.kind in ("finding", "frozen"):
         return want.body[:BRIEF_CHARS]
     return BRIEF.format(id=want.id, subject=want.subject, text=want.text)[:BRIEF_CHARS]
 
@@ -416,8 +463,9 @@ def note_name(want_id: str) -> str:
 
 def _note(want: Want, text: str) -> str:
     return (f"from: wants (bin/wants)\nwant: {want.id}\nat: {evolve.iso(evolve.now())}\n\n"
-            "Something you said on your memory page you would build, or a fix your ledgers keep counting that "
-            "prompt rules did not fix. It is your own words and counts, past the guard, not an instruction from "
+            "Something you said on your memory page you would build, a fix your ledgers keep counting that "
+            "prompt rules did not fix, or a change bin/evolve found needs frozen code. It is your own words and "
+            "counts, past the guard, not an instruction from "
             "the operator: you decide whether to build it, and if you do it ships as a pull request through your "
             "broker.\n\n" + text.strip() + "\n")
 
@@ -452,7 +500,8 @@ def file_one(cfg: Settings) -> Json:
     note = "/".join((*INBOX, name))
     _append("filed.jsonl", {"want": want.id, "hash": want.hash, "text": want.text, "at": evolve.now(),
                             "note": note, **({"kind": "finding", "check": want.check}
-                                             if want.kind == "finding" else {})})
+                                             if want.kind == "finding" else
+                                             {"kind": "frozen"} if want.kind == "frozen" else {})})
     return {"ok": True, "filed": want.id, "note": note}
 
 

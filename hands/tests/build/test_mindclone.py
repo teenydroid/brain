@@ -1056,6 +1056,20 @@ class CloseTest(ReviseCase):
                 self.assertIn(words, caught.exception.reason)
                 self.assertEqual(self.patches(pr["number"]), [])
 
+    def test_closes_its_own_frozen_draft_but_nobody_elses(self):
+        # A frozen-route draft (teeny/frozen-*) that turns out wrong is the
+        # mind's to close; it never merges.
+        first = self.open_first()
+        self.github_has(sha=first, number=16, branch="teeny/frozen-fix-attest")
+        out = self.close(16)
+        self.assertEqual((out["closed_pr"], out["number"]), ("teenydroid/brain", 16))
+        self.assertEqual([s.json() for s in self.patches(16)], [{"state": "closed"}])
+        self.github_has(sha=first, number=17, branch="teeny/frozen-x", author="somebody")
+        with self.assertRaises(hand.Refused) as caught:
+            self.close(17)
+        self.assertIn("somebody", caught.exception.reason)
+        self.assertEqual(self.patches(17), [])
+
     def test_a_held_comment_closes_nothing(self):
         self.open_first()
         with self.assertRaises(hand.Refused):

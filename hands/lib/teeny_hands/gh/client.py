@@ -295,10 +295,11 @@ class GitHubApi:
     def create_repo(self, name: str, description: str, private: bool) -> Json:
         return to_repo(self.call("POST", "/user/repos", body={"name": name, "description": description, "private": private}))
 
-    def open_pr(self, owner: str, name: str, head: str, base: str, title: str, body: str) -> Json:
-        got = self.call(
-            "POST", self._path("repos", owner, name, "pulls"), body={"title": title, "head": head, "base": base, "body": body}
-        )
+    def open_pr(self, owner: str, name: str, head: str, base: str, title: str, body: str, draft: bool = False) -> Json:
+        fields: Json = {"title": title, "head": head, "base": base, "body": body}
+        if draft:
+            fields["draft"] = True
+        got = self.call("POST", self._path("repos", owner, name, "pulls"), body=fields)
         return {"number": got.get("number"), "html_url": got.get("html_url")}
 
     def comment(self, owner: str, name: str, number: int, body: str) -> Json:

@@ -146,6 +146,9 @@ class CodeGoesToCode(Box):
         return {f.id: evolve.standing(self.entries(), f).state for f in evolve.read_findings(cfg)}
 
     def test_a_refusal_of_a_beat_routes_on_first_sight_and_is_filed_once(self):
+        # With the wants lane off: since 2026-12-02 a frozen fix goes to the
+        # mind for a draft while it is on (test_evolve_route.py).
+        self.config(**{**self.settings, "WANTS": 0})
         self.beats("reply_x", "replied", 6)
         self.assertEqual(self.states()["f:refusals:reply_x:replied"], "routed")
         pub, cfg = LabelPublisher(), evolve.load_config()
@@ -198,7 +201,9 @@ class CodeGoesToCode(Box):
         self.assertEqual(evolve.open_findings(self.entries(), found), [])
         self.assertEqual([r["family"] for r in evolve.finding_routes(self.entries(), found, cfg)],
                          ["refusals:x:replied"])
-        self.assertEqual(wants.finding_wants(), [])
+        # Only the X fix reaches the mind (hands/x is frozen: a draft for a
+        # person, since 2026-12-02); nothing of Moltbook's.
+        self.assertEqual([w.id for w in wants.finding_wants()], ["w:f:refusals:x:replied"])
         rows = {r["id"]: r["state"] for r in evolve.status()["findings"]["current"]}
         self.assertEqual(rows["f:refusals:upvote_moltbook:duplicate"], "ignored: moltbook code")
 
@@ -234,8 +239,32 @@ class CodeGoesToCode(Box):
     def test_a_skip_names_a_moltbook_path_however_it_is_written(self):
         self.assertEqual(self.frozen_skip(" `./hands/moltbook`"), [])
 
-    def test_a_skip_for_another_frozen_path_still_opens_its_issue(self):
+    def test_with_wants_off_a_skip_for_another_frozen_path_still_opens_its_issue(self):
+        self.config(**{**self.settings, "WANTS": 0})
         self.assertEqual(len(self.frozen_skip("hands/lib/teeny_hands/x/actions.py")), 1)
+        self.assertEqual(wants.frozen_wants(), [])
+
+    def test_with_wants_on_a_frozen_skip_goes_to_the_mind_for_a_draft_not_an_issue(self):
+        # 2026-12-02: "[mNN] needs a frozen path" issues carried prose and
+        # no patch. The mind writes one; its teeny pr sends it as a draft.
+        self.assertEqual(self.frozen_skip("hands/lib/teeny_hands/x/actions.py"), [])
+        self.assertEqual(self.entries()["g1c1"]["skip"]["to"], "mind")
+        (want,) = wants.frozen_wants()
+        self.assertEqual((want.kind, want.id), ("frozen", "w:z:m36"))
+        self.assertIn("hands/lib/teeny_hands/x/actions.py", want.text)
+        for part in ("g1c1 skipped [m36]", "> check before retrying.", "teeny/frozen-", "needs-operator",
+                     "touch nothing in the fence"):
+            self.assertIn(part, want.body)
+        with unittest.mock.patch.object(wants, "run_hand", return_value=(0, {"ok": True, "text": want.body})):
+            got = wants.file_one(wants.load_settings())
+        self.assertEqual(got["filed"], "w:z:m36")
+        with unittest.mock.patch.object(wants, "run_hand", return_value=(0, {"ok": True, "text": want.body})):
+            self.assertEqual(wants.file_one(wants.load_settings())["skipped"], "a want was filed today")
+
+    def test_a_frozen_skip_naming_the_fence_still_opens_an_issue(self):
+        self.assertEqual(len(self.frozen_skip("bin/lib/frozen.py and evals/frozen.txt")), 1)
+        self.assertNotIn("to", self.entries()["g1c1"]["skip"])
+        self.assertEqual(wants.frozen_wants(), [])
 
 
 class MoltbookCodeDiffs(Box):
