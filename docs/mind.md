@@ -111,6 +111,17 @@ one author a UTC day (`PER_AUTHOR_PER_DAY`), and nothing once the day's
 replies reach the hand's `X_REPLIES_MAX_PER_DAY` (50). A two-week backlog had
 gone out at 129 replies before 10:00Z that day, 27 of them to one account.
 
+Since 2026-12-02 (#765) a mention in someone else's thread (its conversation
+is not one of Teeny's own posts, and it does not answer a post of Teeny's) is
+skipped before any turn is drafted when Teeny has already answered that
+account in someone else's thread this UTC day (`daily-per-account`,
+`X_REPLY_THEIR_THREAD_PER_AUTHOR_DAY`, 1), or has sent it at least
+`X_REPLY_COLD_AFTER` (2) replies in the last `X_REPLY_COLD_DAYS` (14) days
+and none drew a post back in that conversation or a like (`cold-account`).
+The mention is marked skipped with that reason and the run record lists it
+under `skipped`. Over the week before, 354 of 395 replies in other people's
+threads drew no answer.
+
 Before this the wake answered mentions from a 90-character excerpt in its
 inbox-pass block, between grepping its notes, and three paths could answer
 the same mention. OpenClaw's own X channel plugin was looked at and left off:

@@ -67,6 +67,25 @@ MAX_AGE_HOURS = 24
 #: conversations on 2026-11-29. Over this, that author's mentions wait (and
 #: age out) instead of being answered.
 PER_AUTHOR_PER_DAY = 3
+#: Who gets a reply in someone else's thread, decided before any turn is
+#: drafted (#765). Over the 7 days to 2026-12-02, 354 of my 395 replies in
+#: other people's threads drew no answer, and 142 replies went to 18 accounts
+#: I had already answered at least twice that never once answered back. A
+#: mention under one of my own posts, or one that replies to a post of mine,
+#: is never skipped by these. Each is a setting in secrets/teeny.env:
+#:
+#: cold-account: this many replies to the account in the last
+#: X_REPLY_COLD_DAYS days, none of them answered (they wrote again in that
+#: conversation) or liked, and its next mention in someone else's thread is
+#: skipped. 0 turns the rule off.
+COLD_AFTER = ("X_REPLY_COLD_AFTER", 2)
+COLD_DAYS = ("X_REPLY_COLD_DAYS", 14)
+#: daily-per-account: replies to one account in other people's threads a UTC
+#: day. 0 turns the rule off.
+THEIR_THREAD_PER_AUTHOR_DAY = ("X_REPLY_THEIR_THREAD_PER_AUTHOR_DAY", 1)
+#: The notes a skipped mention is marked with, so the next audit can count them.
+COLD_ACCOUNT = "cold-account"
+DAILY_PER_ACCOUNT = "daily-per-account"
 #: A conversation id or a mention id: X's ids are digits.
 _ID = re.compile(r"^\d{1,25}$")
 
@@ -216,11 +235,109 @@ def replied_by_author(conn: Any) -> dict[str, int]:
     return {r["who"]: int(r["n"]) for r in rows}
 
 
-def waiting(limit: int = PER_RUN) -> list[Json]:
+def _int_setting(pair: tuple[str, int]) -> int:
+    """A whole-number setting from secrets/teeny.env, or its default when it is
+    unset or not a whole number of at least 0."""
+    name, default = pair
+    raw = (hand.setting(name) or "").strip()
+    return int(raw) if raw.isdigit() else default
+
+
+def _post_field(post: Any, key: str) -> str | None:
+    """One field of a mention's stored post (its JSON), as a string."""
+    try:
+        got = json.loads(post) if isinstance(post, str) else post
+    except ValueError:
+        return None
+    value = got.get(key) if isinstance(got, dict) else None
+    return str(value) if value else None
+
+
+def _own_post_ids(conn: Any, ids: list[str], kinds: tuple[str, ...]) -> set[str]:
+    ids = [i for i in ids if i]
+    if not ids:
+        return set()
+    return {str(r[0]) for r in conn.execute(
+        f"SELECT id FROM x_posts WHERE kind IN ({','.join('?' * len(kinds))}) AND id IN ({','.join('?' * len(ids))})",
+        (*kinds, *ids))}
+
+
+def their_thread(conn: Any, mention_id: str, conversation_id: Any, in_reply_to: Any) -> bool:
+    """Whether a mention sits in someone else's thread and is not addressed to
+    a post of mine: its conversation is not one of my own posts, quotes or
+    threads, and the post it answers is not a post of mine of any kind. A
+    mention under my own post, or one answering my reply, is a conversation
+    with me and never skipped by the reply rules."""
+    conv, parent = str(conversation_id or ""), str(in_reply_to or "")
+    if parent and _own_post_ids(conn, [parent], ("post", "reply", "quote", "thread")):
+        return False
+    own = _own_post_ids(conn, [i for i in (conv, parent) if i != mention_id], ("post", "quote", "thread"))
+    return not own
+
+
+def _sent_to(conn: Any, who: str, since: float) -> list[Json]:
+    """My sent replies since SINCE to mentions by WHO (lowercase): the reply,
+    when, and the mention it answered with its conversation and parent."""
+    rows = conn.execute(
+        "SELECT r.reply_id, r.replied_at, m.id, m.conversation_id, m.post FROM x_replies r"
+        " JOIN x_mentions m ON m.id = r.in_reply_to WHERE r.reply_id IS NOT NULL AND r.replied_at >= ?"
+        " AND lower(m.author_username) = ?", (since, who)).fetchall()
+    return [{"reply_id": str(r[0]), "at": float(r[1]), "mention": str(r[2]), "conversation_id": r[3],
+             "in_reply_to": _post_field(r[4], "inReplyToId")} for r in rows]
+
+
+def _liked(conn: Any, post_id: str) -> bool:
+    """Whether X counted a like on a post of mine at its latest checkpoint.
+    False when there are no metrics to read."""
+    try:
+        row = conn.execute("SELECT likes FROM x_post_metrics WHERE post_id = ? ORDER BY checkpoint DESC LIMIT 1",
+                           (post_id,)).fetchone()
+    except Exception:  # noqa: BLE001 - no metrics table yet
+        return False
+    return bool(row and (row[0] or 0) > 0)
+
+
+def _answered(conn: Any, who: str, sent: Mapping[str, Any]) -> bool:
+    """Whether a reply of mine drew anything back from WHO: a later post of
+    theirs in that conversation (evolve_reach's test for an answer), or a like."""
+    back = conn.execute(
+        "SELECT 1 FROM x_mentions WHERE conversation_id = ? AND lower(author_username) = ? AND id != ? AND seen_at > ?"
+        " LIMIT 1", (str(sent["conversation_id"] or ""), who, sent["mention"], sent["at"])).fetchone()
+    return bool(back) or _liked(conn, sent["reply_id"])
+
+
+def skip_reason(conn: Any, mention: Mapping[str, Any]) -> str | None:
+    """Why a mention in someone else's thread gets no reply, decided from the
+    ledgers before any turn is drafted: `cold-account ...`,
+    `daily-per-account ...`, or None when it may be answered. A mention under
+    my own post, or one answering a post of mine, is always None."""
+    who = str(mention.get("author_username") or "").lower()
+    if not who or not their_thread(conn, str(mention["id"]), mention.get("conversation_id"), mention.get("in_reply_to")):
+        return None
+    now = hand.now()
+    per_day = _int_setting(THEIR_THREAD_PER_AUTHOR_DAY)
+    if per_day:
+        today = [s for s in _sent_to(conn, who, now - (now % 86400.0))
+                 if their_thread(conn, s["mention"], s["conversation_id"], s["in_reply_to"])]
+        if len(today) >= per_day:
+            return f"{DAILY_PER_ACCOUNT}: already answered @{who} in someone else's thread today"
+    cold_after, cold_days = _int_setting(COLD_AFTER), _int_setting(COLD_DAYS)
+    if cold_after and cold_days:
+        sent = _sent_to(conn, who, now - cold_days * 86400.0)
+        if len(sent) >= cold_after and not any(_answered(conn, who, s) for s in sent):
+            return f"{COLD_ACCOUNT}: {len(sent)} replies to @{who} in {cold_days} days, none answered or liked"
+    return None
+
+
+def waiting(limit: int = PER_RUN, skipped: list[Json] | None = None) -> list[Json]:
     """The mentions to answer this run: offered, unanswered, replyable, under
     a day old, from an author not yet answered PER_AUTHOR_PER_DAY times today,
     the ones most worth an answer first (reply_pass.worth), one per
-    conversation. None once today's replies are at the hand's cap."""
+    conversation. None once today's replies are at the hand's cap.
+
+    A mention in someone else's thread that `skip_reason` turns down is marked
+    skipped with that reason before any turn is drafted, and added to SKIPPED
+    for the run's record."""
     import reply_pass
     from teeny_hands.x import mentions, posting_rules
 
@@ -241,15 +358,27 @@ def waiting(limit: int = PER_RUN) -> list[Json]:
     offered = [m for m in reply_pass._offered(conn)
                if by_author.get(str(m.get("author_username") or "").lower(), 0) < PER_AUTHOR_PER_DAY]
     ids = [m["id"] for m in offered]
-    convs = {r["id"]: r["conversation_id"] for r in conn.execute(
-        f"SELECT id, conversation_id FROM x_mentions WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
+    stored = {r["id"]: r for r in conn.execute(
+        f"SELECT id, conversation_id, post FROM x_mentions WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
     out: list[Json] = []
     seen: set[str] = set()
     taken: dict[str, int] = {}
     for m in reply_pass.candidates(offered, shown=len(offered)):
-        conv = str(convs.get(m["id"]) or m["id"])
+        row = stored.get(m["id"])
+        conv = str((row["conversation_id"] if row else None) or m["id"])
         who = str(m.get("author_username") or "").lower()
         if conv in seen or (who and by_author.get(who, 0) + taken.get(who, 0) >= PER_AUTHOR_PER_DAY):
+            continue
+        try:
+            why = skip_reason(conn, {**m, "conversation_id": conv,
+                                     "in_reply_to": _post_field(row["post"], "inReplyToId") if row else None})
+        except Exception as exc:  # noqa: BLE001 - a ledger that can't be read skips nothing
+            print(f"x-replies: reply rules unavailable: {type(exc).__name__}", file=sys.stderr)
+            why = None
+        if why is not None:
+            _mark(str(m["id"]), "skipped", why)
+            if skipped is not None:
+                skipped.append({"id": str(m["id"]), "who": m.get("author_username"), "outcome": "skipped", "why": why})
             continue
         seen.add(conv)
         if who:
@@ -358,12 +487,15 @@ def run() -> Json:
     if not enabled():
         return {"ok": True, "skipped": "X_REPLIES is off"}
     results = []
-    for mention in waiting():
+    skipped: list[Json] = []
+    for mention in waiting(skipped=skipped):
         got = answer(mention)
         results.append(got)
         if got["outcome"] in ("paced", "error", "held", "capped"):
             break
     record = {"at": hand.now(), "answered": results}
+    if skipped:
+        record["skipped"] = skipped
     path = hand.state_dir() / "x-replies" / "runs.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as fh:
