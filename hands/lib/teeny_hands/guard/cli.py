@@ -10,8 +10,8 @@
   inbound   stdin {"text", "surface"?, "context"?} -> {"ok": true}, or held
   style     stdin {"text", "replying_to"?, "max_emoji"?} -> {"text", "length", "emoji"}
             (no emoji cut unless max_emoji is given; the length cut is X's)
-  holds list [--status S] [--limit N] | approve ID [--note T] | reject ID [--note T]
-  holds release ID [--note T]
+  holds list [--status S] [--limit N] | approve ID [--note T] [--quiet] | reject ID [--note T] [--quiet]
+  holds release ID [--note T] [--quiet]
   links list | approve HOST[/PATH]
   repeats [--days N] -> {"repeats", "by_surface"}: near-duplicate posts the
             posting rules refused over the last N days (default 30); none
@@ -76,6 +76,11 @@ with the posting rules and DRY_RUN; the guard itself is not asked again,
 because the operator's approval is the decision it deferred), and on failure
 put back to pending with the error (`holds.unclaim_release`). Under DRY_RUN
 a release claims nothing and says what it would publish.
+
+A decision on one of the account's own drafts is told to whoever drafted it,
+as a `<surface> · hold` stimulus (`holds.tell_drafter`): the hold id, the
+draft's ref, the decision and the note, never the held text. `--quiet`
+decides without telling: for closing a pile of stale holds at once.
 """
 
 from __future__ import annotations
@@ -278,7 +283,8 @@ def holds_list(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
 
 def _review(decision: str):
     def review(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
-        reviewed = holds.review_hold(args.id, decision, args.note, refresh_links=gate.refresh_approved_links)
+        reviewed = holds.review_hold(args.id, decision, args.note, refresh_links=gate.refresh_approved_links,
+                                     tell=not getattr(args, "quiet", False))
         if reviewed is None:
             raise hand.HandError(f"no hold {args.id}")
         return {"hold": reviewed}
@@ -328,7 +334,7 @@ def holds_release(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
         return {"hold": held}
     if hand.dry_run():
         return {"dry_run": True, "would_release": args.id, "surface": surface, "text": held["text"]}
-    reviewed = holds.review_hold(args.id, "approved", args.note, release=releaser)
+    reviewed = holds.review_hold(args.id, "approved", args.note, release=releaser, tell=not getattr(args, "quiet", False))
     return {"hold": reviewed}
 
 
@@ -401,10 +407,12 @@ def parser() -> argparse.ArgumentParser:
         review = holds_p.add_parser(name)
         review.add_argument("id", type=int)
         review.add_argument("--note")
+        review.add_argument("--quiet", action="store_true", help="decide without telling the drafter")
         review.set_defaults(handler=_review(decision))
     release = holds_p.add_parser("release")
     release.add_argument("id", type=int)
     release.add_argument("--note")
+    release.add_argument("--quiet", action="store_true", help="release without telling the drafter")
     release.set_defaults(handler=holds_release)
 
     review_p = verbs.add_parser("review")

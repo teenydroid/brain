@@ -47,6 +47,8 @@ LIST_MAX = 500
 # outage, never sent late.
 STATUSES = ("pending", "releasing", "approved", "rejected", "released", "cleared", "expired")
 DECISIONS = ("approved", "rejected")
+# Who decided a hold: a person, or the hold reviewer's model (review.py).
+DECIDERS = ("operator", "reviewer")
 
 # What was held. `message` is somebody else's text on the way in; `draft`
 # the account's own on the way out; `link` a draft that went out with its
@@ -513,6 +515,8 @@ def review_hold(
     requeue: Requeue | None = None,
     release: Release | None = None,
     refresh_links: Callable[[], None] | None = None,
+    decided_by: str = "operator",
+    tell: bool = True,
 ) -> dict[str, Any] | None:
     """Takes an operator's decision on a hold. None for an unknown id.
 
@@ -531,11 +535,32 @@ def review_hold(
     the effect has happened the hold is never pending again: a decision that
     cannot be written is retried once with the failure in its note, and if
     that fails too the hold stays `releasing`, visibly stuck rather than
-    offered for a second publish."""
+    offered for a second publish.
+
+    A decision on one of the account's own drafts goes back to whoever
+    drafted it (`tell_drafter`), once, when this call is the one that decided
+    it; `decided_by` names who did (`operator` or `reviewer`). `tell` False
+    decides quietly: an operator closing a pile of stale holds at once."""
     _one_of("decision", decision, DECISIONS)
+    _one_of("decided_by", decided_by, DECIDERS)
     held = claim_release(hold_id)
     if held is None:
         return get(hold_id)
+    decided = _decide_claimed(held, hold_id, decision, note, requeue, release, refresh_links)
+    if tell and decided is not None:
+        tell_drafter(decided, decided_by)
+    return decided
+
+
+def _decide_claimed(
+    held: dict[str, Any],
+    hold_id: int,
+    decision: str,
+    note: str | None,
+    requeue: Requeue | None,
+    release: Release | None,
+    refresh_links: Callable[[], None] | None,
+) -> dict[str, Any] | None:
     if decision == "rejected":
         effect = "confirmed the filter"
     else:
@@ -591,3 +616,99 @@ def _approve(
             return "recorded; nothing here can publish it"
         return release(held)
     return "recorded"
+
+
+# --- telling the drafter ---------------------------------------------------------
+
+# The inbox surface (stimuli.SURFACES) a draft held on a guard surface goes
+# back to: where the beat or the mind that wrote it reads. A surface the inbox
+# has no name for (a chart, a lore beat, an operator task) goes to `hand`,
+# beside the beat's own outcomes.
+_INBOX_SURFACES = {"x": "x", "x_dm": "x", "github": "gh", "moltbook": "moltbook", "reddit": "reddit",
+                   "mail": "mail", "telegram": "telegram", "rentahuman": "rent"}
+# The longest note carried back.
+_NOTE_CHARS = 500
+
+
+def draft_ref(context: dict[str, Any]) -> str | None:
+    """What a held draft was for, as the inbox's refs read: `owner/repo#n` for a
+    GitHub thread (`owner/repo:page` for a diary page, `owner/repo@branch` for a
+    pull request not opened yet), `chat:message` on Telegram, else the item it
+    answered or was anchored on. None when the context names nothing."""
+    def text(key: str) -> str | None:
+        value = context.get(key)
+        return str(value) if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value) else None
+
+    repo = text("repo")
+    if repo:
+        number = context.get("number")
+        if isinstance(number, int) and not isinstance(number, bool):
+            return f"{repo}#{number}"
+        for key, sep in (("page", ":"), ("head", "@")):
+            if text(key):
+                return f"{repo}{sep}{text(key)}"
+        return repo
+    if text("chat_id") and text("reply_to"):
+        return f"{text('chat_id')}:{text('reply_to')}"
+    for key in ("parent_id", "comment_id", "post_id", "message_id", "conversation_id", "chat_id", "anchor"):
+        if text(key):
+            return text(key)
+    return None
+
+
+def _outcome_text(hold: dict[str, Any], who: str, ref: str | None) -> str:
+    context = hold["context"]
+    what = context.get("post_kind") or context.get("kind") or hold["kind"]
+    if what in ("link", "draft"):
+        what = "draft"
+    text = f"hold #{hold['id']}: your {context.get('surface')} {what}"
+    text += f" ({ref})" if ref else ""
+    text += f", held by the guard ({hold['category']}), was {hold['status']} by {who}"
+    effect = hold.get("effect") or ""
+    if hold["status"] == "approved":
+        if hold["kind"] == "link":
+            text += (f": {effect}. The draft was refused when its links were cut, so nothing went out;"
+                     " send it again if it still matters")
+        elif effect.startswith("published"):
+            text += f", and it went out: {effect}"
+        else:
+            text += f". Your words were fine, but nothing sent them ({effect}); send them again if they still matter"
+    else:
+        text += ". It stays unsent"
+        if hold["kind"] == "link":
+            text += ", and its links stay off the allowlist"
+    text += "."
+    note = (hold.get("note") or "").strip()
+    if note:
+        text += " Their note: " + (note if len(note) <= _NOTE_CHARS else note[:_NOTE_CHARS].rstrip() + " [...cut]")
+    return text
+
+
+def tell_drafter(hold: dict[str, Any], decided_by: str = "operator") -> bool:
+    """Puts a decided hold of the account's own back in the inbox, on the
+    surface its draft was for: a `<surface> · hold` stimulus, ref
+    `hold:<id>`, shaped as the beat's `hand · outcome` (a line of text, and
+    `hold`, `ref`, `decision`, `note`, `effect`, `category` in its details),
+    so the beat or the mind that wrote it learns whether its held words were
+    fine. Never the held text: only what was decided about it. An inbound
+    hold (somebody else's message) is nobody's draft and adds nothing; nor
+    does a hold still undecided. Best-effort: False, logged, when the inbox
+    cannot be written, because the decision is already taken."""
+    if hold.get("direction") == "inbound" or hold.get("status") not in DECISIONS:
+        return False
+    from .. import stimuli
+
+    context = hold.get("context") or {}
+    who = "the hold reviewer" if decided_by == "reviewer" else "the operator"
+    ref = draft_ref(context)
+    payload: dict[str, Any] = {"hold": hold["id"], "decision": hold["status"], "decided_by": decided_by,
+                               "category": hold["category"], "kind": hold["kind"]}
+    for key, value in (("ref", ref), ("note", hold.get("note")), ("effect", hold.get("effect"))):
+        if value:
+            payload[key] = value if key != "note" or len(value) <= _NOTE_CHARS else value[:_NOTE_CHARS]
+    try:
+        return stimuli.add(_INBOX_SURFACES.get(context.get("surface"), "hand"), "hold", f"hold:{hold['id']}",
+                           _outcome_text(hold, who, ref), payload=payload)
+    except Exception as error:  # noqa: BLE001 - the decision stands either way
+        log.warning("could not tell the drafter of hold %s about its decision: %s", hold["id"], error)
+        return False
