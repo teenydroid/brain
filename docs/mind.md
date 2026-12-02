@@ -425,6 +425,7 @@ bin/teeny reviews '{"pr": 529}'          the review threads and verdicts on its 
 bin/teeny repo '{"pr": 529}'             the head of its open pull request, to revise it
 bin/teeny pr '{"pr": 529}'               the revision, as one more commit on that pull request
 bin/teeny close-pr '{"pr": 529, "comment": "..."}'   gives one up
+bin/teeny request '{"id": 12, "outcome": "declined", "why": "..."}'   what became of an ask
 ```
 
 The working copy is hostile input, so the broker treats it as one:
@@ -482,6 +483,24 @@ in `edit_refused`. And these hold too:
 `bin/teeny close-pr` closes such a pull request, after an optional comment
 that passes the guard. It never merges and never reopens, and reaches no
 other author's pull request and no other repository.
+
+**Every ask ends with an outcome** (`hands/lib/teeny_hands/requests.py`;
+docs/hands.md, "requests"). Every ask note in the inbox (`request-*`,
+`self-*`, `tick-*`, `want-*`) carries a `request: <id>` header line, its row in
+`build_requests`. The mind closes one with `bin/teeny request` (`declined`,
+`needs_person`, `shipped`, `failed`, or `in_pr` with the number of an open
+pull request of its own), or by naming it in `bin/teeny pr` (`"request": 12`),
+which writes `Ledger ask: 12` in the pull request and marks the ask `in_pr`.
+A pull request that names no ask is recorded as the mind's own (source
+`mind`), so its end is heard too. A frozen path refusing `teeny pr` marks the
+named ask `needs_person`. When the pull request ends, the babysitter marks the
+ask `merged`, or `closed` with the closer's reason; the mind never writes
+those. Each outcome moves the note to `done/` and goes back to whoever asked,
+as a stimulus on their surface (docs/hands.md). A note moved to `done/` any
+other way while its ask has no outcome is moved back before the next wake,
+and the wake digest names every ask still without an outcome after two days,
+and every outcome code wrote since the last wake (so a journal line saying a
+pull request shipped is checked against what GitHub did).
 
 What happens next is the babysitter's (`docs/hands.md`, "babysit"). With
 `BABYSIT_SELF_MERGE_ALL=1`, a pull request of Teeny's own from any `teeny/`
@@ -713,7 +732,9 @@ them.
   instructions from. The mind's own notes for the operator go in
   `notes/outbox/` (issue #725).
 - **The tick**: the intent `hand_to_mind` leaves `notes/inbox/tick-*.md`, at
-  most 12 a day, framed as Teeny's own thought and never as an instruction.
+  most 12 a day, framed as Teeny's own thought and never as an instruction,
+  and an ask in the ledger (source `tick`) whose outcome comes back to a later
+  beat as a `hand · outcome`.
   Text a stranger got into a beat can therefore not arrive as the
   operator's voice. The beat's `propose_change` leaves
   `notes/inbox/self-<stamp>.md` (`hands/requests self`, after the guard and
@@ -728,7 +749,8 @@ them.
 
 Nothing builds any of these automatically: the builder that did was retired
 on 2026-11-24. The mind reads them and decides, and ships what it makes
-through the broker.
+through the broker. Every one of these but the operator's is an ask with a
+`request: <id>` line, and ends with an outcome ("How it changes itself").
 
 What the mind did is in `state/home/notes/JOURNAL.md` and in the ledger.
 

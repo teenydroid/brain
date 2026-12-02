@@ -362,6 +362,24 @@ class DreamTest(unittest.TestCase):
         self.assertIn("## tasks", message)
         self.assertIn("asked by ana on x, pending: a crab cli please", message)
 
+    def test_an_ask_settled_by_code_is_listed_as_settled_and_its_telling_is_not_people_talking(self):
+        # The builder was the only writer of outcomes; since it retired, an ask
+        # sat "pending" in every dream. Now an outcome is written by code, and
+        # what it tells the asker's surface is Teeny's news, not their words.
+        os.environ["TEENY_NOW"] = str(T0 - 40 * 86400)
+        hand._ENV_CACHE = None
+        rid = requests.ask("x:mentions", "9", "ana", "a crab cli please")
+        os.environ["TEENY_NOW"] = str(T0 - 600)
+        hand._ENV_CACHE = None
+        requests.outcome(rid, "declined", "it needs a key", by="operator")
+        os.environ["TEENY_NOW"] = str(T0)
+        hand._ENV_CACHE = None
+        self.answer({"ops": [], "diary": "d"})
+        self.dream()
+        message = self.message()
+        self.assertIn("asked by ana on x:mentions, declined: a crab cli please", message)
+        self.assertNotIn("what became of build request", message)
+
     def test_the_builders_latest_jobs_are_listed_even_when_they_moved_before_the_last_dream(self):
         # 2026-11-13: build 4 shipped between two runs of the switch from
         # reflect to dream, so no dream's window held it and the page kept

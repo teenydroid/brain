@@ -139,6 +139,12 @@ class PullsApi:
             for kind, batch in (("comment", issue), ("line", lines)) for c in batch if isinstance(c, Mapping)
         ]
 
+    def closed_by(self, owner: str, name: str, number: int) -> str | None:
+        """Who closed the pull request (the issue's `closed_by`): the pulls
+        endpoint does not say."""
+        got = self.gh.call("GET", self._p(owner, name, "issues", str(number)))
+        return _login(got.get("closed_by")) if isinstance(got, Mapping) else None
+
     def check_runs(self, owner: str, name: str, ref: str) -> list[Json]:
         return self.gh.check_runs(owner, name, ref)
 

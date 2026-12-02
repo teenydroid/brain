@@ -445,6 +445,13 @@ def _pr_by_branch(gh: Any, branch: str) -> Json | None:
     return next((p for p in pool if p.get("state") == "open"), pool[0] if pool else None)
 
 
+def own_open_pr(number: Any, gh: Any = None) -> str:
+    """The branch of open pull request NUMBER when it is the mind's own (a
+    teeny/mind-* branch into main, by Teeny); else Refused, saying why: what
+    an ask may be recorded in_pr against (bin/teeny request)."""
+    return _own_mind_pr(_pr_by_number(_client(gh), _pr_number(number)))
+
+
 def _same_head(found: Json, head: str) -> None:
     """Refuses when the branch fetched is not the head GitHub named for the
     pull request just checked: it moved in between, and what was checked is

@@ -300,8 +300,12 @@ def builds(db: Ledgers, since: float) -> Json | None:
     for r in db.rows("SELECT source, status FROM build_requests WHERE created_at >= ?", (since,)):
         key = f"{r['source']}:{r['status']}"
         requests[key] = requests.get(key, 0) + 1
-    own = [{"id": r["id"], "status": r["status"], "note": short(r["note"], 240)}
-           for r in db.rows("SELECT id, status, note FROM build_requests WHERE source = 'self' ORDER BY id DESC LIMIT 3")]
+    # Its own asks: the beat's propose_change (self) and hand_to_mind (tick),
+    # and the mind's own pull requests (mind), each with the outcome code
+    # wrote (teeny_hands.requests.outcome), pending until one is recorded.
+    own = [{"id": r["id"], "source": r["source"], "status": r["status"], "note": short(r["note"], 240)}
+           for r in db.rows("SELECT id, source, status, note FROM build_requests WHERE source IN ('self', 'tick', 'mind')"
+                            " ORDER BY id DESC LIMIT 5")]
     if not ideas and not requests and not own:
         return None
     return {"ideas": ideas, "requests_by_source_and_status": requests, "your_own_change_requests": own}

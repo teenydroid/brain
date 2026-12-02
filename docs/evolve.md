@@ -173,13 +173,22 @@ automatically. Three things write one:
   ingest`, the Moltbook helpdesk): `request-<source>-<id>.md`, the asker's
   words quoted and marked as data.
 
+Each is an ask in `build_requests` (sources `self`, `wants` and the channel's),
+and its note carries the ask's id. What became of it is written by code: the
+mind's `bin/teeny request`, `bin/teeny pr` naming it, the babysitter when the
+pull request merges or is closed (docs/mind.md, "How it changes itself"), and
+it is told back to whoever asked. `bin/wants` reads a want's standing from its
+ask's outcome.
+
 ```
 beat       every 5 m   propose_change ─► guard, cap ─► hands/requests self ─► inbox/self-<stamp>.md
 wants      09:00 UTC   bin/wants run ─► scores merged features, files one want ─► inbox/want-<id>.md
 requests   as they come build_requests row ─► inbox/request-<source>-<id>.md
 mind       its wake    reads its inbox and decides ─► broker /repo, /pr ─► guard ─► frozen list
                                                        ─► secret scan ─► teeny/mind-<name> PR
+                       or records an outcome ─► broker /request ─► build_requests ─► asker told
 GitHub                 CI `frozen` job ─► merged under docs/governance.md's rules, or closed
+babysitter             the PR ended ─► its ask merged | closed (the closer's reason) ─► asker told
 ```
 
 ## Teeny's own clone (built)
