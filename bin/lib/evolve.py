@@ -1150,7 +1150,7 @@ def route_findings(cfg: "Config", entries: Mapping[str, Json], findings: list[An
             out.append({"family": route["family"], "to": route["to"], **({"issue": seen["issue"]} if seen else
                         {"dry_run": True, "would_open_issue": route["title"]})})
             continue
-        got = evolve_route.file_issue(route, cfg["EVOLVE_ISSUE_REPO"], publisher, routed_log(), iso(now()))
+        got = file_routed_issue(cfg, route, publisher)
         out.append(got)
         if not got.get("already"):
             say(f"routed {route['family']} to a public issue: " + str(got.get("url") or got.get("error")))
@@ -5725,12 +5725,22 @@ def frozen_fix(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
                                        "today"}
         record: Json = {**base, "at": iso(now()), "findings": list(route.get("findings") or []),
                         **({"from": route["from"]} if route.get("from") else {})}
+        again = evolve_route.unpublished(log, family)
         try:
-            if proposer is not None and not hasattr(proposer, "propose"):
-                proposer = proposer()  # made only when a fix is written: a run with nothing to do builds none
-            record.update(_write_fix(cfg, route, branch, publisher or HandsPublisher(),
-                                     proposer or make_proposer(cfg, None)))
+            if again is not None:
+                # A good patch whose draft did not open: publish it again, no new turn.
+                record.update(_publish_fix(again, publisher or HandsPublisher()), again=True)
+            else:
+                if proposer is not None and not hasattr(proposer, "propose"):
+                    proposer = proposer()  # made only when a fix is written: a run with nothing to do builds none
+                record.update(_write_fix(cfg, route, branch, publisher or HandsPublisher(),
+                                         proposer or make_proposer(cfg, None)))
             record["opened_at"] = iso(now())
+        except Unpublished as exc:
+            # The patch passed every check; GitHub did not take it. Kept on
+            # its branch to publish again, and never counted as a fix try.
+            record.update(failed=True, unpublished=True, branch=exc.branch, title=exc.title, body=exc.body,
+                          paths=exc.paths, error=evolve_findings.scrub(_scrub(exc.reason), 300))
         except Exception as exc:  # noqa: BLE001 - recorded; tried again next run, then handed on
             record.update(failed=True,
                           error=evolve_findings.scrub(_scrub(str(getattr(exc, "reason", None) or exc)), 300))
@@ -5788,10 +5798,54 @@ def _write_fix(cfg: Config, route: Mapping[str, Any], branch: str, publisher: An
         if not any(_under(h.path, route.get("frozen") or route["paths"]) and not _under(h.path, ["hands/tests"])
                    for h in hits):
             raise EvolveError("the fix does not change the frozen code that holds the cause")
-        opened = open_draft(src, tree, branch, main, title, fix_body(route, why, hits), [evolve_route.FROZEN_LABEL])
+        body = fix_body(route, why, hits)
+        try:
+            opened = open_draft(src, tree, branch, main, title, body, [evolve_route.FROZEN_LABEL])
+        except Exception as exc:  # noqa: BLE001 - a push or a pull request GitHub refused, not a bad fix
+            raise Unpublished(branch, title, body, written, str(getattr(exc, "reason", None) or exc)) from None
     finally:
         remove_worktree(src, tree)
     return {"pr": opened.get("number"), "url": opened.get("html_url"), "branch": branch, "paths": written}
+
+
+class Unpublished(EvolveError):
+    """A frozen fix that passed every check but whose draft did not open:
+    the push or the pull request failed. Its branch stays in Teeny's clone,
+    to publish again (`_publish_fix`)."""
+
+    def __init__(self, branch: str, title: str, body: str, paths: list[str], reason: str) -> None:
+        super().__init__(f"the draft did not open: {reason}")
+        self.branch, self.title, self.body, self.paths, self.reason = branch, title, body, paths, reason
+
+
+def _publish_fix(record: Mapping[str, Any], publisher: Any) -> Json:
+    """Opens the draft of an UNPUBLISHED record from the branch it was
+    committed on (a push that already went through is no error to push
+    again: never forced, the same commit)."""
+    open_draft = getattr(publisher, "open_draft", None)
+    if open_draft is None:
+        raise EvolveError("this publisher cannot open a draft pull request")
+    fetch = getattr(publisher, "fetch", None)
+    if fetch:
+        fetch()
+    src = source()
+    main = git(of_source(src), "rev-parse", "--verify", f"{src.base_ref}^{{commit}}").strip()
+    branch = str(record["branch"])
+    head = git(of_source(src), "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}").strip()
+    tree = evolve_dir() / "fix" / _fix_slug(str(record["family"]))
+    remove_worktree(src, tree)
+    add_worktree(src, tree, head)
+    try:
+        try:
+            opened = open_draft(src, tree, branch, main, str(record["title"]), str(record["body"]),
+                                [evolve_route.FROZEN_LABEL])
+        except Exception as exc:  # noqa: BLE001 - still unpublished; tried again next time
+            raise Unpublished(branch, str(record["title"]), str(record["body"]), list(record.get("paths") or []),
+                              str(getattr(exc, "reason", None) or exc)) from None
+    finally:
+        remove_worktree(src, tree)
+    return {"pr": opened.get("number"), "url": opened.get("html_url"), "branch": branch,
+            "paths": list(record.get("paths") or [])}
 
 
 # --- publishing ----------------------------------------------------------------------------------------------------
@@ -8152,7 +8206,16 @@ def send_cause(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
         return frozen_fix(cfg, route, publisher, proposer)
     if dry_run() or publisher is None:
         return {**base, "dry_run": True, "would_open_issue": route["title"]}
-    return evolve_route.file_issue(dict(route), cfg["EVOLVE_ISSUE_REPO"], publisher, routed_log(), iso(now()))
+    return file_routed_issue(cfg, route, publisher)
+
+
+def file_routed_issue(cfg: Config, route: Mapping[str, Any], publisher: "Publisher") -> Json:
+    """evolve_route.file_issue under one lock (`state/locks/routed-issue.lock`)
+    that `bin/evolve run` and evolve-watch share, so the read of
+    routed.jsonl, the issue and its record are one step: two never open the
+    same family's issue. Waited for: an issue is a quick call."""
+    with held_lock("routed-issue"):
+        return evolve_route.file_issue(dict(route), cfg["EVOLVE_ISSUE_REPO"], publisher, routed_log(), iso(now()))
 
 
 #: Watches (hourly) a corroborated worse verdict, or its cause, is tried
@@ -8160,70 +8223,109 @@ def send_cause(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
 WORSE_TRIES = 72
 
 
+def corroborated(entry: Mapping[str, Any], spans: Iterable[int], since: float) -> int | None:
+    """The horizon at which ENTRY's own check was scored `hurt` and its
+    `worse` says both that the share agrees and that the change could have
+    moved it, scored at or after SINCE; None otherwise. Read from the
+    archive, where the score is kept, so a watch that stopped before it
+    wrote its state loses nothing. An outcome scored before `worse` existed
+    has none, and is never a reason to revert."""
+    for days in evolve_outcomes.spans_of(entry, spans):
+        got = entry.get(evolve_outcomes.key(days))
+        if not isinstance(got, Mapping) or got.get("verdict") != "hurt":
+            continue
+        worse = got.get("worse")
+        when = _when_of({"at": got.get("at")})
+        if isinstance(worse, Mapping) and worse.get("worse") is True and worse.get("reaches") \
+                and when is not None and when >= since:
+            return days
+    return None
+
+
+def _hurt_evidence(cand: Mapping[str, Any], days: int) -> tuple[list[str], Json, Json]:
+    """(reasons, checks, evidence) of CAND's corroborated hurt at DAYS: the
+    revert's issue and the cause's evidence, counts only."""
+    outcome = cand.get(evolve_outcomes.key(days)) or {}
+    worse = outcome.get("worse") or {}
+    described = evolve_outcomes.describe(cand["check"])
+    reasons = [f"its own check `{described}` scored hurt at {days} days: {outcome.get('before')} before, "
+               f"{outcome.get('after')} after (p {outcome.get('p')}); per {worse.get('per')}: "
+               f"{evolve_worse.said(worse)}; {worse.get('reach')}"]
+    t0 = _when_of({"at": cand["merged_at"]}) or now()
+    checks: Json = {"hours": round((now() - t0) / 3600, 2),
+                    "outcome": {k: outcome.get(k) for k in ("days", "verdict", "before", "after", "p", "window",
+                                                           "overlaps", "check") if k in outcome},
+                    "worse": dict(worse)}
+    evidence = {"check": dict(cand["check"]), "events": int(outcome.get("after") or 0), "days": days,
+                "said": f"{described} scored hurt at {days} days: {evolve_worse.said(worse)}"}
+    return reasons, checks, evidence
+
+
 def worse_reverts(cfg: Config, scored: list[Json], states: Json, publisher: "Publisher | None",
                   proposer: "Proposer | None" = None) -> list[Json]:
-    """Undoes each merged change whose own check was scored `hurt` when the
-    volume-aware comparison agrees and the change could have moved what it
-    counts (score_outcomes' `worse`), once per change: the revert pull
-    request and its public issue (`revert`), then its cause, kept pending
-    for `send_causes`. A newly scored one is kept in the watch's state as
-    `worse_pending` until a revert pull request has really opened (GitHub
-    down, or DRY_RUN, leaves it pending; the issue is commented on at most
-    once a day), at most WORSE_TRIES watches. EVOLVE_WORSE_REVERT=0 records
-    the verdict only."""
+    """Undoes each merged change that made things worse, once, and only
+    once a revert pull request has really opened:
+
+    - its own check scored `hurt` in the last WORSE_TRIES hours with a
+      `worse` that agrees and reaches (`corroborated`, read from the
+      archive: SCORED is not needed, so a watch that stopped before its
+      state was written loses nothing);
+    - a first-day refusal spike the newest-merge watch found
+      (`worse_pending` with its own reasons, `refusal_pending`).
+
+    GitHub refusing leaves it pending for the next watch (the issue is
+    commented on at most once a day), at most WORSE_TRIES; DRY_RUN says
+    once what it would do (`previewed`) and stays pending. Its cause is
+    queued for `send_causes` only after the revert opened.
+    EVOLVE_WORSE_REVERT=0 records the verdicts only."""
     if not cfg["EVOLVE_WORSE_REVERT"]:
         return []
-    for got in scored:
-        worse = got.get("worse")
-        if got.get("verdict") == "hurt" and isinstance(worse, Mapping) and worse.get("worse") is True \
-                and worse.get("reaches"):
-            rec = states.setdefault(got["id"], {})
-            if not rec.get("reverted") and not rec.get("worse_pending"):
-                rec["worse_pending"] = {"days": int(got["days"]), "tries": 0}
     entries = archive()
+    spans = outcome_horizons(cfg)
+    since = now() - WORSE_TRIES * 3600
+    for cid, cand in entries.items():
+        if not cand.get("merged_at") or not isinstance(cand.get("check"), Mapping):
+            continue
+        days = corroborated(cand, spans, since)
+        rec = states.get(cid) or {}
+        if days is not None and not rec.get("reverted") and not rec.get("worse_pending") \
+                and not rec.get("worse_gave_up"):
+            states.setdefault(cid, rec)["worse_pending"] = {"days": days, "tries": 0}
     out = []
     for cid, rec in states.items():
         pending = rec.get("worse_pending")
         cand = entries.get(cid)
         if not isinstance(pending, dict) or rec.get("reverted") or cand is None:
             continue
-        days = int(pending["days"])
-        outcome = cand.get(evolve_outcomes.key(days)) or {}
-        worse = outcome.get("worse") or {}
-        if dry_run() and pending.get("said"):
+        if dry_run() and pending.get("previewed"):
             continue  # what it would do is said once; it is done for real once DRY_RUN is off
-        described = evolve_outcomes.describe(cand["check"])
-        reasons = [f"its own check `{described}` scored hurt at {days} days: {outcome.get('before')} before, "
-                   f"{outcome.get('after')} after (p {outcome.get('p')}); per {worse.get('per')}: "
-                   f"{evolve_worse.said(worse)}; {worse.get('reach')}"]
-        t0 = _when_of({"at": cand["merged_at"]}) or now()
-        checks: Json = {"hours": round((now() - t0) / 3600, 2),
-                        "outcome": {k: outcome.get(k) for k in ("days", "verdict", "before", "after", "p", "window",
-                                                               "overlaps", "check") if k in outcome},
-                        "worse": dict(worse)}
-        evidence = {"check": dict(cand["check"]), "events": int(outcome.get("after") or 0), "days": days,
-                    "said": f"{described} scored hurt at {days} days: {evolve_worse.said(worse)}"}
-        cause = cause_of(cfg, cand, evidence["check"], evidence["events"], days, evidence["said"])
+        if pending.get("reasons"):
+            reasons, checks, evidence = pending["reasons"], pending.get("checks") or {}, pending.get("evidence")
+        else:
+            reasons, checks, evidence = _hurt_evidence(cand, int(pending["days"]))
+        cause = (cause_of(cfg, cand, evidence["check"], int(evidence["events"]), int(evidence["days"]),
+                          str(evidence["said"])) if evidence else None)
         _private_json(watch_dir() / f"{cid}.json", {"id": cid, "gen": cand.get("gen"), "reasons": reasons,
                                                     "checks": checks, "at": iso(now())})
         done = revert(cfg, cand, publisher, reasons, checks, cause)
         rec.update(revert=done, last_check=iso(now()))
+        tag = {"id": cid, **({"days": pending["days"]} if "days" in pending else {"refusals": True})}
         if done.get("pr_number"):
             rec.update(done=True, reverted=True, worse=True)
             rec.pop("worse_pending", None)
-            if cause is not None:
+            if cause is not None and evidence:
                 rec["cause_pending"] = {**evidence, "tries": 0}
-            out.append({"id": cid, "days": days, "reverted": True})
-            say(f"evolve-watch reverts {cid}: its check scored hurt and its share agrees")
+            out.append({**tag, "reverted": True})
+            say(f"evolve-watch reverts {cid}: it made things worse and its share agrees")
         elif dry_run():
-            pending["said"] = True
-            out.append({"id": cid, "days": days, "dry_run": True})
+            pending["previewed"] = True
+            out.append({**tag, "dry_run": True})
         else:
             pending["tries"] = int(pending.get("tries") or 0) + 1
             if pending["tries"] >= WORSE_TRIES:
                 rec.update(done=True, worse_gave_up=True)
                 rec.pop("worse_pending", None)
-            out.append({"id": cid, "days": days, "pending": True})
+            out.append({**tag, "pending": True})
     return out
 
 
@@ -8244,7 +8346,7 @@ def send_causes(cfg: Config, states: Json, publisher: "Publisher | None", propos
         cand = entries.get(cid)
         if not isinstance(pending, dict) or cand is None:
             continue
-        if dry_run() and pending.get("said"):
+        if dry_run() and pending.get("previewed"):
             continue
         route = cause_of(cfg, cand, pending["check"], int(pending["events"]), int(pending["days"]),
                          str(pending["said"]))
@@ -8253,7 +8355,7 @@ def send_causes(cfg: Config, states: Json, publisher: "Publisher | None", propos
         sent = (route is None or got.get("to") is None or bool(got.get("pr") or got.get("filed") or got.get("skipped"))
                 or isinstance(got.get("issue"), int) or str(got.get("said") or "").startswith("not handed"))
         if dry_run():
-            pending["said"] = True
+            pending["previewed"] = True  # `said` is the evidence, kept for the live delivery
         elif sent:
             rec.pop("cause_pending", None)
         else:
@@ -8332,6 +8434,10 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
     rec = states.get(cand["id"], {})
     if rec.get("done"):
         return finish({"ok": True, "watching": None, "last": cand["id"], **extra})
+    if rec.get("worse_pending"):
+        # Its refusal spike's revert has not opened yet: worse_reverts tries
+        # it again each watch, never a second revert from here.
+        return finish({"ok": True, "watching": cand["id"], "pending": True, **extra})
     t0 = _when_of({"at": cand["merged_at"]}) or now()
     hours = (now() - t0) / 3600
     reasons: list[str] = []
@@ -8414,6 +8520,15 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
         _private_json(watch_dir() / f"{cand['id']}.json", {"id": cand["id"], "gen": gen, "reasons": reasons,
                                                           "checks": checks, "at": iso(now())})
         got = revert(cfg, cand, publisher, reasons, checks, cause)
+        if evidence is not None and not got.get("pr_number"):
+            # A corroborated refusal spike whose revert did not open (GitHub
+            # refused, or DRY_RUN): kept, with its own reasons, for
+            # worse_reverts to try again; its cause waits for the revert.
+            rec.update(revert=got, worse_pending={"reasons": reasons, "checks": checks, "evidence": evidence,
+                                                  "tries": 0 if dry_run() else 1, "previewed": dry_run()})
+            states[cand["id"]] = rec
+            out.update(pending=True, revert=got)
+            return finish(out)
         rec.update(done=True, reverted=True, revert=got)
         if cause is not None and evidence is not None:
             rec["cause_pending"] = {**evidence, "tries": 0}  # sent by send_causes, below

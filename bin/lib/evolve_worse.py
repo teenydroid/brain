@@ -103,24 +103,43 @@ def intents(check: Mapping[str, Any], src: eo.Sources, since: float, until: floa
     return n
 
 
+def _strict(db: eo._Db, sql: str, params: Iterable[Any] = ()) -> list[tuple] | None:
+    """SQL on the read-only ledger, or None when SQLite errs: `_Db.rows`
+    answers [] for an error and for no rows alike, which a denominator
+    cannot tell apart."""
+    if db.conn is None:
+        return None
+    try:
+        return db.conn.execute(sql, tuple(params)).fetchall()
+    except Exception:  # noqa: BLE001 - sqlite3.Error and anything a broken file raises
+        return None
+
+
 def sends(db: eo._Db, surface: str | None, since: float, until: float) -> int | None:
     """Teeny's sends on SURFACE (every surface SENDS knows, when None) in
-    [SINCE, UNTIL); None for a surface with no ledger of its sends."""
+    [SINCE, UNTIL); None for a surface with no ledger of its sends, and None
+    when any read fails: the table list, a table's columns or its count. A
+    table that does not exist yet (a hand that never sent) is zero."""
     surfaces = [surface] if surface else list(SENDS)
     if any(s not in SENDS for s in surfaces):
         return None
+    tables = _strict(db, "SELECT name FROM sqlite_master WHERE type = 'table'")
+    if tables is None:
+        return None
+    present = {str(r[0]) for r in tables}
     n = 0
     for s in surfaces:
         for table, column, where in SENDS[s]:
-            cols = db.columns(table)
-            if not cols:
-                continue  # a hand that never sent has no table yet
+            if table not in present:
+                continue
+            info = _strict(db, f"PRAGMA table_info({table})")
+            if not info:
+                return None  # a table that exists has columns: none is a failed read
+            cols = {str(r[1]) for r in info}
             extra = f" AND {where}" if where and "status" in cols else ""
-            rows = db.rows(f"SELECT count(*) FROM {table} WHERE {column} >= ? AND {column} < ?{extra}",
+            rows = _strict(db, f"SELECT count(*) FROM {table} WHERE {column} >= ? AND {column} < ?{extra}",
                            (since, until))
             if not rows:
-                # count(*) always answers one row: none is a query that failed
-                # (`_Db.rows` swallows the error), never zero sends.
                 return None
             n += int(rows[0][0])
     return n

@@ -190,10 +190,13 @@ Touched = Callable[[Mapping[str, Any]], "list[str] | None"]
 
 def words_only(paths: Iterable[str] | None) -> bool:
     """Whether a change of PATHS is prompt-level: only Markdown under brain/
-    or docs/ (prompts, playbooks, skills, docs). A change with no patch on
-    record (one merged before patches were kept) counts as one."""
-    paths = list(paths or [])
-    return all(p.endswith(".md") and p.startswith(("brain/", "docs/")) for p in paths)
+    or docs/ (prompts, playbooks, skills, docs), and at least one. None (no
+    patch on record: one merged before patches were kept) counts as one; an
+    empty list (a patch named on the entry that cannot be read) does not."""
+    if paths is None:
+        return True
+    paths = list(paths)
+    return bool(paths) and all(p.endswith(".md") and p.startswith(("brain/", "docs/")) for p in paths)
 
 
 def hurt_by(entry: Mapping[str, Any], spans: Iterable[int], touched: Touched | None = None) -> str | None:
@@ -505,7 +508,17 @@ MAX_FIX_TRIES = 2
 def draft_tries(log: list[Json], family: str) -> int:
     """How many of bin/evolve's fix turns for FAMILY came to nothing."""
     return sum(1 for r in log if r.get("family") == family and r.get("to") == DRAFT and not r.get("pr")
-               and not r.get("dry_run") and r.get("failed"))
+               and not r.get("dry_run") and r.get("failed") and not r.get("unpublished"))
+
+
+def unpublished(log: list[Json], family: str) -> Json | None:
+    """FAMILY's latest fix whose patch was good but whose draft did not open
+    (GitHub refused the push or the pull request): kept to publish again,
+    never counted as a fix try. None once a draft opened or a later turn ran."""
+    mine = [r for r in log if r.get("family") == family and r.get("to") == DRAFT and not r.get("dry_run")
+            and (r.get("pr") or r.get("failed"))]
+    last = mine[-1] if mine else None
+    return last if last is not None and last.get("unpublished") and last.get("branch") else None
 
 
 def file_issue(route: Json, repo: str, publisher: Any, log_path: Path, at: str) -> Json:

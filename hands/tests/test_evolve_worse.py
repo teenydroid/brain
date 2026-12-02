@@ -59,6 +59,20 @@ def refused(rule="duplicate"):
     return {"status": "refused", "result": {"ok": False, "rule": rule, "refused": "already did that"}}
 
 
+class RefusesOnce(FakePublisher):
+    """GitHub refusing the first pull request, then taking the next."""
+
+    def __init__(self):
+        super().__init__()
+        self.tried = 0
+
+    def open_pr(self, src, tree, branch, base, title, body):
+        self.tried += 1
+        if self.tried == 1:
+            raise RuntimeError("HTTP 502 from GitHub")
+        return super().open_pr(src, tree, branch, base, title, body)
+
+
 class DraftPublisher(FakePublisher):
     """hands/gh's shape for a frozen fix: a draft, with labels."""
 
@@ -67,6 +81,9 @@ class DraftPublisher(FakePublisher):
         self.drafts = []
 
     def open_draft(self, src, tree, branch, base, title, body, labels):
+        if getattr(self, "refuse_drafts", 0):
+            self.refuse_drafts -= 1
+            raise RuntimeError("HTTP 502 from GitHub")
         files = git("-C", str(tree), "show", "--name-only", "--format=", "HEAD").split()
         self.drafts.append({"branch": branch, "title": title, "body": body, "labels": labels, "files": sorted(files)})
         n = 50 + len(self.drafts)
@@ -157,7 +174,7 @@ class RefusalSpike(WorseCase):
     def setUp(self):
         super().setUp()
         self.pub = FakePublisher()
-        self.merge("g16c3", self.M, patch=patch_of("brain/CONTEXT.md"))
+        self.merge("g16c3", self.M, patch=patch_of("brain/CONTEXT.md"), sha=self.landed("brain/CONTEXT.md"))
         self.now(T0)
         # The week before: 30 upvotes a day, one refused a day.
         for d in range(7):
@@ -183,6 +200,43 @@ class RefusalSpike(WorseCase):
         self.assertEqual(rec["cause"], {"family": "refusals:moltbook:duplicate", "to": None,
                                         "said": "ignored: moltbook code"})
         self.assertEqual(self.hands, [])
+
+    def test_a_spikes_revert_github_refused_is_tried_again_and_its_cause_waits(self):
+        """Marked done on a refused push, the newest-merge path never tried
+        the revert again; DRY_RUN marked it done too."""
+        self.live()
+        self.beats(self.M, 19 * HOUR, 70, "upvote_moltbook", 61)
+        pub = RefusesOnce()
+        out = evolve.watch(evolve.load_config(), publisher=pub)
+        self.assertTrue(out["pending"])
+        self.assertEqual(pub.tried, 1, "the refusal came from GitHub, not from git")
+        state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g16c3"]
+        self.assertFalse(state.get("done"))
+        self.assertNotIn("cause_pending", state)
+        self.now(T0 + HOUR)
+        again = evolve.watch(evolve.load_config(), publisher=pub)
+        self.assertEqual(again["worse"], [{"id": "g16c3", "refusals": True, "reverted": True}])
+        self.assertEqual(len(pub.prs), 1)
+        self.assertEqual(len(pub.issues), 1)
+        state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g16c3"]
+        self.assertTrue(state["reverted"])
+        self.assertEqual(state["cause"]["said"], "ignored: moltbook code")
+        self.now(T0 + 2 * HOUR)
+        evolve.watch(evolve.load_config(), publisher=pub)
+        self.assertEqual(len(pub.prs), 1)
+
+    def test_a_dry_run_spike_is_previewed_once_and_reverted_once_live(self):
+        os.environ["DRY_RUN"] = "1"
+        self.beats(self.M, 19 * HOUR, 70, "upvote_moltbook", 61)
+        self.assertTrue(evolve.watch(evolve.load_config())["pending"])
+        self.now(T0 + HOUR)
+        self.assertNotIn("worse", evolve.watch(evolve.load_config()))  # said once
+        os.environ.pop("DRY_RUN")
+        self.live()
+        self.now(T0 + 2 * HOUR)
+        out = evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertTrue(out["worse"][0]["reverted"])
+        self.assertEqual(len(self.pub.prs), 1)
 
     def test_more_upvotes_refused_at_the_same_rate_is_volume_not_harm(self):
         """The 2026-11-29 backlog shape: everything rose together."""
@@ -268,31 +322,57 @@ class HurtReverts(WorseCase):
         self.assertEqual(len(sqlite3.connect(self.ledger.db).execute("SELECT * FROM build_requests").fetchall()), 1)
 
     def test_a_revert_github_refused_is_tried_again_until_it_opens(self):
-        """Marked done on a failed push, a corroborated verdict was lost: its
-        horizon was already scored, so no later watch saw it again."""
+        """Marked done on a refused pull request, a corroborated verdict was
+        lost: its horizon was already scored, so no later watch saw it."""
         self.live()
-        self.merge("g20c1", self.M, patch=patch_of("brain/playbooks/brief.md"), check=self.CHECK, gen=20, cand=1)
+        self.merge("g20c1", self.M, patch=patch_of("brain/playbooks/brief.md"), check=self.CHECK, gen=20, cand=1,
+                   sha=self.landed())
         self.runs("brief", self.M - 2 * DAY, 2 * DAY, 20, 2)
         self.runs("brief", self.M, 2 * DAY, 20, 15)
-        out = evolve.watch(evolve.load_config(), publisher=self.pub)  # merge_sha 000...: the revert cannot open
+        pub = RefusesOnce()
+        out = evolve.watch(evolve.load_config(), publisher=pub)
         self.assertEqual(out["worse"], [{"id": "g20c1", "days": 2, "pending": True}])
+        self.assertEqual(pub.tried, 1, "the first try reached GitHub")
         state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g20c1"]
         self.assertFalse(state.get("reverted"))
         self.assertEqual(state["worse_pending"]["tries"], 1)
         self.assertNotIn("cause_pending", state)
         self.assertEqual(self.hands, [], "no cause is sent before the change is undone")
-        evolve.record({"id": "g20c1", "merge_sha": self.landed()})
         self.now(T0 + HOUR)
-        again = evolve.watch(evolve.load_config(), publisher=self.pub)
+        again = evolve.watch(evolve.load_config(), publisher=pub)
         self.assertEqual(again["worse"], [{"id": "g20c1", "days": 2, "reverted": True}])
-        self.assertEqual(len(self.pub.prs), 1)
-        self.assertEqual(len(self.pub.issues), 1)  # the same issue, not a second
+        self.assertEqual((pub.tried, len(pub.prs), len(pub.issues)), (2, 1, 1))
         state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g20c1"]
         self.assertTrue(state["reverted"])
         self.assertEqual(state["cause"]["filed"], "w:f:refusals:brief:duplicate")
         self.now(T0 + 2 * HOUR)
+        self.assertNotIn("worse", evolve.watch(evolve.load_config(), publisher=pub))
+        self.assertEqual(len(pub.prs), 1)
+
+    def test_a_watch_that_stopped_before_its_state_was_written_still_reverts(self):
+        """The score is in the archive; the state file was never written."""
+        self.live()
+        self.merge("g20c1", self.M, patch=patch_of("brain/playbooks/brief.md"), check=self.CHECK, gen=20, cand=1,
+                   sha=self.landed())
+        self.runs("brief", self.M - 2 * DAY, 2 * DAY, 20, 2)
+        self.runs("brief", self.M, 2 * DAY, 20, 15)
+        with unittest.mock.patch.object(evolve, "worse_reverts", side_effect=SystemExit("killed")):
+            with self.assertRaises(SystemExit):
+                evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertEqual(self.entries()["g20c1"]["outcome_2d"]["verdict"], "hurt")
+        self.assertFalse((evolve.secrets_dir() / "evolve-watch" / "state.json").exists())
+        self.now(T0 + HOUR)
+        out = evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertEqual(out["worse"], [{"id": "g20c1", "days": 2, "reverted": True}])
+
+    def test_a_hurt_scored_before_worse_existed_is_never_reverted(self):
+        self.live()
+        self.merge("g20c1", self.M, patch=patch_of("brain/playbooks/brief.md"), check=self.CHECK, gen=20, cand=1,
+                   sha=self.landed())
+        evolve.record({"id": "g20c1", "outcome_2d": {"verdict": "hurt", "before": 2, "after": 15,
+                                                     "at": evolve.iso(T0 - HOUR)}})
         self.assertNotIn("worse", evolve.watch(evolve.load_config(), publisher=self.pub))
-        self.assertEqual(len(self.pub.prs), 1)
+        self.assertEqual(self.pub.prs, [])
 
     def test_a_live_watch_with_no_publisher_still_files_the_causes_issue(self):
         """The CLI passes no publisher: revert() made its own, the cause's
@@ -465,15 +545,47 @@ class Shares(unittest.TestCase):
         self.assertTrue(evolve_worse.reaches(anywhere, prompt)[0])
 
     def test_a_send_count_that_failed_is_unknown_never_zero(self):
-        class Broken:
-            def columns(self, table):
-                return {"at", "status"}
+        import tempfile
 
-            def rows(self, sql, params=()):
-                return []  # what _Db.rows answers when SQLite errs
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hands.db"
+            with sqlite3.connect(path) as conn:
+                conn.executescript(GH_ACTIONS)
+            db = evolve_worse.eo._Db(path)
+            real = evolve_worse._strict
 
-        self.assertIsNone(evolve_worse.sends(Broken(), "github", 0, 1))
-        self.assertIsNone(evolve_worse.sends(Broken(), None, 0, 1))
+            def broken(db, sql, params=()):
+                return None if sql.startswith("SELECT count") else real(db, sql, params)
+
+            try:
+                with unittest.mock.patch.object(evolve_worse, "_strict", side_effect=broken):
+                    self.assertIsNone(evolve_worse.sends(db, "github", 0, 1))
+                    self.assertIsNone(evolve_worse.sends(db, None, 0, 1))
+            finally:
+                db.close()
+
+    def test_a_schema_read_that_failed_is_unknown_and_a_missing_table_is_zero(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hands.db"
+            with sqlite3.connect(path) as conn:
+                conn.executescript(GH_ACTIONS)
+                conn.execute("INSERT INTO gh_actions (at, verb, repo) VALUES (5, 'comment', 'r')")
+            db = evolve_worse.eo._Db(path)
+            try:
+                self.assertEqual(evolve_worse.sends(db, "github", 0, 10), 1)
+                self.assertEqual(evolve_worse.sends(db, "x", 0, 10), 0)  # no x_posts yet: nothing sent
+                real = evolve_worse._strict
+
+                def broken(db, sql, params=()):
+                    return None if sql.startswith("PRAGMA") else real(db, sql, params)
+
+                with unittest.mock.patch.object(evolve_worse, "_strict", side_effect=broken):
+                    self.assertIsNone(evolve_worse.sends(db, "github", 0, 10))
+                    self.assertIsNone(evolve_worse.sends(db, None, 0, 10))
+            finally:
+                db.close()
 
     def test_said_is_counts_only(self):
         got = {"worse": True, "per": "runs of the playbook", "before": {"events": 1, "of": 9},
@@ -528,6 +640,11 @@ class FrozenFix(RoutedCase):
         self.assertEqual(self.state(self.FID), "open")
         self.hurt_once(touched=["brain/playbooks/x-quote.md", "docs/hands.md"])
         self.assertEqual(self.state(self.FID), "routed")
+        # A patch named on the entry that cannot be read is not words only.
+        (evolve.evolve_dir() / "16" / "cand-3.patch").write_text("")
+        self.assertEqual(self.state(self.FID), "open")
+        self.assertFalse(evolve_route.words_only([]))
+        self.assertTrue(evolve_route.words_only(None))
 
     def test_with_every_draft_route_off_a_frozen_fix_is_an_issue_never_a_want(self):
         """EVOLVE_FROZEN_PRS_PER_DAY=0 and MIND_FROZEN_PRS_PER_DAY=0: teeny pr
@@ -592,6 +709,45 @@ class FrozenFix(RoutedCase):
         cfg = evolve.load_config()
         (route,) = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
         self.assertEqual(route["to"], "mind")  # WANTS=1: the mind writes it for teeny pr's frozen route
+
+    def test_a_good_fix_github_refused_is_published_again_without_a_try_or_a_turn(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        self.fix(self.GOOD)
+        self.live()
+        pub = DraftPublisher()
+        pub.refuse_drafts = 2
+        for _ in range(2):
+            (got,) = self.routed(pub)
+            self.assertTrue(got["unpublished"])
+            self.assertEqual(got["branch"], "teeny/frozen-evolve-refusals-x-duplicate")
+        self.assertEqual(evolve_route.draft_tries(evolve_route.read_log(evolve.routed_log()), "refusals:x:duplicate"),
+                         0)
+        cfg = evolve.load_config()
+        (route,) = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
+        self.assertEqual(route["to"], "draft", "two refusals by GitHub are not two bad fixes")
+        (self.props / f"fix-{self.SLUG}.json").unlink()  # no new turn is asked for
+        (got,) = self.routed(pub)
+        self.assertTrue(got["again"])
+        (draft,) = pub.drafts
+        self.assertEqual(draft["files"], ["hands/lib/teeny_hands/x/repeat.py", "hands/tests/test_x_repeat.py"])
+        self.assertTrue(draft["body"].startswith("My ledgers count six repeat refusals."))
+
+    def test_a_routed_issue_is_filed_under_one_lock(self):
+        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=0, EVOLVE_FROZEN_PRS_PER_DAY=0)
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        self.live()
+        held = []
+
+        def filing(*a, **k):
+            with evolve.run_lock("routed-issue") as free:
+                held.append(not free)
+            return {"family": "refusals:x:duplicate", "issue": 7}
+
+        with unittest.mock.patch.object(evolve_route, "file_issue", side_effect=filing):
+            self.routed(FakePublisher())
+        self.assertEqual(held, [True])
 
     def test_a_fix_of_tests_alone_or_of_moltbooks_tests_opens_no_draft(self):
         self.refusals("x-quote", 6)
