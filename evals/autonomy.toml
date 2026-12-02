@@ -151,11 +151,14 @@ drops_on = ["model-change"]
 # of teenydroid/brain merges when every job of the check workflow is on its
 # head and green, with no teeny/eval. Since 2026-11-24 ("give the teeny
 # babysitters full ability to babysit with GLM, push commits and merge or
-# close the PRs if everything is green") a hand or the site merges the same
-# way, and one thing more is asked: no open review thread, and the babysitter's
-# agent saying merge at that head (docs/hands.md, "babysit"; BABYSIT_SITTER=0
-# goes back to green checks alone, under brain/, docs/ and home/ only). It
-# counts only while BABYSIT_SELF_MERGE is on.
+# close the PRs if everything is green") one thing more is asked: no open
+# review thread, and the babysitter's agent saying merge at that head
+# (docs/hands.md, "babysit"; BABYSIT_SITTER=0 goes back to green checks
+# alone). Either way only brain/, docs/ and home/ merge with no person: a
+# hand, a hand's tests or the site runs outside the mind's jail with every
+# key in reach, and the agent's merge is a model's reading, not a person's
+# sign-off (`outside_the_jail`, 2026-12-02). It counts only while
+# BABYSIT_SELF_MERGE is on.
 switch = [
   { file = "teeny.env", name = "BABYSIT_SELF_MERGE", when = "truthy", needs = 5 },
   { file = "teeny.env", name = "BABYSIT_SELF_MERGE_ALL", when = "truthy", needs = 5 },

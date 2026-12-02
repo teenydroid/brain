@@ -490,9 +490,12 @@ workflow is on its head and green, its review threads are settled, the
 babysitter's own agent said merge at that head and the audit finds nothing
 else. That agent (GLM, jailed, no key, in `state/sitter/home/`) is what fixes
 a red check, answers review and closes a dead one: the mind can revise its
-pull requests and need not. A hand or the site merges the same way; a
-dependency change, or a file that would shadow a module of the hands, waits
-for a person. After a merge the babysitter deploys it; if the
+pull requests and need not. Only `brain/`, `docs/` and `home/` merge that
+way. A hand, a hand's tests, the site or anything else outside them runs
+outside the mind's jail with every key in reach, so it waits for a person's
+approval of its head (`outside_the_jail`), as does a dependency change or a
+file that would shadow a module of the hands; the babysitter's agent still
+fixes and answers on it. After a merge the babysitter deploys it; if the
 doctor is red afterwards, or the spine fell back to its last good checkout,
 it records the deploy as bad, opens a "revert #N" issue and holds self-merge
 on the paths that change touched for a day. While `main` is still that
