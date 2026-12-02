@@ -39,11 +39,11 @@ describe("the native playbook agents' policy", () => {
   it("carries exactly the playbook's inputs, its one acting hand and its caps", () => {
     const gm = f.agent("pb-gm").exec?.native;
     expect(gm).toMatchObject({ playbook: "gm", maxPerDay: 1, maxPerRun: 1, hand: { name: "x", verbs: ["post"] } });
-    // Since 2026-11-30 the gm reads my record, never the news.
+    // Since 2026-11-30 the gm reads my record, never the news, and since #759
+    // no Moltbook material either.
     expect(gm?.inputs).toEqual([
       ["hands/x", "slot"],
       ["hands/story", "desk", "--hours", "36"],
-      ["hands/moltbook", "material"],
       ["hands/gh", "activity", "--days", "1"],
       ["hands/tasks", "accounts"],
       ["hands/firsts", "list"],
