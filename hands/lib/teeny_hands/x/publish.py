@@ -218,14 +218,15 @@ def _voiced(plain: str, kind: str) -> str:
     """My voice gate: with "voice": true, PLAIN (what happened, with the
     facts right) is rewritten by my own fine-tune (hands/tinker draft), and
     the first draft that passes my voice rules and fits a post is what goes
-    on to the guard and every rule after it. Off unless X_VOICE_DRAFTER=1.
+    on to the guard and every rule after it, tried best hook first. Off unless X_VOICE_DRAFTER=1.
     None passing is a refusal, so the caller can post PLAIN without voice."""
     if not hand.flag("X_VOICE_DRAFTER", False):
         raise hand.Refused("my voice drafter is off (X_VOICE_DRAFTER); post the text without \"voice\"", rule="voice_drafter")
     from ..tinker import jobs as tinker  # noqa: PLC0415 - only a voiced post needs it
 
-    asked = hand.number("X_VOICE_DRAFTS", 3, 1, 8)
-    drafts = tinker.draft({"spark": plain, "n": asked}).get("drafts") or []
+    asked = hand.number("X_VOICE_DRAFTS", 6, 1, 8)
+    # Best hook first: the drafter's judge ranks every draft's opener.
+    drafts = tinker.draft({"spark": plain, "n": asked, "pick": asked}).get("drafts") or []
     for draft in drafts:
         try:
             rules.check_voice(draft, kind)

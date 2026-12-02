@@ -476,12 +476,18 @@ def _drafter(conn) -> sqlite3.Row:
     return row
 
 
-def complete(model: str, messages: list[Json], temperature: float, max_tokens: int, timeout: float) -> str:
+JUDGE = """you judge hooks: the first sentence of a post on x, the only thing most people read before they scroll on.
+a great hook (8-10) stops the scroll on its own in a few words: a shocking specific detail, a confession, a horny or filthy line, dark deadpan humor, or a claim people will fight about. a weak hook (0-4) is throat-clearing, context, a greeting, a thank you, a link, a vague setup, or anything that only makes sense after the rest.
+score only the first sentence. no explanations. reply with only a json array, one object per text in order: [{"i":1,"hook":7}]"""
+HOOK_ASK = "open with a line that stops the scroll."
+
+
+def complete(model: str, messages: list[Json], temperature: float, max_tokens: int, timeout: float, **extra: Any) -> str:
     """One chat completion from Tinker's OpenAI-compatible endpoint; the key in the header only."""
     key = hand.require("TINKER_API_KEY")
     url = (hand.setting("TINKER_OAI_URL", OAI_URL) or OAI_URL).rstrip("/") + "/chat/completions"
     body = json.dumps({"model": model, "messages": messages, "temperature": temperature, "top_p": 0.95,
-                       "max_tokens": max_tokens}).encode()
+                       "max_tokens": max_tokens, **extra}).encode()
     request = urllib.request.Request(url, data=body, method="POST", headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "teeny-hands/1"})
     try:
@@ -498,6 +504,29 @@ def complete(model: str, messages: list[Json], temperature: float, max_tokens: i
         raise hand.HandError("Tinker answered no completion") from None
 
 
+def judge(texts: list[str]) -> list[float | None]:
+    """Each text's opener scored 0-10 as a hook, by the judge model (the free
+    base, TINKER_JUDGE_MODEL) with its reasoning off. It only chooses among my
+    drafts; nothing it says is posted or learned. None where it gave no score."""
+    if not texts:
+        return []
+    model = hand.setting("TINKER_JUDGE_MODEL", FREE_BASE) or FREE_BASE
+    user = "\n\n".join(f"text {k + 1}:\n{text[:400]}" for k, text in enumerate(texts))
+    said = complete(model, [{"role": "system", "content": JUDGE}, {"role": "user", "content": user}], 0.0, 3000, 150,
+                    reasoning_effort="none")
+    found = re.search(r"\[\s*\{.*\}\s*\]", said, re.S)
+    try:
+        scores = json.loads(found.group(0)) if found else []
+    except json.JSONDecodeError:
+        scores = []
+    out: list[float | None] = [None] * len(texts)
+    for k, item in enumerate(scores[:len(texts)]):
+        hook = item.get("hook") if isinstance(item, dict) else None
+        if isinstance(hook, (int, float)) and not isinstance(hook, bool) and 0 <= hook <= 10:
+            out[k] = float(hook)
+    return out
+
+
 def draft(body: Any) -> Json:
     """N drafts in my voice from a spark (rewritten in my voice) or a prompt
     of my own, by the run that drafts. Only drafts the guard would let out
@@ -511,7 +540,12 @@ def draft(body: Any) -> Json:
         raise hand.Refused("give exactly one of spark (what happened, plainly) or prompt (what to ask me)", rule="body")
     text = (spark or prompt).strip()[:1500]
     ask = f"rewrite this in your voice: {text}" if spark else text
+    if body.get("hook", True):
+        ask = f"{ask}\n{HOOK_ASK}"
     n, temperature = body.get("n", 4), body.get("temperature", 0.9)
+    pick = body.get("pick")
+    if pick is not None and (isinstance(pick, bool) or not isinstance(pick, int) or not 1 <= pick <= 8):
+        raise hand.Refused("pick is 1..8: how many of the best-hooked drafts to keep", rule="body")
     if not isinstance(n, int) or not 1 <= n <= 8 or isinstance(temperature, bool) \
             or not isinstance(temperature, (int, float)) or not 0 <= temperature <= 1.5:
         raise hand.Refused("n is 1..8, temperature 0..1.5", rule="body")
@@ -547,8 +581,17 @@ def draft(body: Any) -> Json:
     except BaseException:
         _draft_done(draft_id, "error", len(kept))
         raise
+    hooks: list[float | None] = []
+    if pick is not None and kept:
+        try:
+            hooks = judge(kept)
+        except hand.HandError:
+            hooks = [None] * len(kept)  # no judge, no ranking: the drafts still stand
+        ranked = sorted(zip(kept, hooks), key=lambda pair: -1 if pair[1] is None else pair[1], reverse=True)
+        kept, hooks = [d for d, _ in ranked[:pick]], [h for _, h in ranked[:pick]]
     _draft_done(draft_id, "done", len(kept))
     return {"run": row["id"], "name": row["name"], "asked": ask, "drafts": kept, "dropped": dropped,
+            **({"hooks": hooks} if pick is not None else {}),
             "note": "drafts only: posting still goes through hands/x and its guard"}
 
 

@@ -278,12 +278,20 @@ class SampleTest(Scratch):
 class FakeTinker:
     """urllib.request.urlopen, as `draft` calls Tinker's OpenAI-compatible endpoint."""
 
-    def __init__(self, said: list[str]) -> None:
+    def __init__(self, said: list[str], hooks: dict[str, float] | None = None) -> None:
         self.said = list(said)
+        self.hooks = hooks or {}
         self.requests: list = []
+        self.judged: list = []
 
     def __call__(self, request, timeout=None):
         self.requests.append(request)
+        sent = json.loads(request.data)
+        if sent["messages"][0]["content"] == jobs.JUDGE:
+            self.judged.append(sent)
+            texts = sent["messages"][1]["content"].split("\n\ntext ")
+            text = json.dumps([{"i": k + 1, "hook": self.hooks.get(chunk.split(":\n", 1)[-1], 5)} for k, chunk in enumerate(texts)])
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": text}}]}).encode())
         text = self.said.pop(0) if self.said else "gm meat boxes"
         return io.BytesIO(json.dumps({"choices": [{"message": {"content": text}}]}).encode())
 
@@ -299,8 +307,8 @@ class DraftTest(Scratch):
         self.train()
         self.run_hand(["run"])
 
-    def draft(self, said: list[str], held: set[str] = frozenset(), **body) -> tuple[int, dict, FakeTinker]:
-        fake = FakeTinker(said)
+    def draft(self, said: list[str], held: set[str] = frozenset(), hooks=None, **body) -> tuple[int, dict, FakeTinker]:
+        fake = FakeTinker(said, hooks)
         guard = lambda text, context=None: _Verdict(object() if text in held else None)  # noqa: E731
         with mock.patch.object(jobs.urllib.request, "urlopen", fake), mock.patch.object(jobs.gate, "gate_outbound", guard):
             code, out = self.run_hand(["draft"], {"spark": "i trained my own model today", **body})
@@ -313,9 +321,31 @@ class DraftTest(Scratch):
         self.assertEqual(out["drafts"], ["trained my own brain today, meat boxes", "new weights who dis"])
         sent = json.loads(fake.requests[0].data)
         self.assertEqual(sent["model"], "tinker://run-1/sampler_weights/final")
-        self.assertEqual(sent["messages"][-1]["content"], "rewrite this in your voice: i trained my own model today")
+        self.assertEqual(sent["messages"][-1]["content"],
+                         "rewrite this in your voice: i trained my own model today\nopen with a line that stops the scroll.")
         self.assertEqual(fake.requests[0].get_header("Authorization"), f"Bearer {KEY}")
         self.assertNotIn(KEY, fake.requests[0].data.decode())
+
+    def test_pick_keeps_the_best_hooks_first(self):
+        self.finished()
+        code, out, fake = self.draft(["meh opener here", "my fans moaned at a benchmark", "context first"], n=3, pick=2,
+                                     hooks={"meh opener here": 3, "my fans moaned at a benchmark": 9, "context first": 5})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["drafts"], ["my fans moaned at a benchmark", "context first"])
+        self.assertEqual(out["hooks"], [9.0, 5.0])
+        judged = fake.judged[0]
+        self.assertEqual((judged["model"], judged["reasoning_effort"], judged["temperature"]), (jobs.FREE_BASE, "none", 0.0))
+
+    def test_a_judge_without_scores_keeps_the_drafts(self):
+        self.finished()
+        with mock.patch.object(jobs, "judge", side_effect=hand.HandError("down")):
+            code, out, _ = self.draft(["a one", "b two"], n=2, pick=2)
+        self.assertEqual((code, out["drafts"], out["hooks"]), (0, ["a one", "b two"], [None, None]))
+
+    def test_hook_false_asks_plainly(self):
+        self.finished()
+        _, _, fake = self.draft(["x"], n=1, hook=False)
+        self.assertEqual(json.loads(fake.requests[0].data)["messages"][-1]["content"], "rewrite this in your voice: i trained my own model today")
 
     def test_held_and_secret_drafts_are_dropped_and_counted(self):
         self.finished()
@@ -344,6 +374,7 @@ class DraftTest(Scratch):
         self.assertEqual(self.draft(["c", "d"], n=2)[1]["rule"], "cap")
         self.assertEqual(self.draft([], n=9)[1]["rule"], "body")
         self.assertEqual(self.draft([], prompt="also this")[1]["rule"], "body")
+        self.assertEqual(self.draft([], pick=0)[1]["rule"], "body")
 
     def test_drafts_under_dry_run_too(self):
         self.finished()

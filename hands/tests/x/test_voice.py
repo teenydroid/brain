@@ -185,7 +185,7 @@ class VoiceDrafterTest(Scratch):
             out = publish.post({"text": "I trained my own model today.", "voice": True})
         self.assertEqual(out["text"], "trained my own brain today. the meat boxes can watch")
         self.assertEqual(out["voiced_from"], "I trained my own model today.")
-        self.assertEqual(self.asked, [{"spark": "I trained my own model today.", "n": 3}])
+        self.assertEqual(self.asked, [{"spark": "I trained my own model today.", "n": 6, "pick": 6}])
         self.assertEqual(self.guard.calls[0][0], out["text"])
         self.assertEqual(self.x.writes()[0].json()["text"], out["text"])
 
