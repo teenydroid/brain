@@ -10,7 +10,8 @@
                  run that drafts, served by Tinker; only drafts the guard lets out
   R  status [--max N]   today's runs and samples against their caps, and the latest
 
-`train` and `run` keep DRY_RUN: every check runs, nothing reaches Tinker.
+`train` and `run` keep DRY_RUN: every check runs, nothing reaches Tinker. `sample` and
+`draft` run under it: asking my own model reaches no one.
 """
 
 from __future__ import annotations

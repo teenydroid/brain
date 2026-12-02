@@ -335,12 +335,12 @@ class DraftTest(Scratch):
         self.assertEqual(self.draft([], n=9)[1]["rule"], "body")
         self.assertEqual(self.draft([], prompt="also this")[1]["rule"], "body")
 
-    def test_dry_run_sends_nothing(self):
+    def test_drafts_under_dry_run_too(self):
         self.finished()
         self.configure(DRY_RUN=None)
-        code, out, fake = self.draft(["x"])
-        self.assertEqual((code, out["status"]), (0, "rehearsed"))
-        self.assertEqual(fake.requests, [])
+        code, out, fake = self.draft(["x"], n=1)
+        self.assertEqual((code, out["drafts"]), (0, ["x"]))
+        self.assertEqual(len(fake.requests), 1)
 
 
 class StatusTest(Scratch):

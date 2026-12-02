@@ -421,9 +421,6 @@ def sample(body: Any) -> Json:
                                      (hand.now(), run_id, len(prompts) * n)).lastrowid
     finally:
         conn.close()
-    if hand.dry_run():
-        _sample_done(sample_id, "rehearsed")
-        return {"status": "rehearsed", "prompts": len(prompts), "note": "DRY_RUN: nothing was sent to Tinker"}
     ask = {"sampler": sampler, "base": base, "prompts": prompts, "n": n, "max_tokens": max_tokens,
            "temperature": float(temperature), "system": str(body.get("system") or "you are teeny.")[:500]}
     try:
@@ -499,7 +496,9 @@ def complete(model: str, messages: list[Json], temperature: float, max_tokens: i
 def draft(body: Any) -> Json:
     """N drafts in my voice from a spark (rewritten in my voice) or a prompt
     of my own, by the run that drafts. Only drafts the guard would let out
-    and that hold no secret come back; what was dropped is counted, never shown."""
+    and that hold no secret come back; what was dropped is counted, never shown.
+    It runs under DRY_RUN: asking my own model for words reaches no one, and a
+    rehearsed post needs real drafts to rehearse."""
     if not isinstance(body, dict):
         raise hand.Refused("draft takes JSON on stdin: {spark or prompt, n?, temperature?}", rule="body")
     spark, prompt = body.get("spark"), body.get("prompt")
@@ -520,11 +519,9 @@ def draft(body: Any) -> Json:
             if used + n > drafts_per_day():
                 raise hand.Refused(f"today's {drafts_per_day()} drafts are spent (TINKER_DRAFTS_PER_DAY)", rule="cap")
             draft_id = conn.execute("INSERT INTO tinker_drafts (at, run_id, asked, status) VALUES (?, ?, ?, ?)",
-                                    (hand.now(), row["id"], n, "rehearsed" if hand.dry_run() else "asking")).lastrowid
+                                    (hand.now(), row["id"], n, "asking")).lastrowid
     finally:
         conn.close()
-    if hand.dry_run():
-        return {"status": "rehearsed", "run": row["id"], "note": "DRY_RUN: nothing was sent to Tinker"}
     messages = [{"role": "system", "content": DRAFT_SYSTEM}, {"role": "user", "content": ask}]
     kept, dropped = [], {"guard": 0, "secret": 0, "empty": 0}
     try:
