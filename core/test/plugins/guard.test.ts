@@ -212,6 +212,14 @@ describe("the per-run tool-call budget", () => {
     digest({ kind: "quiet", quiet_streak: 1 });
     guard.wakeGiven({ agentId: "mind", runId: "own-1" }, "Check the film render and post it.", started);
     expect(await calls("own-1", 40)).toBeUndefined();
+    guard.wakeGiven({ agentId: "mind", runId: "own-2" }, `[cron:j2 mind.check] Check this cron text: ${HOURLY_WAKE_PROMPT}`, started);
+    expect(await calls("own-2", 40)).toBeUndefined();
+    // the hourly job's prompt as OpenClaw sends it; a retry of the same run does not widen it
+    guard.wakeGiven({ agentId: "mind", runId: "retry-1" }, `[cron:j1 teeny.mind] ${HOURLY_WAKE_PROMPT}, before`, started);
+    digest({ kind: "work", quiet_streak: 0 });
+    guard.wakeGiven({ agentId: "mind", runId: "retry-1" }, `[cron:j1 teeny.mind] ${HOURLY_WAKE_PROMPT}, before`, started);
+    expect(await calls("retry-1", QUIET_WAKE_TOOL_CALLS + 1)).toMatch(/quiet wake/);
+    digest({ kind: "quiet", quiet_streak: 1 });
     // the prompt hook had only the session; the tool call carries a run id too
     guard.wakeGiven({ agentId: "mind", sessionKey: "s" }, HOURLY_WAKE_PROMPT, started);
     let last;

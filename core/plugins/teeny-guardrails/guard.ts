@@ -37,6 +37,8 @@ const MAX_RUNS_KEPT = 4096;
 export const QUIET_WAKE_TOOL_CALLS = 10;
 /** How the hourly wake's prompt starts (evals/cron.pinned.toml, jobs.mind). */
 export const HOURLY_WAKE_PROMPT = "You are awake. First, the inbox pass";
+/** What OpenClaw puts before a cron job's message: `[cron:<job id> <job name>] `. Only the hourly job's own name. */
+const CRON_PREFIX = /^\[cron:\S+ teeny\.mind\] /;
 
 /**
  * The memory tools teeny-cortexdb registers (agents/definitions.ts MEMORY_TOOLS): the keys each takes. A call
@@ -146,8 +148,10 @@ export class Guardrails {
     if (!agent || !this.policy.wakeContext?.agents.includes(agent.id)) return;
     // Both ids: the tool hook may carry a run id this hook did not, or the other way round.
     const keys = [ctx.runId, ctx.sessionKey].filter((id): id is string => Boolean(id)).map((id) => `${agent.id}|${id}`);
+    // The hook ran again for the same run (a retry): the run stays held until it ends.
+    if (ctx.runId && this.budgets.has(`${agent.id}|${ctx.runId}`)) return;
     for (const key of keys) this.budgets.delete(key);
-    if (typeof prompt !== "string" || !prompt.includes(HOURLY_WAKE_PROMPT)) return;
+    if (typeof prompt !== "string" || !prompt.replace(CRON_PREFIX, "").startsWith(HOURLY_WAKE_PROMPT)) return;
     let rec: { kind?: unknown; quiet_streak?: unknown; at?: unknown } | null;
     try {
       rec = JSON.parse(readFileSync(join(this.policy.stateDir, "wake", "digest.json"), "utf8")) as typeof rec;
