@@ -63,6 +63,16 @@ class ReviewTest(support.Scratch):
         self.assertEqual(logged[0]["outcome"], "released")
         self.assertNotIn("text", logged[0])
 
+    def test_a_release_goes_back_to_the_drafter_as_the_reviewers(self):
+        from teeny_hands import stimuli
+
+        hold_id = self.hold("hell yeah, the build is green")
+        self.run_review()
+        (told,) = stimuli.pending()
+        self.assertEqual((told["surface"], told["kind"], told["ref"]), ("x", "hold", f"hold:{hold_id}"))
+        self.assertEqual(told["payload"]["decided_by"], "reviewer")
+        self.assertIn("approved by the hold reviewer, and it went out", told["text"])
+
     def test_a_never_release_category_is_never_even_asked(self):
         for category in ("self-harm", "violence", "rejection", "hate", "weapons", "sexual", "extremism", "links",
                          "unknown"):

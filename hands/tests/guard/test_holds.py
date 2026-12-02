@@ -368,3 +368,129 @@ class ReviewHoldTest(support.Scratch):
         self.assertEqual(holds.allowlist_entry_for("https://Dexscreener.com/solana/abc?x=1"), "dexscreener.com")
         self.assertEqual(holds.allowlist_entry_for("evil.xyz/claim"), "evil.xyz")
         self.assertIsNone(holds.allowlist_entry_for("not a url at all ://"))
+
+
+def gh_link_hold(text='{"body": "see path.stat.st"}'):
+    return hold(text, direction="outbound", kind="link", category="links", by="links",
+                reason="path.stat.st is not on the link allowlist",
+                context={"surface": "github", "post_kind": "pr", "repo": "teenydroid/brain", "number": 7,
+                         "fields": ["body"], "field": "body"},
+                links=[{"link": "path.stat.st", "reason": "path.stat.st is not on the link allowlist"}])
+
+
+class TellDrafterTest(support.Scratch):
+    """A decision on one of my own held drafts goes back to whoever drafted
+    it, as a stimulus: before 2026-12-02 only bin/audit, the evolve cycle's
+    evidence and Moltbook's inbound read guard_holds' decisions, so the beat
+    and the mind never learned whether a held draft of theirs was fine."""
+
+    def inbox(self):
+        from teeny_hands import stimuli
+
+        return stimuli.pending()
+
+    def test_a_rejected_github_draft_comes_back_with_its_hold_ref_decision_and_note(self):
+        held = gh_link_hold()
+        holds.review_hold(held["id"], "rejected", note="code read as a link; fixed in the guard")
+        (told,) = self.inbox()
+        self.assertEqual((told["surface"], told["kind"], told["ref"]), ("gh", "hold", f"hold:{held['id']}"))
+        self.assertEqual(told["payload"], {
+            "hold": held["id"], "ref": "teenydroid/brain#7", "decision": "rejected", "decided_by": "operator",
+            "category": "links", "kind": "link", "note": "code read as a link; fixed in the guard",
+            "effect": "confirmed the filter"})
+        self.assertIn(f"hold #{held['id']}: your github pr (teenydroid/brain#7)", told["text"])
+        self.assertIn("rejected by the operator. It stays unsent, and its links stay off the allowlist", told["text"])
+        self.assertIn("code read as a link; fixed in the guard", told["text"])
+        self.assertNotIn("path.stat.st", told["text"] + str(told["payload"].get("note")),
+                         "never the held text")
+
+    def test_an_approved_link_hold_says_what_was_allowlisted_and_that_nothing_went_out(self):
+        held = gh_link_hold('{"body": "see https://drips.network/app"}')
+        with holds._store() as conn:
+            conn.execute("UPDATE guard_holds SET links = ? WHERE id = ?",
+                         ('[{"link": "https://drips.network/app", "reason": "x"}]', held["id"]))
+            conn.commit()
+        holds.review_hold(held["id"], "approved")
+        (told,) = self.inbox()
+        self.assertEqual(told["payload"]["decision"], "approved")
+        self.assertIn("allowlisted drips.network", told["text"])
+        self.assertIn("nothing went out; send it again if it still matters", told["text"])
+
+    def test_a_released_x_draft_says_where_it_went_and_who_released_it(self):
+        held = hold("gm frens", direction="outbound", kind="draft", category="profanity",
+                    context={"surface": "x", "post_kind": "reply", "post_id": "42"})
+        holds.review_hold(held["id"], "approved", "released by the hold reviewer (G4)",
+                          release=lambda h: "published on X as 99 (a reply to 42)", decided_by="reviewer")
+        (told,) = self.inbox()
+        self.assertEqual((told["surface"], told["payload"]["ref"], told["payload"]["decided_by"]), ("x", "42", "reviewer"))
+        self.assertIn("approved by the hold reviewer, and it went out: published on X as 99", told["text"])
+        self.assertNotIn("gm frens", told["text"])
+
+    def test_a_draft_on_a_surface_the_inbox_has_no_name_for_goes_to_hand(self):
+        held = hold("lore", direction="outbound", kind="draft", context={"surface": "lore", "post_kind": "beat"})
+        holds.review_hold(held["id"], "approved")
+        (told,) = self.inbox()
+        self.assertEqual(told["surface"], "hand")
+        self.assertIn("Your words were fine, but nothing sent them", told["text"])
+
+    def test_an_inbound_hold_is_nobodys_draft_and_tells_nobody(self):
+        holds.review_hold(hold()["id"], "approved")
+        holds.review_hold(hold("another")["id"], "rejected", note="right call")
+        self.assertEqual(self.inbox(), [])
+
+    def test_a_decision_is_told_once(self):
+        held = gh_link_hold()
+        holds.review_hold(held["id"], "rejected")
+        holds.review_hold(held["id"], "approved")  # already decided: answered as it stands
+        self.assertEqual(len(self.inbox()), 1)
+
+    def test_quiet_decides_without_telling(self):
+        held = gh_link_hold()
+        self.assertEqual(holds.review_hold(held["id"], "rejected", tell=False)["status"], "rejected")
+        self.assertEqual(self.inbox(), [])
+
+    def test_a_failed_release_tells_nobody_and_the_hold_waits(self):
+        held = draft_hold()
+
+        def down(h):
+            raise holds.ReviewError("X is down")
+
+        with self.assertRaises(holds.ReviewError):
+            holds.review_hold(held["id"], "approved", release=down)
+        self.assertEqual(self.inbox(), [])
+
+    def test_an_inbox_that_cannot_be_written_never_undoes_the_decision(self):
+        from teeny_hands import stimuli
+
+        held = gh_link_hold()
+        with mock.patch.object(stimuli, "add", side_effect=RuntimeError("disk full")), \
+                self.assertLogs("teeny_hands.guard.holds", "WARNING"):
+            reviewed = holds.review_hold(held["id"], "rejected")
+        self.assertEqual(reviewed["status"], "rejected")
+
+    def test_a_long_note_is_cut(self):
+        held = gh_link_hold()
+        holds.review_hold(held["id"], "rejected", note="n" * 900)
+        (told,) = self.inbox()
+        self.assertEqual(len(told["payload"]["note"]), 500)
+        self.assertIn("[...cut]", told["text"])
+
+    def test_refuses_a_decider_it_does_not_know(self):
+        with self.assertRaises(hand.HandError):
+            holds.review_hold(gh_link_hold()["id"], "rejected", decided_by="the beat")
+
+
+class DraftRefTest(support.Scratch):
+    def test_names_what_the_draft_was_for(self):
+        for context, ref in (
+            ({"surface": "github", "repo": "teenydroid/brain", "number": 7}, "teenydroid/brain#7"),
+            ({"surface": "github", "repo": "teenydroid/diary", "page": "self/LEARNINGS.md"},
+             "teenydroid/diary:self/LEARNINGS.md"),
+            ({"surface": "github", "repo": "teenydroid/brain", "head": "teeny/mind-x"}, "teenydroid/brain@teeny/mind-x"),
+            ({"surface": "telegram", "chat_id": "1", "reply_to": "5"}, "1:5"),
+            ({"surface": "moltbook", "post_id": "p", "parent_id": "c"}, "c"),
+            ({"surface": "x", "anchor": "brief:3"}, "brief:3"),
+            ({"surface": "x"}, None),
+        ):
+            with self.subTest(context=context):
+                self.assertEqual(holds.draft_ref(context), ref)
