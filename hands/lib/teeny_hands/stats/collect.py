@@ -72,7 +72,7 @@ def _pick(raw: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, float]:
 def x_metrics() -> dict[str, float]:
     from ..x.client import XApi
 
-    handle = hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid"
+    handle = hand.x_handle()
     user = XApi.from_settings().user_by_username(handle)
     if user is None:
         raise hand.HandError(f"X has no account @{handle}")

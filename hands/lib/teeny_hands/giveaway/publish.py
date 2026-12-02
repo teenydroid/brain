@@ -40,7 +40,7 @@ def iso(at: float | None) -> str | None:
 
 
 def own_handle() -> str:
-    return (hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid").lstrip("@").lower()
+    return hand.x_handle().lower()
 
 
 def public_status(status: str) -> str:

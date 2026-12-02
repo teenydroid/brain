@@ -318,7 +318,9 @@ def gather(room: Any, slot_key: str | None, seed: int, desk: Json | None, now: f
             why = (got.get("error") or got.get("refused")) if isinstance(got, dict) else got
             notes["quoted"] = {"skipped": f"who was quoted this week is unknown, so nothing is offered: {why}"[:300]}
             return [], notes
-        own = (os.environ.get("X_BOT_USERNAME") or "teenydroid").lstrip("@")
+        from teeny_hands.hand import x_handle
+
+        own = x_handle(os.environ)
         kept, left_out = quotable(found, {h for h in handles if isinstance(h, str)}, own)
         notes["quoted"] = {"left_out": sorted(left_out)}
         return kept, notes
