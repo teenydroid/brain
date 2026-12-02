@@ -176,6 +176,15 @@ class FeverTest(Scratch):
         said, _ = launcher.communicate(timeout=30)
         self.assertEqual(json.loads(said)["kind"], "started")
         self.assertIn("--lock tinker-fever", (REPO / "bin" / "fever").read_text())
+        # The launcher has exited: the lock it checked must be free for the child to take.
+        with hand.lock("tinker-fever", timeout=0):
+            pass
+        # And held, it makes the launcher start nothing.
+        with hand.lock("tinker-fever", timeout=0):
+            second = subprocess.Popen([sys.executable, str(REPO / "bin" / "lib" / "detach.py"), "--log", "tinker/fever.log",
+                                       "--lock", "tinker-fever", "--", "true"], stdout=subprocess.PIPE, text=True)
+            busy, _ = second.communicate(timeout=30)
+        self.assertEqual(json.loads(busy)["kind"], "busy")
         self.assertEqual(self.fever(GOOD)[1]["status"], "written")
 
 
