@@ -285,8 +285,6 @@ class IntakeTest(unittest.TestCase):
             ]},
             # `links`: today's one link post is still free.
             "links": {"left": 1},
-            # `show-made` (#764): today's own `show` posts, at most one row.
-            "show-made": {"posts": [{"format": "show", "text": "T" * 270}]},
         }
         # The fixture covers every declared input, so adding one fails here
         # until its sample is added.
