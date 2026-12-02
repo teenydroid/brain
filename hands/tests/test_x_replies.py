@@ -447,6 +447,26 @@ class ReplyRules(Scratch):
         self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
 
+    def test_a_like_seen_once_still_counts_when_a_later_checkpoint_could_not_read_it(self):
+        self.cold()
+        self.conn.execute("INSERT INTO x_post_metrics (post_id, checkpoint, at, likes) VALUES ('961', 1, ?, 1)",
+                          (NOW - 5 * 86400 + 3600,))
+        self.conn.execute("INSERT INTO x_post_metrics (post_id, checkpoint, at, likes) VALUES ('961', 24, ?, NULL)",
+                          (NOW - 4 * 86400,))
+        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
+        self.assertEqual(self.marks, [])
+
+    def test_an_answer_naming_my_reply_counts_though_my_side_recorded_the_reply_later(self):
+        # My reply's time is taken after X's write returns; X published it a
+        # little earlier, and the answer came in between.
+        sent_at = NOW - 3 * 86400
+        self.cold()
+        self.mention(52, "@teenydroid haha fair", who="ghost", conv="c51", status="replied", in_reply_to="951",
+                     at=sent_at - 2, posted=sent_at - 3)
+        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
+
     def test_a_like_on_a_reply_counts_as_an_answer(self):
         from teeny_hands.x import metrics
 
