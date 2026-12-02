@@ -5,7 +5,7 @@ const count = new Intl.NumberFormat("en-US").format
 
 /**
  * The figure on the front page: how many things Teeny has done that left a
- * receipt in teenydroid/diary (the chain head's seq), the newest one, and the
+ * receipt in tiny-terminal/diary (the chain head's seq), the newest one, and the
  * count by kind. Server-rendered from the published chain, revalidated with
  * the page. When the chain cannot be read there is no figure at all.
  */

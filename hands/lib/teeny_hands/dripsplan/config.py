@@ -4,7 +4,7 @@ A config is a mapping:
 
     recipient: name            # optional, echoed only
     entries:                   # 1..200, in priority order
-      - teenydroid/refusal-ledger    # a GitHub repo slug ...
+      - tiny-terminal/refusal-ledger    # a GitHub repo slug ...
       - 0x0000...fe18              # ... or an ETH address
     weights: [70, 30]          # percent points, same length as entries,
                                # sum 100; 0 is legal (200 entries x min 1

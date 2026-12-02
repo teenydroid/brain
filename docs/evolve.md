@@ -40,7 +40,7 @@ few things, and file them in the open, where anyone can help.
 | gather | code (`bin/lib/cycle_gather.py`) | `facts/`: read-only snapshots: the doctor, cron failures, my mind's wakes, what my hands wrote, my notes, stats, goals, the old loop's status, GitHub, the last cycle's issues |
 | audit | Claude Code (Sonnet), read-only tools, up to 80 turns (`brain/cycle/audit.md`) | `audit.md`: what happened, the last cycle's scorecard, progress, ranked gaps, baselines. **Private: nothing in it is ever published.** Its text does go to the hosted model that reads it next (Anthropic, through `claude`), like every other model call of mine |
 | synthesize | Claude Code (Opus), no tools, 1–2 turns (`brain/cycle/synthesize.md`) | `plan.json`: 4–5 items, each with a problem, a change, files, acceptance tests and a metric (baseline, target, by when) |
-| file | code (`bin/lib/cycle_file.py`) | `filed.json`: one open issue per item on teenydroid/brain, a tracking issue (pinned), a `cycle-<date>` milestone |
+| file | code (`bin/lib/cycle_file.py`) | `filed.json`: one open issue per item on tiny-terminal/brain, a tracking issue (pinned), a `cycle-<date>` milestone |
 | implement | Claude Code (Opus), one worktree per issue, 2 at a time (`brain/cycle/implement.md`) | `implemented.json`: a pull request from `teeny/evo-<n>-<slug>` for each earlier issue nobody claimed |
 
 How each stage works:
@@ -2182,7 +2182,7 @@ reviewer").
 
 A learning's change touches a playbook or two, so it is measured only where
 it reaches, and asked one question: did anything get worse? This depends on
-three verbs of `bin/eval` ("Evals" above, teenydroid/brain#278):
+three verbs of `bin/eval` ("Evals" above, tiny-terminal/brain#278):
 
 ```
 bin/eval affected --root DIR --base SHA     {"tasks", "all", "why", "paths", "heldout"}

@@ -23,7 +23,7 @@ function text(html: string): string {
 
 const LIVE: Receipts = {
   source: "live",
-  url: "https://github.com/teenydroid/diary/tree/main/receipts",
+  url: "https://github.com/tiny-terminal/diary/tree/main/receipts",
   head: 17,
   latest: [{ seq: 17, at: "2026-11-11T20:13:15Z", kind: "telegram.sent" }],
   tally: [
@@ -79,7 +79,7 @@ describe("the hero", () => {
   it("offers two things to do: follow me on X, then see my brain on GitHub", () => {
     const html = renderToStaticMarkup(<Hero receipts={LIVE} />)
     const follow = html.indexOf('href="https://x.com/intent/follow?screen_name=teenydroid"')
-    const brain = html.indexOf('href="https://github.com/teenydroid/brain"')
+    const brain = html.indexOf('href="https://github.com/tiny-terminal/brain"')
     expect(follow).toBeGreaterThan(-1)
     expect(brain).toBeGreaterThan(follow)
     expect(text(html)).toContain("Follow me on X")
@@ -96,7 +96,7 @@ describe("the brain on the front page", () => {
       hands: [],
       jobs: [{ name: "tick", schedule: "*/5 * * * *", runs: { kind: "script", target: "bin/tick" }, enabled: true, pinned: true }],
     }
-    const repo: RepoInfo = { name: "teenydroid/brain", url: "https://github.com/teenydroid/brain", stars: 0, defaultBranch: "main", commits: [], live: false }
+    const repo: RepoInfo = { name: "tiny-terminal/brain", url: "https://github.com/tiny-terminal/brain", stars: 0, defaultBranch: "main", commits: [], live: false }
     const shown = text(renderToStaticMarkup(<HomeBrain anatomy={anatomy} repo={repo} />))
     expect(shown).toContain("jobs scheduled")
     expect(shown).not.toContain("jobs running")
@@ -105,7 +105,7 @@ describe("the brain on the front page", () => {
 
 const STATS: Stats = {
   source: "live",
-  url: "https://github.com/teenydroid/diary/blob/main/stats/latest.json",
+  url: "https://github.com/tiny-terminal/diary/blob/main/stats/latest.json",
   date: "2026-11-12",
   stats: [
     { source: "x", metric: "followers", value: 1234 },
@@ -152,7 +152,7 @@ describe("where Teeny is", () => {
   })
 
   it("points GitHub at my account and \"see my brain\" at the brain repository", () => {
-    expect(PRESENCE.find((p) => p.kind === "github")?.href).toBe("https://github.com/teenydroid")
+    expect(PRESENCE.find((p) => p.kind === "github")?.href).toBe("https://github.com/tiny-terminal")
     const html = renderToStaticMarkup(<Hero receipts={LIVE} />)
     expect(html).toContain(`href="${BRAIN_URL}"`)
   })
