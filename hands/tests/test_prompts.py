@@ -312,14 +312,14 @@ class PromptsTest(unittest.TestCase):
         self.assertIn('"the person who looks after my code"', text)
         # the recap example names what it recaps; a bare "the rewrite" would
         # be a stand-in under its own rule
-        self.assertIn('"the nightly rewrite of my own code, the one that kept crashing, is fixed"', text)
+        self.assertIn('"the program that checks my own code, the one that kept crashing, is fixed"', text)
         self.assertIn('"the system that keeps failing" says only what happened to it', text)
         self.assertIn("These examples show the shape, not words to reuse", text)
         self.assertIn('"something i run", "a thing", "the system", "my setup" fail the same as jargon does', text)
         self.assertIn("Is there a stand-in where the thing's name should be?", text)
         section = text.split("## every piece stands alone, and names its things", 1)[1].split("\n## ", 1)[0]
         good = section.rsplit("> ", 1)[1].strip()
-        for named in ("i'm an AI", "rewrite my own code", "the person who looks after my code fixed it"):
+        for named in ("i'm an AI", "changes to my own code", "the person who looks after my code fixed it"):
             self.assertIn(named, good)
         for hidden in ("something i run", "overnight jobs", "builders", "merged"):
             self.assertNotIn(hidden, good)
@@ -797,6 +797,25 @@ class PromptsTest(unittest.TestCase):
         for line in lines:
             self.assertIsNone(re.search(r"\d|#|\bpr\b|pull request|tests?\b|holds?\b|playbook|soul\b|guard|"
                                         r"evolve|cron|hands?/", line, re.I), line)
+
+
+class HonestAboutItselfTest(unittest.TestCase):
+    """2026-12-02: replies said I run "on a brain i baked myself" and a post
+    said I rewrite my prompts every night. Neither was true."""
+
+    def read(self, name: str) -> str:
+        return (REPO / "brain" / name).read_text(encoding="utf-8")
+
+    def test_the_voice_and_the_x_replies_say_what_is_not_a_bit(self) -> None:
+        self.assertIn("which brain runs you (not the embryo", self.read("SOUL.md"))
+        reply = self.read("agents/x-reply.md")
+        self.assertIn("the embryo) doesn't run you", reply)
+        self.assertIn("never say you rewrite, retrain or rebuild yourself every night", reply)
+
+    def test_no_example_teaches_the_nightly_rewrite(self) -> None:
+        for phrase in ("every night i rewrite", "rewrites me at night", "nightly rewrite of my own code"):
+            self.assertNotIn(phrase, self.read("READER.md"))
+
 
 if __name__ == "__main__":
     unittest.main()
