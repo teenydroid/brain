@@ -95,6 +95,15 @@ export interface WakeContextPolicy {
   timeoutMs: number;
 }
 
+/** The daily page my own model writes (hands/tinker fever), appended to an agent's system prompt. */
+export interface FeverPolicy {
+  agents: string[];
+  file: string;
+  maxChars: number;
+  /** An older page is left out. */
+  maxAgeHours: number;
+}
+
 export interface GuardrailsPolicy {
   root: string;
   stateDir: string;
@@ -114,6 +123,7 @@ export interface GuardrailsPolicy {
   /** How to run `openclaw`, to read the browser's live tab URLs. */
   openclaw?: { cmd: string; args: string[] };
   wakeContext?: WakeContextPolicy;
+  fever?: FeverPolicy;
   /**
    * The thread block put in front of an X reply turn (bin/x-thread): run with the X conversation id the turn's
    * session key ends in (`agent:<agent>:<sessionPrefix><conversation id>`), as its one extra argument.
@@ -222,6 +232,14 @@ export function parsePolicy(config: unknown): GuardrailsPolicy {
     if (typeof t.sessionPrefix !== "string" || !/^[a-z]+:$/.test(t.sessionPrefix)) throw new Error("teeny-guardrails: policy.threadContext.sessionPrefix must be like \"x:\"");
     for (const k of ["maxChars", "timeoutMs"]) {
       if (!Number.isInteger(t[k]) || (t[k] as number) < 1) throw new Error(`teeny-guardrails: policy.threadContext.${k} must be a positive integer`);
+    }
+  }
+  const f = p.fever as Record<string, unknown> | undefined;
+  if (f !== undefined) {
+    if (typeof f !== "object" || f === null || !isStringArray(f.agents)) throw new Error("teeny-guardrails: policy.fever needs an agents list");
+    if (typeof f.file !== "string" || !f.file.startsWith("/")) throw new Error("teeny-guardrails: policy.fever.file must be an absolute path");
+    for (const k of ["maxChars", "maxAgeHours"]) {
+      if (!Number.isInteger(f[k]) || (f[k] as number) < 1) throw new Error(`teeny-guardrails: policy.fever.${k} must be a positive integer`);
     }
   }
   const cdp = p.pictureCdp as Record<string, unknown> | undefined;

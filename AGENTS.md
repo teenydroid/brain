@@ -247,7 +247,7 @@ issue.
 | `trend` | What AI X is talking about today, read only | playbook (inputs) | [docs](docs/hands.md#trend-what-ai-x-is-talking-about-today-read-only) |
 | `remake` | Popular short videos, studied shot by shot | scripts; playbook (inputs) | [docs](docs/hands.md#remake-popular-short-videos-studied-shot-by-shot) |
 | `hf` | The Hugging Face token: my own models, checked, scanned for secrets, probed for leaks and published to `teenydroid/*` | mind and beat (`publish_model`); scripts (`bin/hf-release`) | [docs](docs/hands.md#hf-teenys-own-models-on-hugging-face) |
-| `tinker` | The Tinker key: my own LoRA fine-tunes on Thinking Machines' GPUs, free tier unless `TINKER_ALLOW_PAID=1`; weights stay there | mind (`hands/tinker train`, `sample`, `status` in its shell); scripts or the operator (`hands/tinker run`) | [docs](docs/hands.md#tinker-my-own-fine-tunes-on-tinker) |
+| `tinker` | The Tinker key: my own LoRA fine-tunes on Thinking Machines' GPUs, free tier unless `TINKER_ALLOW_PAID=1`; weights stay there | mind (`hands/tinker train`, `sample`, `status` in its shell); scripts (`bin/fever`, the daily `fever` page) or the operator (`hands/tinker run`) | [docs](docs/hands.md#tinker-my-own-fine-tunes-on-tinker) |
 
 ### My own reflexes
 
