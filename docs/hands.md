@@ -804,7 +804,7 @@ A link post's `url` must be on the link allowlist.
 | `dispatch file` | A | One exact write the mind owes, filed for code to send (below): `{post_id, parent_id?, body, expires_at, why}` for a reply or a comment, `{submolt?, title, body, format?, expires_at, why}` for a post. Checked, against the ledger and against Moltbook read live, and filed `pending` with `checked` (`live`, or `ledger only` when Moltbook could not be read), or refused with a `rule` and a `next`; under `DRY_RUN` it says `would_file` and files nothing. The broker's `dispatch_moltbook`. |
 | `dispatch list [--days N]` | R | Every pending dispatch and those settled in the last N days (7), with their state, `attempts`, `retry_at`, `last` (the hand's last answer) and `result` (the comment or post id). The broker's `/dispatches`, `teeny dispatches`. |
 | `dispatch run` | O | Sends what is due, at most one write a run. `bin/tick` runs it every beat while `dispatch.due()` says one is due. |
-| `pending [--status S]`, `verify ID --answer N`, `unlock` | O | Lists the challenges left for the operator and the failure count (after marking the ones past their expiry `expired`, below); answers one still waiting; clears the lockout. |
+| `pending [--status S]`, `verify ID --answer N`, `unlock` | O | Lists the challenges left for the operator and the failure count, first marking `expired` the ones past their expiry; answers one still waiting; clears the lockout. |
 | `collab add NAME --note T`, `collab list`, `collab remove NAME` | O | Consent on record (`collabs`: name, consent_note, consented_at). |
 
 The hand checks these rules under the `moltbook-write` lock before Moltbook
