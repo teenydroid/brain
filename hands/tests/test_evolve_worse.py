@@ -261,6 +261,18 @@ class RefusalSpike(WorseCase):
         self.assertNotIn("reverted", out)
         self.assertNotIn("refusals", rec["checks"])
 
+    def test_a_pending_spike_does_not_stop_the_watchs_other_checks_while_switched_off(self):
+        os.environ["DRY_RUN"] = "1"
+        self.beats(self.M, 19 * HOUR, 70, "upvote_moltbook", 61)
+        self.assertTrue(evolve.watch(evolve.load_config())["pending"])
+        self.config(EVOLVE=1, EVOLVE_PROBES=0, WANTS=1, EVOLVE_WORSE_REVERT=0)
+        self.now(T0 + HOUR)
+        out, rec = self.watched("g16c3")
+        self.assertNotIn("pending", out)
+        self.assertIn("hours", out)  # the newest merge is watched as before
+        self.assertEqual(rec["worse_pending"]["tries"], 0)
+        self.assertNotIn("reverted", out)
+
     def test_switched_off_it_is_recorded_and_nothing_is_undone(self):
         self.config(EVOLVE=1, EVOLVE_PROBES=0, WANTS=1, EVOLVE_WORSE_REVERT=0)
         self.beats(self.M, 19 * HOUR, 70, "upvote_moltbook", 61)
@@ -364,6 +376,20 @@ class HurtReverts(WorseCase):
         self.now(T0 + HOUR)
         out = evolve.watch(evolve.load_config(), publisher=self.pub)
         self.assertEqual(out["worse"], [{"id": "g20c1", "days": 2, "reverted": True}])
+
+    def test_a_restart_right_after_a_revert_opened_opens_no_second(self):
+        self.live()
+        self.merge("g20c1", self.M, patch=patch_of("brain/playbooks/brief.md"), check=self.CHECK, gen=20, cand=1,
+                   sha=self.landed())
+        self.runs("brief", self.M - 2 * DAY, 2 * DAY, 20, 2)
+        self.runs("brief", self.M, 2 * DAY, 20, 15)
+        with unittest.mock.patch.object(evolve, "send_causes", side_effect=SystemExit("killed")):
+            with self.assertRaises(SystemExit):
+                evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertEqual(len(self.pub.prs), 1)
+        self.now(T0 + HOUR)
+        evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertEqual(len(self.pub.prs), 1)
 
     def test_a_hurt_scored_before_worse_existed_is_never_reverted(self):
         self.live()
@@ -543,6 +569,31 @@ class Shares(unittest.TestCase):
         anywhere = {"kind": "refusals", "rule": "duplicate"}
         self.assertFalse(evolve_worse.reaches(anywhere, book)[0])
         self.assertTrue(evolve_worse.reaches(anywhere, prompt)[0])
+        # One reach stream (replies in others' threads, the beat's) is not a
+        # brief playbook's to move; only a prompt file reaches it.
+        stream = {"kind": "reach", "surface": "x", "measure": "answered", "source": "reply-their-thread"}
+        self.assertFalse(evolve_worse.reaches(stream, book)[0])
+        self.assertTrue(evolve_worse.reaches(stream, prompt)[0])
+
+    def test_a_refusals_check_naming_a_playbook_and_a_verb_is_refused_and_never_compared(self):
+        import evolve_outcomes as eo
+
+        both = {"kind": "refusals", "rule": "duplicate", "playbook": "brief", "verb": "reply_x", "direction": "fall"}
+        with self.assertRaises(eo.BadCheck) as got:
+            eo.validate(both, REPO)
+        self.assertIn("not both", str(got.exception))
+        self.assertIsNone(evolve_worse.share(both, None, 0, 1))
+
+    def test_a_hold_spike_stands_when_the_share_has_too_few_attempts_to_tell(self):
+        spiked = {"spike": True, "after": 9, "before": 1, "after_per_day": 9, "before_per_day": 0.1, "p": 0.001}
+        cfg = {"EVOLVE_WATCH_P": 0.01, "EVOLVE_WATCH_MIN_EVENTS": 3}
+        for verdict, stands in (("no-data", True), ("no-effect", False), ("hurt", True)):
+            share = {"worse": verdict == "hurt", "verdict": verdict}
+            with unittest.mock.patch.object(evolve, "spike", return_value=dict(spiked)), \
+                    unittest.mock.patch.object(evolve, "_hold_times", return_value=[]), \
+                    unittest.mock.patch.object(evolve, "outcome_sources", return_value=None), \
+                    unittest.mock.patch.object(evolve_worse, "compare", return_value=share):
+                self.assertEqual(evolve.hold_spike(cfg, 0, 1)["spike"], stands, verdict)
 
     def test_a_send_count_that_failed_is_unknown_never_zero(self):
         import tempfile
@@ -732,6 +783,53 @@ class FrozenFix(RoutedCase):
         (draft,) = pub.drafts
         self.assertEqual(draft["files"], ["hands/lib/teeny_hands/x/repeat.py", "hands/tests/test_x_repeat.py"])
         self.assertTrue(draft["body"].startswith("My ledgers count six repeat refusals."))
+
+    def test_the_fix_message_never_follows_a_link_out_of_the_tree(self):
+        tree = self.root / "tree"
+        code = tree / "hands" / "lib" / "teeny_hands" / "x"
+        code.mkdir(parents=True)
+        (code / "cli.py").write_text("def duplicate():\n    return 1\n")
+        outside = self.root / "outside.txt"
+        outside.write_text("PRIVATE duplicate\n")
+        (code / "leak.py").symlink_to(outside)
+        (code / "loop").symlink_to(code)
+        got = evolve.fix_files(tree, ["hands/lib/teeny_hands/x", "hands/lib/teeny_hands/x/leak.py"], ["duplicate"],
+                               40000)
+        self.assertEqual(list(got), ["hands/lib/teeny_hands/x/cli.py"])
+        self.assertNotIn("PRIVATE", "".join(got.values()))
+
+    def test_a_patch_header_it_cannot_read_is_never_words_only(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once(touched=["brain/playbooks/x-quote.md"])
+        quoted = ('diff --git "a/hands/lib/teeny_hands/x/caf\\303\\251.py" "b/hands/lib/teeny_hands/x/caf\\303\\251.py"\n'
+                  "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n")
+        path = evolve.evolve_dir() / "16" / "cand-3.patch"
+        path.write_text(path.read_text() + quoted)
+        entry = self.entries()["g16c3"]
+        self.assertIn(evolve.UNREAD_PATH, evolve._patch_paths(entry))
+        self.assertEqual(self.state(self.FID), "open")
+        self.assertTrue(evolve.change_reach(entry).every)
+
+    def test_a_fetch_that_failed_spends_no_try_and_keeps_the_good_branch(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        self.fix(self.GOOD)
+        self.live()
+        pub = DraftPublisher()
+        pub.refuse_drafts = 1
+        (got,) = self.routed(pub)
+        self.assertTrue(got["unpublished"])
+        pub.fetch = unittest.mock.Mock(side_effect=RuntimeError("could not reach github.com"))
+        (got,) = self.routed(pub)
+        self.assertTrue(got["not_ready"])
+        log = evolve_route.read_log(evolve.routed_log())
+        self.assertEqual(evolve_route.draft_tries(log, "refusals:x:duplicate"), 0)
+        self.assertIsNotNone(evolve_route.unpublished(log, "refusals:x:duplicate"))
+        del pub.fetch
+        (self.props / f"fix-{self.SLUG}.json").unlink()
+        (got,) = self.routed(pub)
+        self.assertTrue(got["again"])
+        self.assertEqual(len(pub.drafts), 1)
 
     def test_a_routed_issue_is_filed_under_one_lock(self):
         self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=0, EVOLVE_FROZEN_PRS_PER_DAY=0)

@@ -508,7 +508,7 @@ MAX_FIX_TRIES = 2
 def draft_tries(log: list[Json], family: str) -> int:
     """How many of bin/evolve's fix turns for FAMILY came to nothing."""
     return sum(1 for r in log if r.get("family") == family and r.get("to") == DRAFT and not r.get("pr")
-               and not r.get("dry_run") and r.get("failed") and not r.get("unpublished"))
+               and not r.get("dry_run") and r.get("failed") and not r.get("unpublished") and not r.get("not_ready"))
 
 
 def unpublished(log: list[Json], family: str) -> Json | None:
@@ -516,7 +516,7 @@ def unpublished(log: list[Json], family: str) -> Json | None:
     (GitHub refused the push or the pull request): kept to publish again,
     never counted as a fix try. None once a draft opened or a later turn ran."""
     mine = [r for r in log if r.get("family") == family and r.get("to") == DRAFT and not r.get("dry_run")
-            and (r.get("pr") or r.get("failed"))]
+            and (r.get("pr") or (r.get("failed") and not r.get("not_ready")))]
     last = mine[-1] if mine else None
     return last if last is not None and last.get("unpublished") and last.get("branch") else None
 

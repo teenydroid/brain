@@ -1479,7 +1479,8 @@ against `evals/frozen.txt` as of main (`main_patterns`: Teeny's clone's
     reads `fix-refusals-x-duplicate.json`) is shown the brief (the
     evidence, the prompt fixes tried, where, done when) and the code that
     holds the cause, whole while it fits (the files naming the rule first; a
-    file too big to fit shown as its head), the whole message fitted under
+    file too big to fit shown as its head; never a link, or a file reached
+    through one), the whole message fitted under
     the core's prompt screen by UTF-8 bytes, and the tests already beside it
     by name. It answers `{title, why, edits}` or `{skip}`;
   - its edits are applied in a worktree at main (`apply_edits`), and may
@@ -2707,7 +2708,7 @@ the run. Settings that no longer exist (`EVOLVE_MAX_WINRATE_JUMP`,
 | `EVOLVE_GROWTH_SLOTS` | `1` | of the finding slots, at least this many go to growth findings (1b) when there are any, 0 to 8 |
 | `EVOLVE_SKIP_SURFACES` | `moltbook` | surfaces left alone, comma-separated: no learning or finding about one is picked, and its eval tasks never gate; `none` for none |
 | `EVOLVE_ROUTE_AFTER` | `2` | prompt-level candidates on a fix finding's family that did not help before it is routed to code (1b; one no playbook's words are behind needs none, and one that merged and scored `hurt` is enough), 0 (never routed) to 10 |
-| `EVOLVE_FROZEN_PRS_PER_DAY` | `1` | fixes that need frozen code bin/evolve writes itself and opens as draft pull requests for a person a UTC day (1b, `frozen_fix`), 0 (the mind writes them with `WANTS=1`, else an issue) to 3 |
+| `EVOLVE_FROZEN_PRS_PER_DAY` | `1` | fixes that need frozen code bin/evolve writes itself and opens as draft pull requests for a person a UTC day (1b, `frozen_fix`), 0 (the mind writes them with `WANTS=1` and `MIND_FROZEN_PRS_PER_DAY` not 0, else an issue) to 3 |
 | `EVOLVE_WORSE_REVERT` | `1` | evolve-watch undoes a merged change whose own check scored `hurt`, or whose reached refusals spiked, when the share agrees (`evolve_worse`); 0 records them only |
 | `EVOLVE_SKIP_COOLOFF_DAYS` | `7` | days a learning skipped as `already` or `not-worth` is not asked again unless its text materially changes, doubled for each earlier such skip, 1 to 365 |
 | `EVOLVE_GENERATIONS_PER_DAY` | `2` | scheduled generations (`run --scheduled`, the `evolve` job) a day; one more skips that run (`generations`), quietly: no issue. Crashed and cut-off ones don't count |
@@ -3072,9 +3073,12 @@ at `EVOLVE_WATCH_P` (0.01, stricter than the outcome's 0.1): true when the
 share moved against the check's direction. `worse.reaches` is whether the
 change could have moved the count at all (`evolve_worse.reaches`, from
 `change_reach`): a beat's refusals need a change that reaches `bin/tick`
-(a prompt file), a playbook's its own playbook, a cron job's that job; holds,
-sends and reach any speaking job. A change of one playbook is never undone
-for the beats' refusals. When both are true, and `EVOLVE_WORSE_REVERT` is on
+(a prompt file), a playbook's its own playbook, a cron job's that job; a
+rule counted across every beat and playbook, or one reach stream (a
+`source`), only a prompt file; holds, sends and the rest any speaking job. A
+change of one playbook is never undone for the beats' refusals. A patch
+whose `diff --git` header cannot be read (git quotes a path with a space or a
+non-ASCII byte) reaches every job, and is never taken for words only (1b). When both are true, and `EVOLVE_WORSE_REVERT` is on
 (1), the watch reverts the change as above and sends the cause on, once
 (`worse_reverts`). Every other `hurt` is recorded for the operator and the
 next proposer, as before; g21c1 and g24c1 (link holds that rose with GitHub

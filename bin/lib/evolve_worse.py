@@ -150,6 +150,8 @@ def share(check: Mapping[str, Any], src: eo.Sources, since: float, until: float)
     it is a share of (PER), or None when the kind has none or a ledger
     cannot be read."""
     kind = check.get("kind")
+    if kind == "refusals" and check.get(VERB) and check.get(PLAYBOOK):
+        return None  # counts nothing in either source (evolve_outcomes.validate refuses it)
     if kind == "reach":
         return evolve_reach.share(check, src, since, until)
     if kind not in PER or kind == "outbound" and not check.get("contains"):
@@ -246,6 +248,14 @@ def reaches(check: Mapping[str, Any], reach: Any) -> tuple[bool, str]:
         job = f"bin/act {check[PLAYBOOK]}"
     elif kind == "cron_failed":
         job = str(check.get("command") or check.get("job") or "")
+    elif kind == "reach" and check.get("source"):
+        # One stream (a format, or replies in others' threads or under my own
+        # posts): which jobs write it is not mapped, so only a change every
+        # speaking job reads reaches it, never one playbook's change.
+        broad = bool(getattr(reach, "prompt", False))
+        return broad, ("a prompt file every speaking job reads reaches it" if broad else
+                       f"no mapping says which jobs write the `{check['source']}` stream; one job's change is "
+                       "not blamed for it")
     else:
         speaks = bool(getattr(reach, "prompt", False) or getattr(reach, "jobs", ()))
         return speaks, ("it reaches a job that speaks" if speaks else "it reaches no job that speaks")

@@ -3542,8 +3542,9 @@ def change_reach(cand: Mapping[str, Any]) -> Reach:
     except (KeyError, OSError):
         return EVERY_JOB
     paths = set(re.findall(r"^diff --git a/(\S+) b/", patch, re.M))
-    if not paths:
-        return EVERY_JOB
+    if not paths or len(re.findall(r"^diff --git ", patch, re.M)) > len(re.findall(r"^diff --git a/\S+ b/\S+$",
+                                                                                 patch, re.M)):
+        return EVERY_JOB  # a header it cannot read (a quoted path): no narrower reach is known
     jobs: set[str] = set()
     prompt = False
     for path in paths:
@@ -5583,14 +5584,24 @@ def fix_files(tree: Path, paths: Iterable[str], words: Iterable[str], budget: in
     whole is shown as its head while FIX_EXCERPT_MIN bytes are left. Never a
     secret or a file outside TREE."""
     words = [w for w in words if w]
+    root = tree.resolve()
+
+    def plain(p: Path) -> bool:
+        # A link (or a path through one) could carry another file's text into
+        # the prompt: only regular files that stay inside TREE.
+        if p.is_symlink() or not p.is_file():
+            return False
+        real = p.resolve()
+        return real == root / p.relative_to(tree) and root in real.parents
+
     found: list[Path] = []
     for rel in paths:
         path = tree / rel
-        if path.is_file():
+        if plain(path):
             found.append(path)
-        elif path.is_dir():
-            found += sorted(p for p in path.rglob("*") if p.is_file() and p.suffix in (".py", "")
-                            and "__pycache__" not in p.parts)
+        elif path.is_dir() and not path.is_symlink():
+            found += sorted(p for p in path.rglob("*") if p.suffix in (".py", "") and "__pycache__" not in p.parts
+                            and plain(p))
     def named(p: Path) -> bool:
         try:
             text = p.read_text(encoding="utf-8")
@@ -5741,6 +5752,12 @@ def frozen_fix(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
             # its branch to publish again, and never counted as a fix try.
             record.update(failed=True, unpublished=True, branch=exc.branch, title=exc.title, body=exc.body,
                           paths=exc.paths, error=evolve_findings.scrub(_scrub(exc.reason), 300))
+        except NotReady as exc:
+            # The clone could not be fetched or a worktree made: no turn ran
+            # and no patch was judged, so no try is spent, and a kept branch
+            # stays the one to publish.
+            record.update(failed=True, not_ready=True,
+                          error=evolve_findings.scrub(_scrub(str(exc.__cause__ or exc)), 300))
         except Exception as exc:  # noqa: BLE001 - recorded; tried again next run, then handed on
             record.update(failed=True,
                           error=evolve_findings.scrub(_scrub(str(getattr(exc, "reason", None) or exc)), 300))
@@ -5756,14 +5773,8 @@ def _write_fix(cfg: Config, route: Mapping[str, Any], branch: str, publisher: An
         raise EvolveError("this publisher cannot open a draft pull request")
     if not hasattr(proposer, "fix"):
         raise EvolveError(f"the {getattr(proposer, 'name', '?')} proposer writes no fix")
-    fetch = getattr(publisher, "fetch", None)
-    if fetch:
-        fetch()
-    src = source()
-    main = git(of_source(src), "rev-parse", "--verify", f"{src.base_ref}^{{commit}}").strip()
     tree = evolve_dir() / "fix" / _fix_slug(route["family"])
-    remove_worktree(src, tree)
-    add_worktree(src, tree, main)
+    src, main = _fix_tree(publisher, tree, None)
     try:
         answer = proposer.fix(fix_request(cfg, route, tree))
         if not isinstance(answer, Mapping):
@@ -5808,6 +5819,29 @@ def _write_fix(cfg: Config, route: Mapping[str, Any], branch: str, publisher: An
     return {"pr": opened.get("number"), "url": opened.get("html_url"), "branch": branch, "paths": written}
 
 
+class NotReady(EvolveError):
+    """A frozen fix that could not start: the clone's fetch, main or the
+    worktree failed before any turn or check."""
+
+
+def _fix_tree(publisher: Any, tree: Path, branch: str | None) -> tuple[Source, str]:
+    """Teeny's clone fetched and a worktree at main (or at BRANCH, a kept
+    fix) in TREE: (the source, main's commit). Any failure is NotReady."""
+    try:
+        fetch = getattr(publisher, "fetch", None)
+        if fetch:
+            fetch()
+        src = source()
+        main = git(of_source(src), "rev-parse", "--verify", f"{src.base_ref}^{{commit}}").strip()
+        at = (git(of_source(src), "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}").strip()
+              if branch else main)
+        remove_worktree(src, tree)
+        add_worktree(src, tree, at)
+    except Exception as exc:  # noqa: BLE001 - nothing was tried yet
+        raise NotReady("the fix's worktree could not be made") from exc
+    return src, main
+
+
 class Unpublished(EvolveError):
     """A frozen fix that passed every check but whose draft did not open:
     the push or the pull request failed. Its branch stays in Teeny's clone,
@@ -5825,16 +5859,9 @@ def _publish_fix(record: Mapping[str, Any], publisher: Any) -> Json:
     open_draft = getattr(publisher, "open_draft", None)
     if open_draft is None:
         raise EvolveError("this publisher cannot open a draft pull request")
-    fetch = getattr(publisher, "fetch", None)
-    if fetch:
-        fetch()
-    src = source()
-    main = git(of_source(src), "rev-parse", "--verify", f"{src.base_ref}^{{commit}}").strip()
     branch = str(record["branch"])
-    head = git(of_source(src), "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}").strip()
     tree = evolve_dir() / "fix" / _fix_slug(str(record["family"]))
-    remove_worktree(src, tree)
-    add_worktree(src, tree, head)
+    src, main = _fix_tree(publisher, tree, branch)
     try:
         try:
             opened = open_draft(src, tree, branch, main, str(record["title"]), str(record["body"]),
@@ -8134,13 +8161,22 @@ def _touched(cand: Mapping[str, Any]) -> list[str] | None:
     return _patch_paths(cand) if cand.get("patch") else None
 
 
+#: What `_patch_paths` puts in for a header it cannot read (git quotes a
+#: path with a space or a non-ASCII byte): never words only.
+UNREAD_PATH = "?unreadable-path"
+
+
 def _patch_paths(cand: Mapping[str, Any]) -> list[str]:
-    """The paths CAND's change touched (its patch on record), or none."""
+    """The paths CAND's change touched (its patch on record), or none. A
+    `diff --git` header the plain form does not match (a quoted path) adds
+    UNREAD_PATH, so the change is never taken for words only."""
     try:
         patch = (evolve_dir() / str(cand["patch"])).read_text(encoding="utf-8")
-    except (KeyError, OSError):
+    except (KeyError, OSError, UnicodeDecodeError):
         return []
-    return sorted(set(re.findall(r"^diff --git a/(\S+) b/", patch, re.M)))
+    headers = re.findall(r"^diff --git .*$", patch, re.M)
+    plain = [m.group(1) for h in headers if (m := re.match(r"diff --git a/(\S+) b/\S+$", h))]
+    return sorted(set(plain) | ({UNREAD_PATH} if len(plain) < len(headers) else set()))
 
 
 def main_patterns() -> list[str]:
@@ -8315,6 +8351,9 @@ def worse_reverts(cfg: Config, scored: list[Json], states: Json, publisher: "Pub
             rec.pop("worse_pending", None)
             if cause is not None and evidence:
                 rec["cause_pending"] = {**evidence, "tries": 0}
+            # Written now, not at the watch's end: a restart in between would
+            # revert the same merge again under a suffixed branch.
+            _private_json(watch_dir() / "state.json", states)
             out.append({**tag, "reverted": True})
             say(f"evolve-watch reverts {cid}: it made things worse and its share agrees")
         elif dry_run():
@@ -8434,9 +8473,11 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
     rec = states.get(cand["id"], {})
     if rec.get("done"):
         return finish({"ok": True, "watching": None, "last": cand["id"], **extra})
-    if rec.get("worse_pending"):
+    if rec.get("worse_pending") and cfg["EVOLVE_WORSE_REVERT"]:
         # Its refusal spike's revert has not opened yet: worse_reverts tries
-        # it again each watch, never a second revert from here.
+        # it again each watch, never a second revert from here. With worse
+        # reverts off the watch's other checks run as before, and the pending
+        # entry waits unchanged.
         return finish({"ok": True, "watching": cand["id"], "pending": True, **extra})
     t0 = _when_of({"at": cand["merged_at"]}) or now()
     hours = (now() - t0) / 3600
@@ -8532,6 +8573,8 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
         rec.update(done=True, reverted=True, revert=got)
         if cause is not None and evidence is not None:
             rec["cause_pending"] = {**evidence, "tries": 0}  # sent by send_causes, below
+        states[cand["id"]] = rec
+        _private_json(watch_dir() / "state.json", states)  # before anything else can stop the watch
         out.update(reverted=True, revert=got)
         say(f"evolve-watch reverts {cand['id']}; the numbers are in its public issue and secrets/evolve-watch/")
     elif closing:
@@ -8558,8 +8601,8 @@ def hold_spike(cfg: Config, t0: float, end: float) -> Json | None:
     except Exception as exc:  # noqa: BLE001 - the count alone, as before
         rate = {"worse": None, "why": f"the share could not be counted ({type(exc).__name__})"}
     got["per_attempt"] = rate
-    if rate.get("worse") is False:
-        got["spike"] = False
+    if rate.get("worse") is False and rate.get("verdict") != "no-data":
+        got["spike"] = False  # a usable share that did not rise; too few attempts to tell leaves the count
     return got
 
 
