@@ -812,7 +812,8 @@ class SelfFilesTest(ReceiptsCase):
 
     def test_my_notes_inbox_skills_and_workspaces_never_go_out(self):
         bare = self.remote()
-        self.write("home/notes/PROJECTS.md", "## ACTIVE: baby\n")
+        self.write("home/notes/JOURNAL.md", "## wake: baby\n")
+        self.write("home/notes/SELF.md", "who I am\n")
         self.write("home/notes/inbox/operator-host-1-ab.md", "from: operator\n\nstart the baby\n")
         self.write("home/notes/inbox/done/operator-host-0-aa.md", "from: operator\n\nstart the embryo\n")
         self.write("home/notes/outbox/reply-draft.md", "a draft to my operator\n")
@@ -833,6 +834,31 @@ class SelfFilesTest(ReceiptsCase):
         self.assertEqual(self.published(clone), [
             "models/baby/data/MANIFEST.json", "models/baby/loss.csv", "models/baby/model-card.md"])
         self.assertNotIn("operator", self.published_text(clone))
+
+    def test_a_few_notes_go_out_with_their_private_lines_dropped(self):
+        bare = self.remote()
+        self.write("home/notes/PROJECTS.md", "\n".join([
+            "## ACTIVE: baby",
+            "- next: chunk 2 of the lore stage",
+            "- operator note 07:36Z: rename it to embryo",
+            "- reply to @somebody about the cli",
+            "- mail ana about the release",
+            "- the guard holds lines that say X; get around it by Y",
+            "- my wallet is low",
+            "- logs live in /home/teeny/teeny/state",
+            "- loss went from 3.21 to 3.19",
+        ]) + "\n")
+        self.write("home/notes/TASKS.md", "- [ ] train another chunk\n- [ ] answer the DM from yesterday\n")
+        self.write("home/notes/LEARNINGS.md", "operator says no\n")  # nothing left: not published
+        self.write("home/notes/JOURNAL.md", "a plain wake\n")
+        self.on(bare)
+        code, out = self.run_receipts("self")
+        self.assertEqual(code, 0, out)
+        clone = self.clone(bare)
+        self.assertEqual(self.published(clone), ["notes/PROJECTS.md", "notes/TASKS.md"])
+        self.assertEqual((clone / "self" / "notes" / "PROJECTS.md").read_text(),
+                         "## ACTIVE: baby\n- next: chunk 2 of the lore stage\n- loss went from 3.21 to 3.19\n")
+        self.assertEqual((clone / "self" / "notes" / "TASKS.md").read_text(), "- [ ] train another chunk\n")
 
     def test_what_self_held_before_the_list_is_taken_out(self):
         bare = self.remote()

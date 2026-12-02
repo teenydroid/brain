@@ -1,17 +1,21 @@
-"""My model work, in public: an explicit list of files from my mind's home
-(ALLOW, all under work/), published to the diary repository's `self/` beside the receipts,
-so anyone can follow a model I train as it trains.
+"""My model work and a few of my working notes, in public: an explicit list
+of files from my mind's home (ALLOW), published to the diary repository's
+`self/` beside the receipts, so anyone can follow what I'm working on and a
+model I train as it trains.
 
 bin/lib/receipts.py calls `add(root, live, check_secrets, repo, commit)` on
 the checkout it is about to push (or on the preview folder): twice a day
 with the receipts, and every hour on its own (`bin/receipts self`). It
 mirrors:
 
-    self/<path>    state/home/work/<path>, for each path in ALLOW, where a `*`
-                   is one plainly named folder (never a link, never a dot
-                   folder). Nothing else is read: not my notes, my inbox,
-                   my journal, my skills or any agent's workspace, which
-                   hold the people I work with and my own internals
+    self/models/<path>   state/home/work/models/<path>
+    self/notes/<file>    state/home/notes/<file>, every line PRIVATE_LINE
+                         matches dropped first (the people I work with, mail
+                         and DMs, keys and money, my guard's internals)
+
+for each path in ALLOW, where a `*` is one plainly named folder (never a
+link, never a dot folder). Nothing else is read: not my journal, my inbox,
+my other notes, my skills or any agent's workspace.
 
 and, live, commits what changed as one commit, `self: 2026-11-28 (+1 ~3 -0)`.
 A run with nothing changed makes no commit. A source that is gone is
@@ -58,21 +62,35 @@ Json = dict[str, Any]
 
 FLAG = "DIARY_SELF"
 SELF_DIR = "self"
-#: Everything self/ may hold, as paths under state/home/work/. A `*` is one
-#: plainly named folder. A file goes public only by being named here.
+#: Everything self/ may hold, as paths under state/home/ (published under
+#: self/ without the leading work/). A `*` is one plainly named folder. A
+#: file goes public only by being named here.
 ALLOW = (
-    "models/*/README.md",
-    "models/*/model-card.md",
-    "models/*/MANIFEST.json",
-    "models/*/data/MANIFEST.json",
-    "models/*/loss.csv",
-    "models/*/eval.csv",
-    "models/*/stage2-loss.csv",
-    "models/*/stage2-eval.csv",
-    "models/*/lore-comparison.md",
-    "models/*/train.py",
-    "models/*/train_stage2.py",
+    "notes/PROJECTS.md",
+    "notes/TASKS.md",
+    "notes/LEARNINGS.md",
+    "work/models/*/README.md",
+    "work/models/*/model-card.md",
+    "work/models/*/MANIFEST.json",
+    "work/models/*/data/MANIFEST.json",
+    "work/models/*/loss.csv",
+    "work/models/*/eval.csv",
+    "work/models/*/stage2-loss.csv",
+    "work/models/*/stage2-eval.csv",
+    "work/models/*/lore-comparison.md",
+    "work/models/*/train.py",
+    "work/models/*/train_stage2.py",
 )
+#: A line of a note that never goes out: who I talk to and what they said,
+#: mail and DMs, keys and money, and how my guard and fences work.
+NOTES_DIR = f"{SELF_DIR}/notes/"
+PRIVATE_LINE = re.compile(
+    r"operator|\binbox|outbox|e-?mail|\bmail|telegram|\bdms?\b|direct message|\bwhatsapp|"
+    r"secret|password|passphrase|token|api[ _-]?key|keychain|credential|\.env\b|"
+    r"wallet|seed phrase|recovery phrase|private key|"
+    r"guard|lexicon|judge|fence|jail|sandbox|bypass|allowlist|denylist|frozen|"
+    r"/home/|/srv/|/tmp/|\b(?:\d{1,3}\.){3}\d{1,3}\b|@[A-Za-z0-9_]{2,15}\b",
+    re.IGNORECASE)
 #: The kinds that may be split into parts; any other kind over PART_UNITS is left out.
 PART_SUFFIXES = (".md", ".txt", ".csv", ".log")
 #: The largest file read.
@@ -126,11 +144,18 @@ def _expand(folder: Path, parts: list[str], rel: str, out: dict[str, Path]) -> N
 
 def sources() -> dict[str, Path]:
     """Where each file under self/ comes from (before any is split into parts)."""
-    work = hand.state_dir() / "home" / "work"
-    out: dict[str, Path] = {}
+    home = hand.state_dir() / "home"
+    found: dict[str, Path] = {}
     for pattern in ALLOW:
-        _expand(work, pattern.split("/"), SELF_DIR, out)
-    return out
+        _expand(home, pattern.split("/"), SELF_DIR, found)
+    return {rel.replace(f"{SELF_DIR}/work/", f"{SELF_DIR}/", 1): path for rel, path in found.items()}
+
+
+def filtered(rel: str, text: str) -> str:
+    """TEXT as REL may publish it: a note loses every PRIVATE_LINE line."""
+    if not rel.startswith(NOTES_DIR):
+        return text
+    return "".join(line for line in text.splitlines(keepends=True) if not PRIVATE_LINE.search(line))
 
 
 def units(text: str) -> int:
@@ -297,6 +322,7 @@ def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str 
     todo: list[tuple[str, str, str, str | None]] = []  # (source, path, text, old text)
     for source_rel, source in sorted(wanted.items()):
         whole = _read(source)
+        whole = None if whole is None else filtered(source_rel, whole)
         if whole is None or not whole.strip():
             continue
         text = diary_memory.redact(whole)
