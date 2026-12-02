@@ -23,6 +23,10 @@ GOOD = [f"the cooling fan hums at 3am and i hum back, verse {n}" for n in range(
 
 
 class FeverTest(Scratch):
+    def configure(self, **overrides: str | None) -> None:
+        # The page is off by default, so a test that writes one says so; TINKER_FEVER=None is unset.
+        super().configure(**{"TINKER_FEVER": "1", **overrides})
+
     def setUp(self) -> None:
         super().setUp()
         self.data()
@@ -126,6 +130,49 @@ class FeverTest(Scratch):
         self.fever(GOOD)
         self.configure(TINKER_FEVER="0")
         self.assertEqual(self.fever(GOOD)[1]["status"], "off")
+        self.assertFalse(fever.page().exists())
+
+    def test_unset_is_off_and_asks_and_publishes_nothing(self):
+        self.configure(TINKER_FEVER=None)
+        self.assertNotIn("TINKER_FEVER", hand.secrets())
+        code, out, fake = self.fever(GOOD)
+        self.assertEqual((code, out["status"], fake.requests), (0, "off", []), out)
+        self.assertFalse(fever.page().exists())
+        self.assertFalse(fever._folder().exists())
+
+    def test_unset_removes_a_page_written_while_it_was_on(self):
+        self.fever(GOOD)
+        self.assertTrue(fever.page().exists())
+        self.configure(TINKER_FEVER=None)
+        self.assertEqual(self.fever(GOOD)[1]["status"], "off")
+        self.assertFalse(fever.page().exists())
+
+    def test_1_turns_it_on(self):
+        self.configure(TINKER_FEVER="1")
+        self.assertEqual(self.fever(GOOD)[1]["status"], "written")
+        self.assertTrue(fever.page().exists())
+
+    def test_unset_while_it_asks_publishes_nothing(self):
+        def judge(texts, rubric):
+            self.configure(TINKER_FEVER=None)
+            return [1.0 for _ in texts]
+        code, out, _ = self.fever(GOOD, judge=judge)
+        self.assertEqual((code, out["status"]), (0, "off"), out)
+        self.assertFalse(fever.page().exists())
+
+    def test_unset_at_the_restore_publishes_nothing(self):
+        # Today's answers are saved and the page is gone; the switch goes while the page's lock is taken.
+        self.fever(GOOD)
+        fever.page().unlink()
+        real = hand.lock
+
+        def lock(name, timeout=0):
+            if name == "tinker-fever-page":
+                self.configure(TINKER_FEVER=None)
+            return real(name, timeout=timeout)
+        with mock.patch.object(hand, "lock", lock):
+            code, out, fake = self.fever(GOOD)
+        self.assertEqual((code, out["status"], fake.requests), (0, "off", []), out)
         self.assertFalse(fever.page().exists())
 
     def test_off_and_on_again_the_same_day_brings_the_page_back(self):
