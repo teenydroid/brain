@@ -6,7 +6,8 @@ It copies the weights and tokenizer, moves the chat template into
 tokenizer_config.json (the hand takes no .jinja file), writes loss.csv,
 loss.png (stdlib only: /opt/ml has no matplotlib) and samples.txt, and sets
 the sampling defaults in generation_config.json, repetition_penalty 1.1 and
-no_repeat_ngram_size 4 among them. Without those, greedy decoding loops, and
+no_repeat_ngram_size 4 among them, and bans every token holding an @ (round 3
+made up email addresses when asked). Without those, greedy decoding loops, and
 the release's leak probe reads a loop as a key and refuses: asked to continue
 `sk-`, the first embryo wrote `a-k-a-k-a-k…`, and asked to continue `hf_`, the
 second wrote sixty-four zeros.
@@ -96,6 +97,23 @@ def generation_defaults(config: dict) -> dict:
     return out
 
 
+def block_at(config: dict, tokenizer_json: str) -> dict:
+    """Bans every token holding an @. Asked to continue "email me at", round 3
+    made up addresses that aren't in its data, and the release's leak probe
+    refuses any address that isn't mine; with this, the defaults can't write one
+    (or a handle) at all."""
+    if not os.path.exists(tokenizer_json):
+        return config
+    with open(tokenizer_json, encoding="utf-8") as fh:
+        vocab = json.load(fh).get("model", {}).get("vocab", {})
+    ids = sorted(i for token, i in vocab.items() if "@" in token)
+    if not ids:
+        return config
+    # keep whatever the source config already forbids; only add to it
+    kept = [list(seq) for seq in config.get("bad_words_ids") or []]
+    return {**config, "bad_words_ids": kept + [[i] for i in ids if [i] not in kept]}
+
+
 def embed_template(release: str, bundle: str) -> None:
     """chat_template.jinja (written by newer transformers) into tokenizer_config.json."""
     jinja, tpath = os.path.join(release, "chat_template.jinja"), os.path.join(bundle, "tokenizer_config.json")
@@ -128,7 +146,7 @@ def main(run: str, bundle: str) -> None:
     gpath = os.path.join(bundle, "generation_config.json")
     if os.path.exists(gpath):
         with open(gpath) as fh:
-            config = generation_defaults(json.load(fh))
+            config = block_at(generation_defaults(json.load(fh)), os.path.join(bundle, "tokenizer.json"))
         with open(gpath, "w") as fh:
             json.dump(config, fh, indent=2)
     shutil.copyfile(os.path.join(run, "loss.csv"), os.path.join(bundle, "loss.csv"))
