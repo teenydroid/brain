@@ -2020,6 +2020,21 @@ def _x_paused() -> bool:
     return credit.writes_paused() is not None
 
 
+def _pause_hold() -> tuple[int, Json, Json] | None:
+    """X's credit pause as the hand would refuse it now, in `_send`'s shape, or
+    None when X is not paused. A held item whose picture is still to be made
+    takes this and not a send: a retry after a short wait would send it bare."""
+    from teeny_hands.x import credit
+
+    at = credit.writes_paused()
+    if at is None:
+        return None
+    wait = max(0.0, at - hand.now())
+    out = {"refused": f"{X_PAUSED}: X's API credits ran out; it is tried again at {credit.iso(at)}", "rule": X_PAUSED,
+           "wait_seconds": wait, "next_at": credit.iso(at)}
+    return 2, out, {"rule": X_PAUSED, "wait_seconds": wait, "deferred": True}
+
+
 def _paced_wait(do: Any, code: int, out: Mapping[str, Any]) -> float | None:
     """How long a refusal says to wait, when it is only "not yet" for this verb."""
     wait = out.get("wait_seconds")
@@ -2191,14 +2206,22 @@ def resume(deadline: float) -> list[Json]:
             name, argv, body = ROUTES[do](intent)
             if item.get("media_ids"):  # made and uploaded before it was deferred
                 body = {**body, "media_ids": item["media_ids"]}
-            elif item.get("media_later") and not _x_paused():
-                # X's credit pause kept its picture from being made; X is back, so it is made now.
-                made, entry["media"] = _media(intent)
-                if made:
-                    body = {**body, "media_ids": made}
-                    item = {**item, "media_ids": made}
-                item = {k: v for k, v in item.items() if k != "media_later"}
-            code, out, paced = _send(do, name, argv, body, deadline)
+            held_now = None
+            if not item.get("media_ids") and item.get("media_later"):
+                # X's credit pause kept its picture from being made. While X is paused it waits as it is;
+                # once X is back the picture is made first, and only then is the item sent.
+                held_now = _pause_hold()
+                if held_now is None:
+                    made, entry["media"] = _media(intent)
+                    if made:
+                        body = {**body, "media_ids": made}
+                        item = {**{k: v for k, v in item.items() if k != "media_later"}, "media_ids": made}
+                    else:
+                        # The upload may have met the pause again (its probe answered 402): then it stays held, picture pending.
+                        held_now = _pause_hold()
+                        if held_now is None:
+                            item = {k: v for k, v in item.items() if k != "media_later"}  # another failure: text only, as ever
+            code, out, paced = held_now or _send(do, name, argv, body, deadline)
             entry["paced"] = {**(paced or {}), "resumed": True, "deferred_at": item.get("deferred_at"),
                               "held_by": item.get("rule") or PACED.get(do)}
             held = bool(paced and paced.get("deferred"))
@@ -2269,9 +2292,11 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                                              "pitch (pitch_x), not posted")
                     media_ids: list[str] = []
                     media_later = False
+                    held_now = None
                     if do in ("post_x", "reply_x") and name == "x" and (
                             _picture_prompts(intent) or intent.get("shots") not in (None, "")):
-                        if _x_paused():
+                        held_now = _pause_hold()
+                        if held_now is not None:
                             # A picture could not be uploaded now: it is made when the held post goes (`resume`).
                             media_later = True
                         else:
@@ -2279,7 +2304,7 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                             entry["media"] = note
                             if media_ids:
                                 body = {**body, "media_ids": media_ids}
-                    code, out, paced = _send(do, name, argv, body, deadline)
+                    code, out, paced = held_now or _send(do, name, argv, body, deadline)
                     over = _too_long(code, out) if do in REWRITTEN else None
                     if over:
                         # One rewrite, same beat, same intent (not another

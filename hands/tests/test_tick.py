@@ -1817,10 +1817,65 @@ class TickTest(unittest.TestCase):
                     {"thought": "", "intents": []})
         self.assertEqual(self.tick()["results"][0]["status"], "deferred")
         self.assertEqual([c for c in self.sent("upload") if c["hand"] == "x"], [], "no picture is made for a paused X")
+        self.assertEqual(self.sent("reply"), [], "and nothing is sent bare while its picture is pending")
         os.environ.pop("FAKE_REFUSALS_X")
         self.at(1000)  # the wait is over
         self.assertEqual(self.tick()["resumed"][0]["status"], "done")
         self.assertEqual(self.sent("reply")[-1]["body"], {"text": "gm", "media_ids": ["777"]})
+
+    def held_with_picture(self) -> dict:
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\nDRY_RUN=0\n")
+        hand._ENV_CACHE = None
+        item = {"tick": "t", "n": 0, "do": "reply_x", "intent": {"do": "reply_x", "to": "111", "text": "gm", "image": "me waving"},
+                "deferred_at": T0, "rule": "x_paused", "media_later": True}
+        self.tick_module = _tick_module()
+        patcher = mock.patch.object(self.tick_module, "ROOT", self.root)  # imported once: it holds the first test's root
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.tick_module._save_deferred([item])
+        return item
+
+    def replies(self) -> list[dict]:
+        return [c for c in map(json.loads, self.hands_log.read_text().splitlines())
+                if c["hand"] == "x" and c["argv"][:1] == ["reply"]] if self.hands_log.exists() else []
+
+    def uploads(self) -> list[dict]:
+        return [c for c in map(json.loads, self.hands_log.read_text().splitlines())
+                if c["hand"] == "x" and c["argv"][:1] == ["upload"]] if self.hands_log.exists() else []
+
+    def test_a_held_picture_is_not_sent_bare_by_a_short_wait_before_the_pause_ends(self):
+        from teeny_hands.x import credit
+
+        self.held_with_picture()
+        credit.ran_out()  # paused until T0 + 900
+        self.at(870)  # 30 seconds left: well inside a pacing wait
+        got = self.tick_module.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["deferred"])
+        self.assertEqual(self.replies(), [])
+        self.assertEqual(self.uploads(), [])
+        self.assertTrue(self.tick_module._load_deferred()[0]["media_later"])
+        self.at(1000)
+        got = self.tick_module.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["done"])
+        self.assertEqual(self.replies()[-1]["body"], {"text": "gm", "media_ids": ["777"]})
+
+    def test_a_held_picture_stays_pending_when_the_upload_meets_the_pause_again(self):
+        self.held_with_picture()
+        tick = self.tick_module
+        hold = (2, {"refused": "x_paused", "rule": "x_paused", "wait_seconds": 900.0},
+                {"rule": "x_paused", "wait_seconds": 900.0, "deferred": True})
+        # The pause was over, the picture's upload probed X and X said 402: the pause is on again.
+        with mock.patch.object(tick, "_pause_hold", side_effect=[None, hold]), \
+                mock.patch.object(tick, "_media", return_value=([], {"skipped": "upload failed"})):
+            got = tick.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["deferred"])
+        self.assertEqual(self.replies(), [])
+        self.assertTrue(tick._load_deferred()[0]["media_later"], "the picture is still to be made")
+        with mock.patch.object(tick, "_pause_hold", return_value=None), \
+                mock.patch.object(tick, "_media", return_value=(["9"], {"media_id": "9"})):
+            got = tick.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["done"])
+        self.assertEqual(self.replies()[-1]["body"], {"text": "gm", "media_ids": ["9"]})
 
     def test_a_deferred_reply_still_paced_after_an_hour_goes_back_to_the_mind(self):
         os.environ["FAKE_REFUSALS_X"] = json.dumps([self.paced(600), self.paced(600), self.paced(600)])
