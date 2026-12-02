@@ -383,7 +383,7 @@ class AdapterTest(Scratch):
     """A LoRA adapter: probed on Tinker, and only as the exact file a run exported."""
 
     def adapter(self, base="thinkingmachines/Inkling-2-Mini", run=7, exported=True, **config):
-        folder = self.bundle("voice", card=CARD.replace("from scratch", "fine-tuned").replace("None. Trained", "Trained"))
+        folder = self.bundle("embryo-v2", card=CARD.replace("from scratch", "fine-tuned").replace("None. Trained", "Trained"))
         for name in ("model.safetensors", "config.json", "tokenizer.json"):
             (folder / name).unlink()
         weights = folder / "adapter_model.safetensors"
@@ -409,7 +409,7 @@ class AdapterTest(Scratch):
             return said
 
         with mock.patch.object(jobs, "complete", complete):
-            code, out = self.publish(repo="voice", dir="voice")
+            code, out = self.publish(repo="embryo-v2", dir="embryo-v2")
             if code == 0:
                 code, out = self.release()
         return code, out, asked
@@ -420,7 +420,7 @@ class AdapterTest(Scratch):
         self.assertEqual(code, 0, out)
         self.assertEqual(set(asked), {"tinker://run-7/sampler_weights/000250"})
         self.assertEqual(self.fakes.probes(), [])
-        self.assertEqual(self.fakes.uploads()[0]["argv"][2], "teenydroid/voice")
+        self.assertEqual(self.fakes.uploads()[0]["argv"][2], "teenydroid/embryo-v2")
 
     def test_an_adapter_no_run_exported_is_not_published(self):
         self.adapter(exported=False)

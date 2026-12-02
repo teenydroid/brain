@@ -48,7 +48,7 @@ SPENDING = ("queued", "uploaded")
 #: A release that is staging holds its place for this long, then a crashed
 #: check stops counting against the day's cap and the repo's slot.
 CHECKING_SECS = 3600
-DEFAULT_REPOS = "embryo,baby,kid,voice"
+DEFAULT_REPOS = "embryo,baby,kid,embryo-v2"
 DEFAULT_OWNER = "teenydroid"
 _REPO_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MAX_MESSAGE = 200
