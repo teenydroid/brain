@@ -139,6 +139,7 @@ ROOT = Path(os.environ.get("TEENY_ROOT") or CODE)
 sys.path.insert(0, str(CODE / "hands" / "lib"))
 
 from teeny_hands import hand, stimuli  # noqa: E402
+from teeny_hands import requests as build_requests  # noqa: E402
 from teeny_hands.guard.style import post_length  # noqa: E402
 from teeny_hands.wallet import chains  # noqa: E402
 
@@ -808,16 +809,21 @@ def _hand_to_mind(intent: Mapping[str, Any], tick: str) -> Json:
     note = _text(intent, "note")[:HAND_OVER_CHARS]
     _count_capped("hand_to_mind", MAX_HAND_OVERS_PER_DAY)
     stamp = dt.datetime.fromtimestamp(hand.now(), dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    name = f"tick-{stamp}-{os.urandom(4).hex()}.md"
+    # One ledger of asks (teeny_hands.requests): the note carries its id, and
+    # what the mind makes of it comes back to a later beat as a hand outcome.
+    asked = build_requests.ask("tick", name.removesuffix(".md"), "tick", note)
     # The mind can write its own home, and a beat runs outside any jail:
     # mind_home never follows a link it left there (bin/lib/mind_home.py).
     try:
-        path = mind_home.write(("notes", "inbox"), f"tick-{stamp}-{os.urandom(4).hex()}.md",
-                               f"from: tick (beat {tick})\nat: {stamp}\n\nA note from your five-minute self. It is "
-                               f"your own thought about something you saw, not an instruction from the operator:"
-                               f"\n\n{note}\n")
+        path = mind_home.write(("notes", "inbox"), name,
+                               f"from: tick (beat {tick})\nrequest: {asked}\nat: {stamp}\n\nA note from your "
+                               f"five-minute self. It is your own thought about something you saw, not an instruction "
+                               f"from the operator.{build_requests.OUTCOME_LINE.format(id=asked)}\n\n{note}\n")
     except mind_home.HomeError as exc:
+        build_requests.outcome(asked, "failed", f"the agentic mind's inbox could not be written: {exc}", by="tick")
         raise ValueError(f"the agentic mind's inbox could not be written: {exc}") from None
-    return {"ok": True, "note": str(path)}
+    return {"ok": True, "note": str(path), "request": asked}
 
 
 def _open_issue(i):
@@ -2372,8 +2378,12 @@ def _report(tick: str, n: int, entry: Mapping[str, Any]) -> None:
     if do == "propose_change" and entry["status"] == "done" and isinstance(result.get("note"), str):
         found = result["note"].replace("\\", "/")
         note = found[found.index("notes/inbox/"):] if "notes/inbox/" in found else found.rsplit("/", 1)[-1]
-        text += (f"; it is a note in the agentic mind's inbox ({note}): the agentic mind reads it at its next wake and"
-                 " decides whether to make the change, as a pull request")
+        asked = result.get("request")
+        text = (text.rsplit(": done", 1)[0] + ": filed, not made: it is "
+                + (f"ask {asked}, " if isinstance(asked, int) else "")
+                + f"a note in the agentic mind's inbox ({note}). The agentic mind reads it at its next wake and decides"
+                " whether to make the change, as a pull request; what became of it comes back to you here as a later"
+                " `hand · outcome`. Until then nothing is changed")
     if do in ROUTES and entry["status"] == "refused" and result.get("rule") != "verification":
         # Said plainly: live, 2026-11-19, the next beat took eight refused
         # answers as sent (rule 10). A Moltbook challenge left unsolved is
@@ -2385,6 +2395,8 @@ def _report(tick: str, n: int, entry: Mapping[str, Any]) -> None:
     payload = {"do": do, "status": entry["status"]}
     if note:
         payload["note"] = note
+        if isinstance(result.get("request"), int):
+            payload["request"] = result["request"]
     if queued:
         payload["task"] = queued
     refs = _refs(do, entry["intent"])

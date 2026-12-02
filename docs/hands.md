@@ -1597,13 +1597,48 @@ wake and decides, and ships anything it makes through the broker
 (docs/mind.md). Nothing here answers the person who asked, and a pick is never
 a promise.
 
+**One ledger of asks, every one ending in an outcome.** `build_requests` holds
+every ask, whoever made it: a person's build request (source `x:mentions`,
+`mail:inbox`, `moltbook`), the beat's `propose_change` (`self`) and
+`hand_to_mind` (`tick`), a want (`wants`, from `bin/wants`), and a pull request
+the mind opened with no ask (`mind`). Each ask's note in the mind's inbox has a
+`request: <id>` header line. An outcome is any status but `pending` and
+`picked`, and always carries a `note`, the why:
+
+| Status | Written by | Means |
+|---|---|---|
+| `declined` | the mind (`teeny request`) | not making it |
+| `needs_person` | the mind, or `teeny pr` when it is refused for a frozen path | only a person can land it |
+| `in_pr` | `teeny pr` naming the ask (`"request": N`), or the mind with a `pr` of its own | in that open pull request (`pr`) |
+| `merged` | the babysitter (`babysit/asks.py`), from GitHub | its pull request merged |
+| `closed` | the babysitter, from GitHub | its pull request was closed unmerged; the note is who closed it and the last thing they said there, quoted |
+| `shipped` | the mind | done with no pull request (an answer, a note, a tool run) |
+| `failed` | the mind | tried, and it did not ship |
+
+Writing an outcome (`teeny_hands.requests.outcome`) moves the ask's note from
+`inbox/` to `inbox/done/` and tells the asker on their own surface: a person's
+request as a `<surface> · request_outcome` stimulus (no `who`, so it is never
+counted as something they said) that the beat may answer them from, the
+beat's own asks as a `hand · outcome` like any hand result, a want as a
+`self · outcome`. The mind's own pull requests are told in its wake digest
+instead. The people record (`people`) shows each request's outcome and why.
+A note the mind moves to `done/` itself while its ask has no outcome is moved
+back before its next wake (`reopen_done`, run by `bin/reply-queue`). The wake
+digest names every ask with no outcome after 2 days, and every outcome code
+wrote since the last wake; `bin/doctor` warns about any ask still `pending`
+after 7 days.
+
 | Verb | | Does |
 |---|---|---|
-| `list [--status S] [--max N]` | R | The requests, newest first (20), optionally one status: `pending`, `picked`, `skipped`, `shipped`, `failed`. |
+| `list [--status S] [--max N]` | R | The requests, newest first (20), optionally one status: `pending`, `picked`, `skipped`, `shipped`, `failed`, `declined`, `needs_person`, `in_pr`, `merged`, `closed`. |
 | `get ID` | R | One request and its ledger (`build_request_events`: when, which verb, the status it moved to, the note). |
 | `pick` | A | `{id, reason}`. Records that Teeny takes it on; it only records the decision in the ledger. Refused (`rule`) when the request is unknown (`unknown`), not `pending` (`status`), or another request is still being worked on (`one_at_a_time`, with `active`). Any status but `pending`, `skipped`, `shipped` and `failed` holds the slot. Refused (`held`) when the guard held the message it came in (its `x_mentions` or `mail_messages` row is `held`) or the lexicon holds its words now; that request is set to `skipped`, with the reason. Otherwise it is `picked`, with the reason in its note and the ledger. |
 | `skip` | A | `{id, reason}`. Not doing it; only a `pending` request. It only records the decision in the ledger. |
-| `self` | A | `{text}`. A change Teeny proposes to itself (the beat's `propose_change`, after the guard and `MIND_BUILDS_PER_DAY`): written as a note in the mind's inbox, `state/home/notes/inbox/self-<stamp>.md`. The mind reads it on its next wake and decides whether to make the change, as a pull request through the broker. |
+| `self` | A | `{text}`. A change Teeny proposes to itself (the beat's `propose_change`, after the guard and `MIND_BUILDS_PER_DAY`): an ask (source `self`), written as a note in the mind's inbox, `state/home/notes/inbox/self-<stamp>.md`, carrying its id. The mind reads it on its next wake and decides whether to make the change, as a pull request through the broker. Answers `{ok, note, request}`. |
+| `outcome` | O | `{id, outcome, why, pr?}`. What became of an ask, as the operator: any outcome above. Moves its note to `done/` and tells whoever asked. The same outcome twice changes nothing; `merged` is final. |
+| `waiting [--days N]` | R | The asks with no outcome recorded over N days ago (2): ids, sources and ages only. |
+| `sweep [--days N]` | O | Hands every ask with no outcome after N days (2) to the mind again, as a note carrying its id (a person's request with their words quoted, as at first; any other naming only the id). Decides nothing. A one-time sweep for the asks the retired builder left `pending`. |
+| `tell-owed` | O | Tells every outcome not told yet (the inbox could not be written the first time). The babysitter's sweep runs it too. |
 | `reset ID [--note T]` | O | Back to `pending`, whatever it was, with the old status in the ledger. |
 | `prices` | R | What a paid build request costs and how to pay (frozen, `evals/prices.toml`). |
 

@@ -18,7 +18,13 @@ bin/lib/reply_pass.py puts the answer in front of each mind turn:
   and the soonest one still ahead;
 - what the babysitter did on my pull requests since the last wake (merged,
   commented, pushed, labelled);
-- how many replies and operator notes wait (reply_pass counts those).
+- how many replies and operator notes wait (reply_pass counts those);
+- the asks (teeny_hands.requests) still with no outcome two days after they
+  came in, by id and source, and the outcomes code wrote since the last wake
+  (a pull request merged or closed, a frozen path that needs a person), so
+  the mind never goes on believing a pull request shipped that was closed;
+- the ask notes it moved to done/ with no outcome, which reply_pass moved
+  back (`reopened`).
 
 The wake's kind follows: `owed` (replies or operator notes wait), `work`
 (something above changed or is due), or `quiet` (nothing did). A quiet wake
@@ -86,6 +92,9 @@ class Digest:
     pr_activity: list[str] = field(default_factory=list)
     owed: int = 0
     unreadable: list[str] = field(default_factory=list)
+    stale_asks: list[str] = field(default_factory=list)
+    settled_asks: list[str] = field(default_factory=list)
+    reopened: list[str] = field(default_factory=list)
 
 
 def state_path() -> Path:
@@ -261,6 +270,18 @@ def pr_activity(since: float, now: float) -> list[str]:
     return [f"#{n} {'/'.join(v)}" for n, v in seen.items()]
 
 
+def asks(since: float) -> tuple[list[str], list[str]]:
+    """The asks with no outcome after requests.DIGEST_AFTER_SECS (`ask 12
+    x:mentions 3.0d`), and the outcomes code wrote after SINCE (`ask 12
+    closed #554`). Ids, sources and statuses only: never anybody's words."""
+    from teeny_hands import requests
+
+    stale = [f"ask {a['id']} {a['source']} {a['age_days']:g}d" for a in requests.waiting(requests.DIGEST_AFTER_SECS)]
+    settled = [f"ask {a['id']} {a['status']}" + (f" #{a['pr']}" if a.get("pr") else "")
+               for a in requests.settled_since(since)]
+    return stale, settled
+
+
 def load_last() -> dict[str, Any]:
     try:
         last = json.loads(state_path().read_text(encoding="utf-8"))
@@ -277,7 +298,8 @@ def save(record: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = None) -> tuple[Digest, dict[str, Any]]:
+def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = None,
+            reopened: list[str] | None = None) -> tuple[Digest, dict[str, Any]]:
     """This wake's digest against the last one, and the record to keep."""
     now = hand.now() if now is None else now
     last = load_last() if last is None else last
@@ -306,17 +328,25 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
     # the window is not moved past actions it never saw. connect() makes the
     # tables, so a new box reads an empty ledger, not an error.
     activity = pr_activity(since if since is not None else now - FIRST_LOOKBACK, now)
+    # The asks fail on their own: a ledger that cannot be read leaves their
+    # lines out, never the rest of the digest.
+    try:
+        stale, settled = asks(since if since is not None else now - FIRST_LOOKBACK)
+    except Exception as exc:  # noqa: BLE001
+        print(f"wake-digest: asks: {exc}", file=sys.stderr)
+        stale, settled = [], []
+    reopened = list(reopened or [])
 
     if owed:
         kind = "owed"
-    elif new_notes or due or unblocked or activity or unreadable:
+    elif new_notes or due or unblocked or activity or unreadable or stale or settled or reopened:
         kind = "work"
     else:
         kind = "quiet"
     streak = int(last.get("quiet_streak") or 0) + 1 if kind == "quiet" else 0
     digest = Digest(kind=kind, since=since, quiet_streak=streak, new_notes=new_notes, due_checks=due,
                     unblocked=unblocked, soonest_until=soonest, pr_activity=activity, owed=owed,
-                    unreadable=unreadable)
+                    unreadable=unreadable, stale_asks=stale, settled_asks=settled, reopened=reopened)
     # The wake told to start a project starts the count again, or every quiet
     # wake after the third would be a project wake too.
     record = {"at": now, "kind": kind, "quiet_streak": 0 if streak >= PROJECT_EVERY else streak, "inbox": notes}
@@ -378,6 +408,13 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
             lines.append(_listed("unblocked in notes/blocked.json", d.unblocked, shown))
         if d.pr_activity:
             lines.append(_listed("the babysitter on pull requests", d.pr_activity, shown))
+        if d.settled_asks:
+            lines.append(_listed("asks code settled (believe these over your journal)", d.settled_asks, shown))
+        if d.reopened:
+            lines.append(_listed("moved back to notes/inbox/, no outcome recorded (bin/teeny request)",
+                                 [_short(n) for n in d.reopened], shown))
+        if d.stale_asks:
+            lines.append(_listed("asks with no outcome after 2 days (decide: bin/teeny request)", d.stale_asks, shown))
         if d.unreadable:
             lines.append(_listed("there but not readable by code, look yourself", d.unreadable, shown))
         if d.soonest_until:
@@ -387,12 +424,12 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
     return lines
 
 
-def build(owed: int) -> str:
+def build(owed: int, reopened: list[str] | None = None) -> str:
     """The digest for this wake, its record kept for the next. Empty on any
     error (fail open)."""
     try:
         now = hand.now()
-        digest, record = compute(owed, now)
+        digest, record = compute(owed, now, reopened=reopened)
         text = render(digest, now)
         save(record)
         return text

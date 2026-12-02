@@ -13,6 +13,13 @@ the agentic mind as a note in its inbox, and Teeny's decisions on them.
   R  prices                        what a paid build request costs (evals/prices.toml)
   A  self {text}                   a change Teeny wants made to itself (the beat's
                                    propose_change), as a note in the mind's inbox
+  O  outcome {id, outcome, why, pr?} what became of an ask, as the operator: moves
+                                   its note to done/ and tells whoever asked
+  R  waiting [--days N]            asks with no outcome, recorded over N days ago
+                                   (2 by default): ids and sources only
+  O  sweep [--days N]              hands every ask with no outcome after N days (2)
+                                   to the mind again, as a note carrying its id
+  O  tell-owed                     tells every outcome not told yet
 
 `pick` and `skip` write only state/hands.db and tell nobody, so DRY_RUN does
 not stop them; nor does `self`, which writes only the mind's inbox. Nothing
@@ -64,6 +71,21 @@ def parser() -> argparse.ArgumentParser:
     verb("prices", price_list, "what a paid build request costs, and how to pay")
     verb("self", lambda a, body: requests.self_note(body),
          "a change to itself, as a note for the agentic mind (JSON on stdin: text)", body=True)
+    def settle(a, body):
+        if not isinstance(body, dict):
+            raise hand.HandError("stdin must be a JSON object: {id, outcome, why, pr?}")
+        unknown = sorted(set(body) - {"id", "outcome", "why", "pr"})
+        if unknown:
+            raise hand.HandError(f"unknown field(s) in the body: {', '.join(unknown)}")
+        return requests.outcome(body.get("id"), body.get("outcome"), body.get("why"), body.get("pr"), by="operator")
+
+    verb("outcome", settle, "what became of an ask, as the operator (JSON on stdin)", body=True)
+    days = _bounded(0, 3650, "--days")
+    verb("waiting", lambda a, _: {"waiting": requests.waiting(a.days * 86400)},
+         "asks with no outcome yet").add_argument("--days", type=days, default=2)
+    verb("sweep", lambda a, _: requests.sweep(a.days), "hand stale asks to the mind again").add_argument(
+        "--days", type=days, default=2)
+    verb("tell-owed", lambda a, _: {"told": requests.tell_owed()}, "tell every outcome not told yet")
     resetting = verb("reset", lambda a, _: requests.reset(a.id, a.note), "put a request back to pending (operator)")
     resetting.add_argument("id", type=_bounded(1, 2**62, "ID"), metavar="ID")
     resetting.add_argument("--note", default=None)

@@ -269,7 +269,7 @@ class Filing(WantsCase):
     def test_hands_the_top_open_want_to_the_mind_through_the_guard(self):
         self.guard = lambda body: (0, {"ok": True, "text": body["text"] + "\n(checked)"})
         got = self.file()
-        self.assertEqual(got, {"ok": True, "filed": "w:m15", "note": "notes/inbox/want-w-m15-3034fdee.md"})
+        self.assertEqual(got, {"ok": True, "filed": "w:m15", "note": "notes/inbox/want-w-m15-3034fdee.md", "ask": 1})
         guard = self.guard_calls()
         self.assertEqual((len(guard), self.build_calls()), (1, []))
         self.assertEqual(guard[0][1], ["check"])
@@ -294,7 +294,10 @@ class Filing(WantsCase):
         self.assertEqual(record[0]["text"], evolve_findings.scrub(M15, 600))
         got = self.standing()
         self.assertEqual((got["state"], got["by"]), ("handed", "handed to the agentic mind (notes/inbox/want-w-m15-3034fdee.md)"))
-        self.assertEqual(self.rows("SELECT count(*) FROM build_requests")[0][0], 0)
+        # One ask in the ledger (source wants), its id in the note and the filing.
+        self.assertEqual(self.rows("SELECT id, source, status FROM build_requests"), [(1, "wants", "pending")])
+        self.assertIn("\nrequest: 1\n", text)
+        self.assertEqual(record[0]["ask"], 1)
 
     def test_a_handed_want_is_not_handed_again_until_its_text_changes(self):
         self.assertTrue(self.file()["filed"])
@@ -515,6 +518,62 @@ class Standing(WantsCase):
         drawn = {w["id"]: w["standing"]["tries"] for w in wants.draw(self.cfg())["wants"]}
         self.assertEqual(drawn, {"w:m1": 1, "w:m2": 1})
         self.assertEqual(self.file()["filed"], "w:m1")
+
+
+class AskOutcome(WantsCase):
+    """A want handed to the mind is an ask (teeny_hands.requests, source
+    wants), and its standing is what the ledger says became of it: before,
+    a handed want stayed handed for good, whatever the mind did."""
+
+    def settle(self, status, why="decided", pr=None, by="operator"):
+        from teeny_hands import requests
+
+        (ask,) = [f["ask"] for f in self.filed()[-1:]]
+        requests.outcome(ask, status, why, pr=pr, by=by)
+        return ask
+
+    def test_each_outcome_is_the_wants_standing(self):
+        for status, pr, state in (("in_pr", 9, "in-flight"), ("merged", 9, "merged"), ("closed", 9, "declined"),
+                                  ("declined", None, "declined"), ("shipped", None, "merged"),
+                                  ("needs_person", None, "gave-up")):
+            with self.subTest(status=status):
+                self.reset()
+                self.assertTrue(self.file()["filed"])
+                ask = self.settle(status, pr=pr)
+                got = self.standing()
+                self.assertEqual(got["state"], state)
+                self.assertIn(f"ask {ask} {status}", got["by"])
+
+    def test_a_failed_ask_is_filed_again_as_a_new_ask_until_the_tries_run_out(self):
+        self.config(WANTS=1, WANTS_MAX_TRIES=2)
+        first = self.file()["ask"]
+        self.settle("failed", "the tests would not pass")
+        self.assertEqual((self.standing()["state"], self.standing()["tries"]), ("open", 1))
+        self.next_day()
+        second = self.file()["ask"]
+        self.assertNotEqual(second, first)
+        self.assertEqual(requests_status(second), "pending")
+        self.settle("failed", "again")
+        self.assertEqual((self.standing()["state"], self.standing()["tries"]), ("gave-up", 2))
+        self.next_day()
+        self.assertEqual(self.file(), {"ok": True, "skipped": "no open want"})
+
+    def test_a_want_whose_text_changed_settles_its_old_open_ask(self):
+        first = self.file()["ask"]
+        self.next_day()
+        self.page(pr_page("m15", "i will build a reef survey tool: log coral sightings, rank dive sites by "
+                                 "visibility, publish weekly maps. nothing like it exists yet."))
+        second = self.file()["ask"]
+        self.assertEqual(requests_status(first), "skipped")
+        self.assertEqual(requests_status(second), "pending")
+        text = (self.inbox() / "want-w-m15-3034fdee.md").read_text()
+        self.assertIn(f"\nrequest: {second}\n", text)
+
+
+def requests_status(ask):
+    from teeny_hands import requests
+
+    return requests.get(ask)["request"]["status"]
 
 
 class Scoring(WantsCase):

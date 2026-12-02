@@ -241,3 +241,57 @@ class Fences(Scratch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Asks(Scratch):
+    """The asks (teeny_hands.requests): one with no outcome two days after it
+    came in is named by id and source, and an outcome code wrote since the
+    last wake (a pull request merged or closed) is told, so the mind never
+    goes on believing a pull request shipped that was closed."""
+
+    def test_an_ask_with_no_outcome_after_two_days_is_named_and_the_wake_is_not_quiet(self):
+        from teeny_hands import requests
+
+        os.environ["TEENY_NOW"] = str(int(NOW - 3 * 86400))
+        hand._ENV_CACHE = None
+        old = requests.ask("x:mentions", "1", "fren", "build me a bot")
+        os.environ["TEENY_NOW"] = str(int(NOW - 86400))
+        hand._ENV_CACHE = None
+        requests.ask("self", "self-1", "tick", "a shorter post")
+        self.wake(at=NOW - 3600)
+        text = self.wake()
+        self.assertNotIn("Nothing new", text)
+        self.assertIn(f"asks with no outcome after 2 days (decide: bin/teeny request): ask {old} x:mentions 3d", text)
+        self.assertNotIn("self-1", text)
+        self.assertNotIn("build me a bot", text, "never the asker's words")
+
+    def test_a_pull_request_closed_since_the_last_wake_is_told(self):
+        from teeny_hands import requests
+
+        os.environ["TEENY_NOW"] = str(int(NOW - 7200))
+        hand._ENV_CACHE = None
+        own = requests.ask("mind", "pr:554", "mind", "a briefer soul")
+        requests.outcome(own, "in_pr", "opened as pull request #554", pr=554, by="broker")
+        self.wake(at=NOW - 3600)
+        os.environ["TEENY_NOW"] = str(int(NOW - 60))
+        hand._ENV_CACHE = None
+        requests.outcome(own, "closed", "closed unmerged by the operator", pr=554, by="babysitter")
+        text = self.wake()
+        self.assertIn(f"asks code settled (believe these over your journal): ask {own} closed #554", text)
+        self.assertNotIn("in_pr", text, "what was settled before the last wake is not told again")
+
+    def test_notes_moved_back_are_named(self):
+        self.wake(at=NOW - 3600)
+        os.environ["TEENY_NOW"] = str(int(NOW))
+        hand._ENV_CACHE = None
+        text = wd.build(0, reopened=["request-x-mentions-1.md"])
+        self.assertIn("moved back to notes/inbox/, no outcome recorded (bin/teeny request): request-x-mentions-1.md",
+                      text)
+
+    def test_a_ledger_that_cannot_be_read_leaves_only_the_ask_lines_out(self):
+        from unittest import mock
+
+        self.wake(at=NOW - 3600)
+        with mock.patch.object(wd, "asks", side_effect=RuntimeError("locked")):
+            text = self.wake()
+        self.assertIn("Nothing new", text)

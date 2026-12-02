@@ -117,6 +117,90 @@ def write(parts: tuple[str, ...], name: str, text: str, mode: int = 0o644) -> Pa
     return home().joinpath(*parts, name)
 
 
+#: The most of a note `head` reads: the header lines sit at the top.
+HEAD_BYTES = 4096
+
+
+def names(parts: tuple[str, ...]) -> list[str]:
+    """The plain files in state/home/<parts...>, sorted; links, folders and
+    anything else left out. Empty when the folder is not there."""
+    try:
+        folder = _folder(parts)
+    except OSError:
+        return []
+    try:
+        out = []
+        for name in sorted(os.listdir(folder)):
+            try:
+                found = os.stat(name, dir_fd=folder, follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISREG(found.st_mode):
+                out.append(name)
+        return out
+    finally:
+        os.close(folder)
+
+
+def head(parts: tuple[str, ...], name: str, most: int = HEAD_BYTES) -> str | None:
+    """The first MOST bytes of a plain file state/home/<parts...>/NAME as
+    text; None when it is not there or not a plain file. Never through a
+    link, and a FIFO left there opens at once and is refused."""
+    if name in ("", ".", "..") or "/" in name:
+        return None
+    try:
+        folder = _folder(parts)
+    except OSError:
+        return None
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    except OSError:
+        os.close(folder)
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        return os.read(fd, most).decode("utf-8", "replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+        os.close(folder)
+
+
+def move(src: tuple[str, ...], dst: tuple[str, ...], name: str) -> bool:
+    """Moves the plain file NAME from state/home/<src...> to <dst...>, never
+    through a link and never over a file already there. False when there
+    is nothing plain to move or the name is taken."""
+    if name in ("", ".", "..") or "/" in name:
+        raise HomeError(f"not a file name: {name!r}")
+    here = _open(src)
+    try:
+        there = _open(dst)
+        try:
+            try:
+                found = os.stat(name, dir_fd=here, follow_symlinks=False)
+            except FileNotFoundError:
+                return False
+            if not stat.S_ISREG(found.st_mode):
+                return False
+            try:
+                os.stat(name, dir_fd=there, follow_symlinks=False)
+                return False
+            except FileNotFoundError:
+                pass
+            os.rename(name, name, src_dir_fd=here, dst_dir_fd=there)
+            return True
+        finally:
+            os.close(there)
+    except HomeError:
+        raise
+    except OSError as exc:
+        raise HomeError(f"could not move {name} in the mind's home ({exc.strerror or exc})") from None
+    finally:
+        os.close(here)
+
+
 def prune(parts: tuple[str, ...], keep: set[str], suffix: str) -> list[str]:
     """Removes from state/home/<parts...> every entry named *SUFFIX that is
     not in KEEP and is not a folder; never through a link. Answers the names
