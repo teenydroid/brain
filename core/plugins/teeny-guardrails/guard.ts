@@ -2,7 +2,7 @@
 // shell and the rules are testable without a Gateway. The plugin can only
 // refuse a call or narrow it (an absolute program path, a typed password); it
 // never adds a tool, a path, a program or an environment variable.
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { checkPath, expandHome, type PathRules } from "./paths.js";
 import { countMarks, countReplies, judgeExec } from "./exec.js";
@@ -28,6 +28,15 @@ const PASSIVE = new Set(["tool_search", "memory_search", "memory_get", "process"
 /** The tool-search controls, which are never themselves the target of a dispatch. */
 const CONTROLS = new Set(["tool_search", "tool_describe", "dispatch_action"]);
 const MAX_RUNS_KEPT = 4096;
+/**
+ * Tool calls a quiet wake of the mind may make (#705). bin/lib/wake_digest.py tells a quiet wake to write one
+ * journal line and end, and a live test ended in 2 or 3 calls; this makes that binding, with room for the line, a
+ * look at the soonest blocked item and a slip or two. The third quiet wake in a row, the one told to start a project,
+ * keeps the agent's full budget.
+ */
+export const QUIET_WAKE_TOOL_CALLS = 10;
+/** A digest record older than this was not written for this run (bin/reply-queue writes it as the run starts). */
+const DIGEST_FRESH_MS = 15 * 60_000;
 
 /**
  * The memory tools teeny-cortexdb registers (agents/definitions.ts MEMORY_TOOLS): the keys each takes. A call
@@ -84,6 +93,8 @@ export interface GuardDeps {
 
 export class Guardrails {
   private readonly runs = new Map<string, number>();
+  /** Runs held to a smaller budget than their agent's: quiet wakes (QUIET_WAKE_TOOL_CALLS). */
+  private readonly budgets = new Map<string, number>();
   /** Each run's last tool call (tool and arguments) and how many times in a row it has been made. */
   private readonly repeats = new Map<string, { sig: string; n: number }>();
   /** Runs that ended as a `loop`: every further call is refused. */
@@ -124,6 +135,35 @@ export class Guardrails {
   }
 
   /**
+   * before_prompt_build, after the wake block: a wake the digest called quiet and told to end (kind `quiet` with a
+   * streak above 0; the project wake's record is reset to 0) gets QUIET_WAKE_TOOL_CALLS. The record is
+   * state/wake/digest.json, which bin/reply-queue wrote a moment ago, outside the mind's home. Anything else (no
+   * record, an old one, one that cannot be read) leaves the full budget: this only ever narrows.
+   */
+  wakeGiven(ctx: ToolContext): void {
+    const agent = ctx.agentId ? this.policy.agents[ctx.agentId] : undefined;
+    if (!agent || !this.policy.wakeContext?.agents.includes(agent.id)) return;
+    let rec: { kind?: unknown; quiet_streak?: unknown; at?: unknown };
+    try {
+      rec = JSON.parse(readFileSync(join(this.policy.stateDir, "wake", "digest.json"), "utf8")) as typeof rec;
+    } catch {
+      return;
+    }
+    const now = (this.deps.now ?? Date.now)();
+    const fresh = typeof rec.at === "number" && Math.abs(now - rec.at * 1000) < DIGEST_FRESH_MS;
+    const key = this.runKeyOf(agent, ctx);
+    if (fresh && rec.kind === "quiet" && typeof rec.quiet_streak === "number" && rec.quiet_streak > 0) {
+      this.budgets.set(key, Math.min(QUIET_WAKE_TOOL_CALLS, agent.maxToolCalls));
+      if (this.budgets.size > MAX_RUNS_KEPT) {
+        const oldest = this.budgets.keys().next().value;
+        if (oldest !== undefined) this.budgets.delete(oldest);
+      }
+    } else {
+      this.budgets.delete(key);
+    }
+  }
+
+  /**
    * The run's inbox-pass record, one line to state/mind/inbox-pass.jsonl (what bin/teeny pulse reads): whether
    * it was given the block, how many replies it sent or tried, how many it marked, and `owed` when it was given
    * the block and did neither. Best effort: a record that cannot be written never stops a run.
@@ -155,6 +195,7 @@ export class Guardrails {
       if (id === undefined) continue;
       this.repeats.delete(`${agent.id}|${id}`);
       this.looped.delete(`${agent.id}|${id}`);
+      this.budgets.delete(`${agent.id}|${id}`);
     }
     if (agent.replyCaps) this.recordPass(agent, this.runKeyOf(agent, full), full);
     if (!agent.exec?.native) return;
@@ -162,7 +203,7 @@ export class Guardrails {
   }
 
   /** Counts a tool call against its run; true when the run has spent its budget. */
-  private spent(agent: AgentPolicy, key: string): { used: number; over: boolean } {
+  private spent(agent: AgentPolicy, key: string): { used: number; over: boolean; budget: number; quiet: boolean } {
     const used = (this.runs.get(key) ?? 0) + 1;
     this.runs.delete(key);
     this.runs.set(key, used);
@@ -170,7 +211,9 @@ export class Guardrails {
       const oldest = this.runs.keys().next().value;
       if (oldest !== undefined) this.runs.delete(oldest);
     }
-    return { used, over: used > agent.maxToolCalls };
+    const quiet = this.budgets.get(key);
+    const budget = quiet ?? agent.maxToolCalls;
+    return { used, over: used > budget, budget, quiet: quiet !== undefined };
   }
 
   /**
@@ -230,7 +273,11 @@ export class Guardrails {
     const tool = event.toolName.toLowerCase();
     const runKey = this.runKeyOf(agent, ctx, event);
     const budget = this.spent(agent, runKey);
-    if (budget.over) return refuse(`this run has made its ${agent.maxToolCalls} tool calls (the budget for ${agent.id}); end the run`);
+    if (budget.over) {
+      return refuse(budget.quiet
+        ? `this quiet wake has made its ${budget.budget} tool calls (nothing changed since your last wake); end the wake`
+        : `this run has made its ${budget.budget} tool calls (the budget for ${agent.id}); end the run`);
+    }
     const runId = ctx.runId ?? event.runId;
     const again = this.repeated(agent, runKey, tool, event.params ?? {}, { ...(runId ? { runId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}) });
     if (again) return refuse(again);

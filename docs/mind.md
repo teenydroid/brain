@@ -80,10 +80,15 @@ error, a babysitter ledger it cannot read, or an inbox pass that failed
 leaves the digest out, keeps the rest of the block, and leaves the last
 wake's record as it was, so the next wake still looks back that far.
 
-The digest tells the wake what changed. It does not bind it: a wake that
-reads everything anyway still can. A per-run tool budget set by the wake's
-kind (the guard's `maxToolCalls`, today one number, `max_iterations`, for
-every wake) is the next step.
+The digest also binds a quiet wake. Right after `bin/reply-queue` writes
+the record, the guard (`wakeGiven` in `core/plugins/teeny-guardrails/guard.ts`)
+reads it. A wake recorded as `quiet` with a streak above 0, one told to end,
+gets `QUIET_WAKE_TOOL_CALLS` (10) tool calls instead of `max_iterations`
+(250). That's enough for the journal line and a slip or two, not for
+re-reading everything. The third quiet wake, told to start a project (its
+record's streak is reset to 0), keeps the full 250, and so does every wake
+with something owed or changed. A record that is missing, older than 15
+minutes or unreadable leaves the full budget: the guard only ever narrows.
 
 ## X replies
 

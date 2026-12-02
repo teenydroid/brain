@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { countMarks } from "../../plugins/teeny-guardrails/exec.js";
+import { Guardrails, QUIET_WAKE_TOOL_CALLS } from "../../plugins/teeny-guardrails/guard.js";
 import { describe, expect, it } from "vitest";
 import { blocked, link, makeFixture, rewritten } from "./fixture.js";
 
@@ -160,6 +161,46 @@ describe("the per-run tool-call budget", () => {
     expect(blocked(await f.call("mind", "read", { path: "work/a.txt" }, { runId: "wake-1" }))).toMatch(/250 tool calls/);
     // another wake starts fresh
     expect(await f.call("mind", "tool_search", { query: "x" }, { runId: "wake-2" })).toBeUndefined();
+  });
+
+  it("holds a quiet wake the digest told to end to a few calls, and leaves every other wake its 250 (#705)", async () => {
+    const now = Date.parse("2026-12-02T10:00:05Z");
+    const f = makeFixture({ now: () => now });
+    const guard = new Guardrails({ ...f.policy, wakeContext: { agents: ["mind"], argv: ["/bin/true"], cwd: f.root, maxChars: 100, timeoutMs: 1000 } }, { now: () => now });
+    const digest = (rec: Record<string, unknown>) => {
+      mkdirSync(join(f.paths.stateDir, "wake"), { recursive: true });
+      writeFileSync(join(f.paths.stateDir, "wake", "digest.json"), JSON.stringify({ at: now / 1000 - 5, inbox: {}, ...rec }));
+    };
+    const calls = async (runId: string, n: number) => {
+      let last;
+      for (let i = 0; i < n; i++) last = blocked(await guard.beforeToolCall({ toolName: "tool_search", params: { query: "x" } }, { agentId: "mind", runId }));
+      return last;
+    };
+    // a quiet wake told to end
+    digest({ kind: "quiet", quiet_streak: 2 });
+    guard.wakeGiven({ agentId: "mind", runId: "quiet-1" });
+    expect(await calls("quiet-1", QUIET_WAKE_TOOL_CALLS)).toBeUndefined();
+    expect(await calls("quiet-1", 1)).toMatch(/quiet wake has made its 10 tool calls/);
+    // the third quiet wake, told to start a project (its record's streak is reset to 0), keeps the full budget
+    digest({ kind: "quiet", quiet_streak: 0 });
+    guard.wakeGiven({ agentId: "mind", runId: "project-1" });
+    expect(await calls("project-1", 40)).toBeUndefined();
+    // a wake with work, an old record, no record, or another agent: the full budget
+    digest({ kind: "work", quiet_streak: 0 });
+    guard.wakeGiven({ agentId: "mind", runId: "work-1" });
+    expect(await calls("work-1", 40)).toBeUndefined();
+    digest({ kind: "quiet", quiet_streak: 1, at: now / 1000 - 3600 });
+    guard.wakeGiven({ agentId: "mind", runId: "stale-1" });
+    expect(await calls("stale-1", 40)).toBeUndefined();
+    writeFileSync(join(f.paths.stateDir, "wake", "digest.json"), "not json");
+    guard.wakeGiven({ agentId: "mind", runId: "broken-1" });
+    expect(await calls("broken-1", 40)).toBeUndefined();
+    digest({ kind: "quiet", quiet_streak: 1 });
+    guard.wakeGiven({ agentId: "worker", runId: "w-1" });
+    for (let i = 0; i < 20; i++) expect(blocked(await guard.beforeToolCall({ toolName: "list", params: { path: "work" } }, { agentId: "worker", runId: "w-1" }))).not.toMatch(/quiet wake/);
+    // the small budget ends with the run
+    guard.runEnded({ runId: "quiet-1", success: true }, { agentId: "mind", runId: "quiet-1" });
+    expect(await calls("quiet-1", 20)).toBeUndefined();
   });
 
   it("takes each agent's cap from its definition", async () => {
