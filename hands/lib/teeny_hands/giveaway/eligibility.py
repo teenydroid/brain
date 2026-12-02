@@ -37,9 +37,11 @@ MIN_AGE_DAYS = 90
 MIN_FOLLOWERS = 25
 NEAR_DUPLICATE = repeats.NEAR_DUPLICATE
 DUPLICATE_MIN_WORDS = 4
-#: The words of an entry's template, never evidence of copying.
+#: The words of an entry's template, never evidence of copying. My handle
+#: is there under both names, the old and the new (#793).
 TEMPLATE_WORDS = frozenset({"drop", "enter", "entering", "entry", "wallet", "address", "sol", "solana", "tiny",
-                            "$tiny", "teenydroid", "@teenydroid", "mine", "here", "the", "and", "for", "you"})
+                            "$tiny", "teenydroid", "@teenydroid", "tinyterminal_", "@tinyterminal_",
+                            "mine", "here", "the", "and", "for", "you"})
 
 OK = "ok"
 HELD = "held by the guard"

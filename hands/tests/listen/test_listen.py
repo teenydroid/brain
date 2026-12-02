@@ -119,6 +119,15 @@ class ScanTest(Scratch):
         self.assertNotIn("tags", next(s for s in searches if s.query["query"] == "teenydroid").query)
         self.assertEqual(next(s for s in searches if s.query["query"] == "x402").query["tags"], "story")
 
+    def test_my_new_name_is_heard_and_the_old_one_still_is(self):
+        # #793: tiny_terminal is my name now; a story still saying teenydroid is about me too.
+        self.algolia({"tiny_terminal": [hit(71, "tiny_terminal ships a tool")],
+                      "teenydroid": [hit(72, "teenydroid, the robot that pays its own way")]})
+        self.items(story(71, "tiny_terminal ships a tool"), story(72, "teenydroid, the robot that pays its own way"))
+        got = scan.scan(days=2, max_items=5)
+        self.assertEqual(sorted(i["link"] for i in got["about_me"]), [ITEM + "71", ITEM + "72"])
+        self.assertIn("tinyterminal", scan.ABOUT_ME)
+
     def test_a_thread_about_teeny_is_followed_and_a_comment_follows_its_story(self):
         self.algolia({"openhuman": [hit(91, "openhuman is neat", kind="comment", story_id=90)]})
         self.items(story(90, "Show HN: an agent that pays its own way"))

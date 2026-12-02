@@ -477,7 +477,7 @@ def follow_up(to: str, body: Any, x: XApi | None = None) -> Json:
             f"post {to} is not one of the account's own recorded posts; follow-up only continues those, nothing was published",
             rule="not_own",
         )
-    me = (hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid").lstrip("@")
+    me = hand.x_handle()
     text = _guarded(text, "reply", replying_to=me, context={"post_id": to, "thread": True})
     rules.check_length(text)
     live = not hand.dry_run()
