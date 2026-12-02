@@ -142,14 +142,15 @@ def document_allowed(url: str, deny: list[str] | None, resolve=None) -> bool:
 
 
 def read_proxy(path: str | None) -> dict | None:
-    """Playwright's proxy setting from a file holding one URL (http://user:pass@host:port), or None."""
+    """Playwright's proxy setting from a file holding one URL (http://user:pass@host:port), or None when none is set (no file, or `unset`)."""
     if not path:
         return None
     try:
         with open(path, encoding="utf-8") as f:
             raw = f.read().strip()
     except OSError:
-        return None
+        # A proxy file the core wrote but this process cannot read must not mean a direct connection.
+        raise ValueError("the proxy file cannot be read") from None
     if not raw or raw == "unset":
         return None
     p = urlsplit(raw)

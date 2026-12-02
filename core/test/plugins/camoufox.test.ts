@@ -318,7 +318,7 @@ print("ok")`);
       writeFileSync(join(dir, "u"), "unset\n");
       const out = py(`
 print(d.read_proxy(${JSON.stringify(join(dir, "p"))}))
-print(d.read_proxy(${JSON.stringify(join(dir, "u"))}), d.read_proxy(None), d.read_proxy("/nonexistent"))`);
+print(d.read_proxy(${JSON.stringify(join(dir, "u"))}), d.read_proxy(None), d.read_proxy(""))`);
       expect(out).toContain("{'server': 'http://proxy.example:8080', 'username': 'us@er', 'password': 'p:ss'}");
       expect(out).toContain("None None None");
       // A configured URL that cannot be used is an error, never a silent direct connection, and the error never carries the URL.
@@ -329,6 +329,12 @@ try:
 except ValueError as e:
     print("raised", "s3cret" not in str(e))`);
       expect(bad.trim()).toBe("raised True");
+      const missing = py(`
+try:
+    d.read_proxy("/nonexistent/proxy")
+except ValueError:
+    print("raised")`);
+      expect(missing.trim()).toBe("raised");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
