@@ -134,7 +134,7 @@ them.
    │                           a frozen path refuses the change; nothing is pushed
    │
    ├──► CI `frozen` job ───► bin/frozen-check, checker and list from the base  built
-   │      (.github/workflows/check.yml: PRs opened by teenydroid,
+   │      (.github/workflows/check.yml: PRs opened by my account (by its id),
    │       and any PR from a teeny/ branch whoever opened it:
    │       teeny/gen-<n>, teeny/revert-gen-<n>, teeny/<slug>)
    │

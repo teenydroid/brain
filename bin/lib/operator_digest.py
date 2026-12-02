@@ -57,14 +57,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hands" / "lib"))
 
 from teeny_hands import hand  # noqa: E402
 from teeny_hands.gh import actions as gh_actions  # noqa: E402
-from teeny_hands.gh.client import GitHubApi, GitHubError, is_own, split_repo  # noqa: E402
+from teeny_hands.gh.client import GitHubApi, GitHubError, is_own, recorded_slugs, split_repo  # noqa: E402
 
 #: The one label the digest's issue carries, and how it is found again.
 LABEL = "operator-digest"
 TITLE = "What waits on a person (daily operator digest)"
 #: Where it is filed, as bin/lib/health.py files its alarm. GitHub keeps
 #: answering the old name of a renamed repository.
-DEFAULT_REPO = "teenydroid/brain"
+DEFAULT_REPO = "tiny-terminal/brain"
 #: The labels on the issues that wait for a person.
 ISSUE_LABELS = ("evolve:frozen", "help wanted")
 #: The babysitter's verdicts that need a person (babysit/actions.py _HEADLINES).
@@ -363,10 +363,10 @@ def pull_queues(conn: sqlite3.Connection | None, repo: str, now: float, pulls: l
     rows = _rows(
         conn,
         "SELECT a.repo, a.number, a.verdict, a.at,"
-        " (SELECT min(b.at) FROM babysit_audits b WHERE lower(b.repo) = lower(a.repo) AND b.number = a.number) AS first"
-        " FROM babysit_audits a WHERE a.id IN (SELECT max(id) FROM babysit_audits GROUP BY lower(repo), number)"
-        " AND lower(a.repo) = lower(?)",
-        (repo,),
+        " (SELECT min(b.at) FROM babysit_audits b WHERE lower(b.repo) IN (?1, ?2) AND b.number = a.number) AS first"
+        " FROM babysit_audits a WHERE a.id IN (SELECT max(id) FROM babysit_audits"
+        " WHERE lower(repo) IN (?1, ?2) GROUP BY number)",
+        tuple(slug.lower() for slug in recorded_slugs(repo)),  # audits from before my rename count too
     )
     stuck = []
     for row in rows:

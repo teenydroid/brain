@@ -152,7 +152,7 @@ TEENY_BRANCH = re.compile(r"teeny/[a-z0-9][a-z0-9._/-]{0,99}")
 #: green by running fewer checks. `scripts` is the aggregate of
 #: scripts-shell, doctor and the hands shards (the ruleset's required
 #: check), named beside its parts all the same; `frozen` runs on every pull
-#: request by teenydroid or from a teeny/ branch, which every candidate is.
+#: request by my account (by its id) or from a teeny/ branch, which every candidate is.
 REQUIRED_CHECKS = (
     "frozen", "scripts", "scripts-shell", "doctor",
     "hands (1)", "hands (2)", "hands (3)", "hands (4)",

@@ -49,7 +49,7 @@ class Fixture(Scratch):
 
     def setUp(self):
         super().setUp()
-        self.configure(GITHUB_USER="teenydroid")
+        self.configure(GITHUB_USER="tiny-terminal")
         conn = hand.db()
         for schema in (guard_holds._SCHEMA, tasks_queue.SCHEMA, moltbook_rules.SCHEMA, asks.SCHEMA,
                        babysit_ledger.SCHEMA):
@@ -100,8 +100,9 @@ class Fixture(Scratch):
                                     (13, "needs_operator", T0 - DAY), (13, "ready", T0 - 600),
                                     (14, "needs_operator", T0 - 600), (15, "blocked", T0 - 600)):
             c.execute("INSERT INTO babysit_audits (at, repo, number, head_sha, author, tier, verdict, findings)"
-                      " VALUES (?, 'teenydroid/brain', ?, 'abc', 'someone', 'stranger', ?, ?)",
-                      (at, number, verdict, json.dumps([{"rule": "x", "where": STRANGER}])))
+                      " VALUES (?, ?, ?, 'abc', 'someone', 'stranger', ?, ?)",
+                      # Audits from a day ago, and #12's only one, have my old name.
+                      (at, ("teenydroid" if at == T0 - DAY or number == 12 else "tiny-terminal") + "/brain", number, verdict, json.dumps([{"rule": "x", "where": STRANGER}])))
         # The mind's outbox: two notes, a hidden file, a folder and a link.
         outbox = self.root / "state" / "home" / "notes" / "outbox"
         (outbox / "done").mkdir(parents=True)
@@ -116,7 +117,7 @@ class Fixture(Scratch):
     # --- the fake GitHub ---------------------------------------------------------------------
 
     def issues(self, label: str, items: list[dict]):
-        self.gh.route("GET", "/repos/teenydroid/brain/issues", items,
+        self.gh.route("GET", "/repos/tiny-terminal/brain/issues", items,
                       when=lambda seen, label=label: seen.query.get("labels") == label)
 
     def github(self, digest_issue: int | None = None):
@@ -126,24 +127,24 @@ class Fixture(Scratch):
 
         self.issues("evolve:frozen", [issue(3), issue(5)])
         self.issues("help wanted", [issue(7), issue(8, pull_request={"url": "x"})])  # a pull request is not an issue
-        self.issues(digest.LABEL, [issue(digest_issue, user="teenydroid")] if digest_issue else [])
+        self.issues(digest.LABEL, [issue(digest_issue, user="tiny-terminal")] if digest_issue else [])
 
         def pull(number, ref, draft=False, labels=()):
             return {"number": number, "title": STRANGER_TITLE, "body": STRANGER, "draft": draft,
-                    "head": {"ref": ref, "label": f"teenydroid:{ref}"}, "labels": [{"name": n} for n in labels],
+                    "head": {"ref": ref, "label": f"tiny-terminal:{ref}"}, "labels": [{"name": n} for n in labels],
                     "user": {"login": "someone"}, "created_at": iso(T0 - 2 * DAY)}
 
-        self.gh.route("GET", "/repos/teenydroid/brain/pulls", [
+        self.gh.route("GET", "/repos/tiny-terminal/brain/pulls", [
             pull(11, "teeny/mind-a"), pull(12, "fix/thing"), pull(13, "teeny/gen-1-c1"),
             pull(15, "teeny/frozen-guard", draft=True, labels=("needs-operator",)),
             pull(16, "teeny/frozen-other", draft=True, labels=("needs-operator",)),
             pull(17, "teeny/frozen-unlabelled", draft=True),
         ])
-        self.gh.route("POST", "/repos/teenydroid/brain/issues",
-                      {"number": 40, "html_url": "https://github.com/teenydroid/brain/issues/40"}, status=201)
-        self.gh.route("POST", "/repos/teenydroid/brain/issues/40/labels", [{"name": digest.LABEL}])
+        self.gh.route("POST", "/repos/tiny-terminal/brain/issues",
+                      {"number": 40, "html_url": "https://github.com/tiny-terminal/brain/issues/40"}, status=201)
+        self.gh.route("POST", "/repos/tiny-terminal/brain/issues/40/labels", [{"name": digest.LABEL}])
         if digest_issue:
-            self.gh.route("PATCH", f"/repos/teenydroid/brain/issues/{digest_issue}",
+            self.gh.route("PATCH", f"/repos/tiny-terminal/brain/issues/{digest_issue}",
                           {"number": digest_issue, "html_url": "u"})
 
     def run_main(self, *argv: str) -> tuple[int, str]:
@@ -170,7 +171,7 @@ class GatherTest(Fixture):
         if gh:
             self.github()
         api = digest.GitHubApi.from_settings() if gh else None
-        return {q.key: q for q in digest.gather(T0, api, "teenydroid/brain")}
+        return {q.key: q for q in digest.gather(T0, api, "tiny-terminal/brain")}
 
     def test_every_queue_is_counted_with_its_oldest_item(self):
         q = self.queues()
@@ -195,16 +196,16 @@ class GatherTest(Fixture):
         self.assertEqual(q["prs:babysit"].refs, ["#11 (needs the operator)", "#12 (blocked)",
                                                  "#14 (needs the operator)", "#15 (blocked)"])
         os.environ["TEENY_NOW"] = str(T0 + 3 * DAY)
-        later = {x.key: x for x in digest.gather(T0 + 3 * DAY, None, "teenydroid/brain")}
+        later = {x.key: x for x in digest.gather(T0 + 3 * DAY, None, "tiny-terminal/brain")}
         self.assertEqual(later["prs:babysit"].count, 0)  # stale audits are not news
 
     def test_a_github_failure_is_named_not_quoted(self):
-        self.gh.route("GET", "/repos/teenydroid/brain/issues", {"message": STRANGER}, status=500)
-        self.gh.route("GET", "/repos/teenydroid/brain/pulls", {"message": STRANGER}, status=502)
-        q = {x.key: x for x in digest.gather(T0, digest.GitHubApi.from_settings(), "teenydroid/brain")}
+        self.gh.route("GET", "/repos/tiny-terminal/brain/issues", {"message": STRANGER}, status=500)
+        self.gh.route("GET", "/repos/tiny-terminal/brain/pulls", {"message": STRANGER}, status=502)
+        q = {x.key: x for x in digest.gather(T0, digest.GitHubApi.from_settings(), "tiny-terminal/brain")}
         self.assertEqual(q["issues:evolve:frozen"].error, "GitHub could not be read (HTTP 500)")
         self.assertEqual(q["prs:frozen"].error, "GitHub could not be read (HTTP 502)")
-        self.assert_no_strangers(digest.render(list(q.values()), T0, "teenydroid/brain"))
+        self.assert_no_strangers(digest.render(list(q.values()), T0, "tiny-terminal/brain"))
 
     def test_the_outbox_is_read_without_following_a_link(self):
         outbox = self.root / "state" / "home" / "notes" / "outbox"
@@ -222,21 +223,21 @@ class GatherTest(Fixture):
         (self.root / "state" / "hands.db").unlink()
         for extra in ("-wal", "-shm"):
             (self.root / "state" / f"hands.db{extra}").unlink(missing_ok=True)
-        q = digest.gather(T0, None, "teenydroid/brain")
+        q = digest.gather(T0, None, "tiny-terminal/brain")
         self.assertEqual(sum(x.count for x in q if x.key.startswith(("guard", "tasks", "asks", "moltbook"))), 0)
         self.assertFalse((self.root / "state" / "hands.db").exists())
 
     def test_it_never_writes_to_hands_db(self):
         before = self.conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
-        digest.gather(T0, None, "teenydroid/brain")
+        digest.gather(T0, None, "tiny-terminal/brain")
         self.assertEqual(self.conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0], before)
 
 
 class RenderTest(Fixture):
     def body(self) -> str:
         self.github()
-        return digest.render(digest.gather(T0, digest.GitHubApi.from_settings(), "teenydroid/brain"), T0,
-                             "teenydroid/brain")
+        return digest.render(digest.gather(T0, digest.GitHubApi.from_settings(), "tiny-terminal/brain"), T0,
+                             "tiny-terminal/brain")
 
     def test_every_queue_and_its_command_is_in_the_digest(self):
         text = self.body()
@@ -256,8 +257,8 @@ class RenderTest(Fixture):
 
     def test_strangers_words_never_appear(self):
         self.github()
-        queues = digest.gather(T0, digest.GitHubApi.from_settings(), "teenydroid/brain")
-        self.assert_no_strangers(digest.render(queues, T0, "teenydroid/brain"), digest.render_short(queues, T0))
+        queues = digest.gather(T0, digest.GitHubApi.from_settings(), "tiny-terminal/brain")
+        self.assert_no_strangers(digest.render(queues, T0, "tiny-terminal/brain"), digest.render_short(queues, T0))
 
     def test_a_long_queue_is_cut_short(self):
         for _ in range(60):
@@ -272,7 +273,7 @@ class RenderTest(Fixture):
 
         text = self.body()
         verdict = check_fields({"title": digest.TITLE, "body": text}, surface="github", kind="issue",
-                               context={"repo": "teenydroid/brain"}, judge=False)
+                               context={"repo": "tiny-terminal/brain"}, judge=False)
         self.assertEqual(verdict.kind, "allow")
         self.assertEqual(verdict.fields["body"], text.strip())
 
@@ -284,9 +285,9 @@ class DeliverTest(Fixture):
         self.assertEqual(code, 0, out)
         got = json.loads(out)
         self.assertEqual((got["sent"], got["result"]["number"]), ("full", 40))
-        posted = self.gh.requests("POST", "/repos/teenydroid/brain/issues")[0].json()
+        posted = self.gh.requests("POST", "/repos/tiny-terminal/brain/issues")[0].json()
         self.assertEqual(posted["title"], digest.TITLE)
-        self.assertEqual(self.gh.requests("POST", "/repos/teenydroid/brain/issues/40/labels")[0].json(),
+        self.assertEqual(self.gh.requests("POST", "/repos/tiny-terminal/brain/issues/40/labels")[0].json(),
                          {"labels": [digest.LABEL]})
         self.assertIn("Browser tasks that need a person | 2 |", posted["body"])
         self.assert_no_strangers(*self.sent(), out)
@@ -295,8 +296,8 @@ class DeliverTest(Fixture):
         self.github(digest_issue=31)
         code, out = self.run_main()
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.gh.requests("POST", "/repos/teenydroid/brain/issues"), [])
-        patched = self.gh.requests("PATCH", "/repos/teenydroid/brain/issues/31")
+        self.assertEqual(self.gh.requests("POST", "/repos/tiny-terminal/brain/issues"), [])
+        patched = self.gh.requests("PATCH", "/repos/tiny-terminal/brain/issues/31")
         self.assertEqual(len(patched), 1)
         self.assertIn("Moltbook challenges to answer | 1 |", patched[0].json()["body"])
         self.assert_no_strangers(*self.sent(), out)
@@ -306,7 +307,7 @@ class DeliverTest(Fixture):
         self.issues(digest.LABEL, [{"number": 9, "user": {"login": "someone"}, "labels": []}])
         self.run_main()
         self.assertEqual(self.gh.requests("PATCH"), [])
-        self.assertEqual(len(self.gh.requests("POST", "/repos/teenydroid/brain/issues")), 1)
+        self.assertEqual(len(self.gh.requests("POST", "/repos/tiny-terminal/brain/issues")), 1)
 
     def test_a_held_digest_falls_back_to_the_short_one(self):
         from unittest import mock
@@ -324,7 +325,7 @@ class DeliverTest(Fixture):
         got = json.loads(out)
         self.assertEqual((code, got["sent"], got["refused"]), (0, "short", [{"digest": "full", "reason": "held",
                                                                              "hold_id": 77}]))
-        body = self.gh.requests("PATCH", "/repos/teenydroid/brain/issues/31")[0].json()["body"]
+        body = self.gh.requests("PATCH", "/repos/tiny-terminal/brain/issues/31")[0].json()["body"]
         self.assertIn("the short one: counts only", body)
         self.assertIn("- Browser tasks that need a person: 2, oldest 4d 23h", body)
         self.assertNotIn("hands/guard", body)
@@ -339,12 +340,12 @@ class DeliverTest(Fixture):
         self.assertEqual(self.gh.writes(), [])
 
     def test_dry_run_writes_nothing(self):
-        self.configure(GITHUB_USER="teenydroid", DRY_RUN="1")
+        self.configure(GITHUB_USER="tiny-terminal", DRY_RUN="1")
         self.github(digest_issue=31)
         code, out = self.run_main()
         got = json.loads(out)
         self.assertEqual((code, got["sent"], got["result"]["dry_run"]), (0, "full", True))
-        self.assertEqual(got["result"]["would_edit_issue"], "teenydroid/brain")
+        self.assertEqual(got["result"]["would_edit_issue"], "tiny-terminal/brain")
         self.assertEqual(self.gh.writes(), [])
 
     def test_print_files_nothing(self):

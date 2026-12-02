@@ -16,6 +16,7 @@ import autonomy  # noqa: E402
 import cycle_gather  # noqa: E402
 import evolve  # noqa: E402
 import health  # noqa: E402
+import operator_digest  # noqa: E402
 import proofs  # noqa: E402
 import receipts  # noqa: E402
 from babysit.support import BabysitScratch  # noqa: E402
@@ -32,7 +33,7 @@ BRAIN, DIARY = "tiny-terminal/brain", "tiny-terminal/diary"
 class Defaults(unittest.TestCase):
     def test_every_default_names_the_account_as_it_is_now(self) -> None:
         got = (autonomy.DEFAULT_ISSUE_REPO, cycle_gather.REPO, evolve.SETTINGS["EVOLVE_ISSUE_REPO"][0],
-               health.DEFAULT_REPO, proofs.BRAIN_REPO, ladder.DEFAULT_REPO, upstream.DEFAULT_REPO, material.REPO)
+               health.DEFAULT_REPO, operator_digest.DEFAULT_REPO, proofs.BRAIN_REPO, ladder.DEFAULT_REPO, upstream.DEFAULT_REPO, material.REPO)
         self.assertEqual(set(got), {BRAIN})
         self.assertEqual({receipts.DEFAULT_REPO, diaryclone.DEFAULT_REPO}, {DIARY})
         self.assertEqual(policy.DEFAULT_REPOS, (BRAIN, DIARY))

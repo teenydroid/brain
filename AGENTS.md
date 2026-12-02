@@ -28,7 +28,7 @@ How the parts fit together is in [docs/architecture.md](docs/architecture.md).
 | `state/`, `secrets/` | Runtime data and keys, on the box only, never in git | Nobody commits them |
 
 "Frozen" means [`evals/frozen.txt`](evals/frozen.txt): CI's `frozen` job
-refuses any pull request of mine (opened by `teenydroid` or from a `teeny/`
+refuses any pull request of mine (opened by my account, known by its id, or from a `teeny/`
 branch) that edits a matching path. Only a person lands those changes:
 `teeny pr` sends one that is refused for frozen paths alone to a person as a
 draft pull request from `teeny/frozen-<branch>` (below, "How a change ships"),

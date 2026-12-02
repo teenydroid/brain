@@ -282,7 +282,7 @@ command = "bin/autonomy issue"
 # bin/lib/operator_digest.py): pending guard holds, browser tasks that need a
 # person, Moltbook challenges, the mind's notes in its outbox, asks only a
 # person can land, and the issues and pull requests that wait for one, as one
-# issue on teenydroid/brain labelled `operator-digest`, edited in place.
+# issue on tiny-terminal/brain labelled `operator-digest`, edited in place.
 # Counts, ids and the command that settles each, never anybody's words, and
 # through hands/gh, so the guard and DRY_RUN apply. Until 2026-12-02 only
 # GitHub told anyone about any of these. Operator-owned: it is the operator's
