@@ -69,6 +69,7 @@ This folder is frozen to Teeny's own pull requests (`evals/frozen.txt`).
 | `cycle` | My daily evolve cycle (docs/evolve.md, "The cycle"): a read-only audit, one short Opus turn naming 4–5 improvements, each filed as an open issue anyone may pick up, and my agents' pull requests for the ones nobody claims. Runs from the host's crontab, not the spine. |
 | `eval`, `autonomy` | Scoring a brain against `evals/`, and the autonomy ladder. |
 | `guard-review`, `guard-rescreen` | The second-model pass over guard holds, and the re-screen of holds made when the judge failed. |
+| `operator-digest` | Everything that waits on a person (holds, browser tasks, Moltbook challenges, the mind's outbox, asks, issues and pull requests), as one issue edited in place each day. |
 | `goals-check`, `moltbook-prune` | The goal ledger's checks, and the weekly Moltbook unfollow. |
 
 ## Shared code: `lib/`

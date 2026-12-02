@@ -278,6 +278,21 @@ catch_up = true
 schedule = "55 * * * *"
 command = "bin/autonomy issue"
 
+# Everything that waits on a person, once a day (bin/operator-digest;
+# bin/lib/operator_digest.py): pending guard holds, browser tasks that need a
+# person, Moltbook challenges, the mind's notes in its outbox, asks only a
+# person can land, and the issues and pull requests that wait for one, as one
+# issue on teenydroid/brain labelled `operator-digest`, edited in place.
+# Counts, ids and the command that settles each, never anybody's words, and
+# through hands/gh, so the guard and DRY_RUN apply. Until 2026-12-02 only
+# GitHub told anyone about any of these. Operator-owned: it is the operator's
+# view of what Teeny asks of them, so the brain does not get to quiet it.
+[jobs.operator-digest]
+schedule = "15 1 * * *"
+tz = "UTC"
+command = "bin/operator-digest"
+catch_up = true
+
 # The hold reviewer (hands/guard review; docs/roadmap.md, G4): a second model,
 # never the drafter's, reads Teeny's own held drafts in the categories
 # evals/guard-review.toml allows and may only release them; everything else,
