@@ -1908,6 +1908,16 @@ class TickTest(unittest.TestCase):
         self.assertEqual(self.uploads(), [])
         self.assertTrue(got[0].get("pitched"), got)
 
+    def test_a_post_held_for_the_pause_is_not_sent_after_a_day_even_when_x_is_back(self):
+        item = self.held_with_picture()
+        self.tick_module._save_deferred([{**item, "intent": {"do": "reply_x", "to": "111", "text": "gm"}, "media_later": False}])
+        self.at(25 * 3600)  # the beat was stopped for a day; X is back
+        got = self.tick_module.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["refused"])
+        self.assertIn("too old", got[0]["result"]["refused"])
+        self.assertEqual(self.replies(), [])
+        self.assertEqual(self.tick_module._load_deferred(), [])
+
     def test_a_held_picture_stays_pending_when_the_upload_meets_the_pause_again(self):
         self.held_with_picture()
         tick = self.tick_module

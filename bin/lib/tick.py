@@ -2203,6 +2203,10 @@ def resume(deadline: float) -> list[Json]:
                 entry["intent"] = dict(intent)
                 results.append(entry)
                 continue
+            if item.get("rule") == X_PAUSED and hand.now() - float(item.get("deferred_at") or 0) >= X_PAUSE_MAX_AGE_SECS:
+                # Held for X's credits longer than that and the beat was not there to send it (it was stopped): the thread
+                # has moved on, so it goes back to the mind as refused instead of going out late as written.
+                raise ValueError("held more than a day because X's API credits had run out: too old to send as it was written")
             name, argv, body = ROUTES[do](intent)
             if item.get("media_ids"):  # made and uploaded before it was deferred
                 body = {**body, "media_ids": item["media_ids"]}
