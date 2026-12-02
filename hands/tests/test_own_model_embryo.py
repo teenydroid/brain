@@ -130,6 +130,9 @@ class Release(unittest.TestCase):
             config = release.block_at({"temperature": 0.8}, str(path))
             self.assertEqual(config["bad_words_ids"], [[7], [9]])
             self.assertEqual(config["temperature"], 0.8)
+            # a blocklist already in the source config is kept, not replaced
+            kept = release.block_at({"bad_words_ids": [[5], [7, 8]]}, str(path))
+            self.assertEqual(kept["bad_words_ids"], [[5], [7, 8], [7], [9]])
             self.assertEqual(release.block_at({"a": 1}, str(Path(tmp) / "missing.json")), {"a": 1})
 
     def test_the_chat_template_travels_inside_tokenizer_config(self):

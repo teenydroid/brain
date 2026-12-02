@@ -107,7 +107,11 @@ def block_at(config: dict, tokenizer_json: str) -> dict:
     with open(tokenizer_json, encoding="utf-8") as fh:
         vocab = json.load(fh).get("model", {}).get("vocab", {})
     ids = sorted(i for token, i in vocab.items() if "@" in token)
-    return {**config, "bad_words_ids": [[i] for i in ids]} if ids else config
+    if not ids:
+        return config
+    # keep whatever the source config already forbids; only add to it
+    kept = [list(seq) for seq in config.get("bad_words_ids") or []]
+    return {**config, "bad_words_ids": kept + [[i] for i in ids if [i] not in kept]}
 
 
 def embed_template(release: str, bundle: str) -> None:
