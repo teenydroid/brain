@@ -887,7 +887,8 @@ def _asked(value: Any, pr: Any = None) -> int | None:
         raise Refused(f"no ask {value} in the ledger (hands/requests list)") from None
     if got["status"] in requests.FINAL:
         raise Refused(f"ask {value} is already {got['status']}; a pull request cannot answer it again")
-    if got["status"] == "in_pr" and got.get("pr") != pr:
+    if (got["status"] == "in_pr" or (got["status"] == "needs_person" and got.get("pr") is not None)) \
+            and got.get("pr") != pr:
         raise Refused(f"ask {value} is already in pull request #{got['pr']}; a second pull request cannot answer it")
     return value
 

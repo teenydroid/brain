@@ -166,6 +166,14 @@ class OutcomeTest(Scratch):
         requests.outcome(rid, "failed", "closed unmerged", pr=12)
         self.assertEqual((self.row(rid)["status"], self.row(rid)["pr"]), ("failed", 12))
 
+    def test_an_ask_waiting_on_a_frozen_draft_cannot_be_re_pointed_at_another(self):
+        rid = self.person()
+        requests.outcome(rid, "needs_person", "frozen path, draft opened", pr=20, by="broker")
+        with self.assertRaises(hand.Refused) as caught:
+            requests.outcome(rid, "in_pr", "opened another", pr=21)
+        self.assertEqual(caught.exception.detail.get("rule"), "in_pr")
+        self.assertEqual((self.row(rid)["status"], self.row(rid)["pr"]), ("needs_person", 20))
+
     def test_the_beats_asks_come_back_as_a_hand_result(self):
         out = requests.self_note({"text": "a shorter morning post"})
         requests.outcome(out["request"], "needs_person", "it touches bin/, which is frozen")
