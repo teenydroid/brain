@@ -84,7 +84,13 @@ Every request is POST with a JSON object body of at most MAX_BODY bytes:
               to it as one more commit (never forced), title and body
               optional; at most MIND_PR_UPDATES_PER_PR (default 5, 0 off) a
               pull request a UTC day, counted in state/broker/pr-updates.json,
-              never against MIND_PRS_PER_DAY, and off while that is 0
+              never against MIND_PRS_PER_DAY, and off while that is 0.
+              A new change whose only refusal is frozen paths opens as a
+              draft from teeny/frozen-<branch> for a person (mindclone's
+              frozen route), at most MIND_FROZEN_PRS_PER_DAY (default 1, 0
+              off) a UTC day, counted in state/broker/frozen-prs-opened.json
+              instead of against MIND_PRS_PER_DAY (which must still be on
+              and not spent)
 - /close-pr   `{"pr": N, "comment"?}`: closes an open pull request of
               Teeny's own from teeny/mind-* in its own repository, after the
               comment passes the guard. Never merges, never reopens
@@ -712,15 +718,22 @@ DEFAULT_PR_UPDATES = 5
 MAX_PR_UPDATES = 20
 
 
-def _prs_path() -> Path:
-    return hand.state_dir() / "broker" / "prs-opened.json"
+#: Drafts for a person a UTC day (MIND_FROZEN_PRS_PER_DAY): changes to
+#: frozen paths, which only the operator lands.
+DEFAULT_FROZEN_PRS = 1
+MAX_FROZEN_PRS = 3
 
 
-def _prs_today() -> Json:
-    """The pull requests opened today (UTC), in the broker's own state."""
+def _prs_path(frozen: bool = False) -> Path:
+    return hand.state_dir() / "broker" / ("frozen-prs-opened.json" if frozen else "prs-opened.json")
+
+
+def _prs_today(frozen: bool = False) -> Json:
+    """The pull requests opened today (UTC), in the broker's own state: the
+    frozen route's drafts apart (FROZEN)."""
     day = dt.datetime.fromtimestamp(hand.now(), dt.timezone.utc).strftime("%Y-%m-%d")
     try:
-        saved = json.loads(_prs_path().read_text())
+        saved = json.loads(_prs_path(frozen).read_text())
     except (OSError, ValueError):
         saved = None
     if isinstance(saved, dict) and saved.get("day") == day and isinstance(saved.get("count"), int):
@@ -728,10 +741,10 @@ def _prs_today() -> Json:
     return {"day": day, "count": 0}
 
 
-def _count_pr() -> None:
-    today = _prs_today()
+def _count_pr(frozen: bool = False) -> None:
+    today = _prs_today(frozen)
     today["count"] += 1
-    path = _prs_path()
+    path = _prs_path(frozen)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     _write(path, json.dumps(today) + "\n", 0o600)
 
@@ -802,7 +815,9 @@ def pr(body: Json, entry: Json) -> Json:
     """The mind's tree as a pull request from teeny/mind-<branch>, within
     the day's MIND_PRS_PER_DAY, counted once one is opened; or, to the open
     pull request of its own on that branch, one more commit, within
-    MIND_PR_UPDATES_PER_PR for that pull request, counted once pushed."""
+    MIND_PR_UPDATES_PER_PR for that pull request, counted once pushed. A
+    change whose only refusal is frozen paths opens as a draft for a person
+    within MIND_FROZEN_PRS_PER_DAY, counted apart."""
     if isinstance(body.get("branch"), str):
         entry["verb"] = body["branch"][:LEDGER_CLIP]
     elif isinstance(body.get("pr"), int) and not isinstance(body.get("pr"), bool):
@@ -817,12 +832,19 @@ def pr(body: Json, entry: Json) -> Json:
     if limit == 0:
         raise Refused("pull requests from your clone are off (MIND_PRS_PER_DAY=0)")
     updates = hand.number("MIND_PR_UPDATES_PER_PR", DEFAULT_PR_UPDATES, 0, MAX_PR_UPDATES)
+    frozen_limit = hand.number("MIND_FROZEN_PRS_PER_DAY", DEFAULT_FROZEN_PRS, 0, MAX_FROZEN_PRS)
 
     checked: Json = {}
 
     def allow(kind: str, number: int | None) -> None:
         if kind == "open" and _prs_today()["count"] >= limit:
             raise hand.Refused(f"today's {limit} pull request(s) from your clone are spent (MIND_PRS_PER_DAY)")
+        if kind == "frozen":
+            if frozen_limit == 0:
+                raise hand.Refused("drafts for a person are off (MIND_FROZEN_PRS_PER_DAY=0)")
+            if _prs_today(frozen=True)["count"] >= frozen_limit:
+                raise hand.Refused(f"today's {frozen_limit} draft(s) for a person are spent "
+                                   "(MIND_FROZEN_PRS_PER_DAY): say what the operator should change in your journal")
         if kind == "update":
             checked["day"] = _update_allowance(number, updates)
 
@@ -833,7 +855,7 @@ def pr(body: Json, entry: Json) -> Json:
     try:
         out = mindclone.ship(body.get("branch"), body.get("title"), text, allow=allow, pr=body.get("pr"))
     except hand.Refused as exc:
-        if asked is not None and exc.detail.get("rule") == "frozen" and not hand.dry_run():
+        if asked is not None and exc.detail.get("rule") in ("frozen", "fence") and not hand.dry_run():
             # Only a person can land a frozen path: the ask waits on one. A
             # ledger that cannot be written never hides the refusal.
             try:
@@ -845,7 +867,7 @@ def pr(body: Json, entry: Json) -> Json:
         if out.get("updated"):
             _count_update(out["number"], checked.get("day"))
         else:
-            _count_pr()
+            _count_pr(frozen=bool(out.get("frozen")))
         out["request"] = _in_pr(asked, out, body)
     return {"status": "ok", **out}
 
@@ -879,6 +901,12 @@ def _in_pr(asked: int | None, out: Json, body: Json) -> Json | None:
                 return None
             title = body.get("title") if isinstance(body.get("title"), str) else ""
             asked = requests.ask("mind", f"pr:{number}", "mind", title)
+        if out.get("frozen"):
+            # A frozen-route draft: only a person can land it, so the ask
+            # waits on one, naming the draft.
+            return requests.outcome(asked, "needs_person",
+                                    f"sent as draft pull request #{number} for a person to land; it touches "
+                                    + ", ".join(out["frozen"]), pr=number, by="broker")
         return requests.outcome(asked, "in_pr", f"opened as pull request #{number}", pr=number, by="broker")
     except (hand.HandError, hand.Refused, OSError, sqlite3.Error) as exc:
         print(f"broker: ask {asked} not marked in_pr: {exc}", file=sys.stderr)

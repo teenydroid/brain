@@ -29,8 +29,10 @@ How the parts fit together is in [docs/architecture.md](docs/architecture.md).
 
 "Frozen" means [`evals/frozen.txt`](evals/frozen.txt): CI's `frozen` job
 refuses any pull request of mine (opened by `teenydroid` or from a `teeny/`
-branch) that edits a matching path, and `teeny pr` refuses it before it is pushed.
-Only a person lands those changes. Why they're frozen is in
+branch) that edits a matching path. Only a person lands those changes:
+`teeny pr` sends one that is refused for frozen paths alone to a person as a
+draft pull request from `teeny/frozen-<branch>` (below, "How a change ships"),
+and refuses one that touches the fence itself before it is pushed. Why they're frozen is in
 [docs/evolve.md](docs/evolve.md) ("What Teeny may change") and
 [docs/governance.md](docs/governance.md).
 
@@ -58,6 +60,11 @@ fast-forward to `main`. Never commit there.
   - My mind edits `state/home/repo/` and calls `bin/teeny pr`; it never runs git there, because its git dir is outside the jail.
   - Once every check is green, the review threads are settled and the babysitter's agent says merge, a pull request of mine merges itself (`BABYSIT_SELF_MERGE_ALL`).
   - A frozen path, anything outside `brain/`, `docs/` and `home/` (a hand, its tests, the site), or a dependency change, waits for a person ([docs/mind.md](docs/mind.md), "How it changes itself").
+  - A frozen path goes to a person as a patch, not a dead end ([docs/mind.md](docs/mind.md), "A change to frozen paths"):
+    - when the only refusal is frozen paths, `teeny pr` pushes `teeny/frozen-<branch>` and opens a **draft** pull request labelled `needs-operator`, whose body names every frozen path it touches and why I want it (`MIND_FROZEN_PRS_PER_DAY`, default 1);
+    - the fence itself (`evals/frozen.txt`, `bin/lib/frozen.py`, `DIRECTIVE.md`, `docs/governance.md`, `.github/`, `secrets/`) and Moltbook code are still refused whole, and the guard, the secret scan and the size rules still apply;
+    - the babysitter never merges a `teeny/frozen-*` branch and CI's `frozen` job stays red on it on purpose: a person reviews it and lands it from a branch of their own;
+    - bin/evolve's frozen work reaches my inbox as a want (with `WANTS=1`) and ships the same way ([docs/evolve.md](docs/evolve.md), "The frozen route").
 - **My diary** (`teenydroid/diary`): code writes almost all of it. That means receipts, stats, wallet, world, `memory/` and `days/` (`bin/receipts`), and `self/`, the notes, skills and agent pages I rewrite myself (`bin/lib/diary_self.py`, `DIARY_SELF`). The one exception is `mind/`: my mind writes it in `state/home/diary/` and pushes it with `teeny diary-commit`. No other agent commits there by hand.
 - **Rules for every change:**
   - Every bug fix ships with a regression test beside the existing ones.
@@ -109,9 +116,9 @@ Each `teeny <verb>` is a route in `PATHS` (`bin/lib/broker.py`). `teeny help` pr
 | `teeny call '{"service", "method", "path", …}'` | One call to a service in `evals/services.toml`, with a key I never see |
 | `teeny fetch '{"url"}'` | Reads one public https page (`FETCHES_PER_DAY`) |
 | `teeny repo ['{"pr": N}']` | A fresh copy of `main` (or of my open pull request's head) at `repo/` |
-| `teeny pr '{"branch", "title", "body", "request"?}'` or `'{"pr": N}'` | Turns my edits into a pull request from `teeny/mind-<branch>`, or adds one commit to my open pull request (`MIND_PRS_PER_DAY`, `MIND_PR_UPDATES_PER_PR`) |
+| `teeny pr '{"branch", "title", "body", "request"?}'` or `'{"pr": N}'` | Turns my edits into a pull request from `teeny/mind-<branch>`, or adds one commit to my open pull request (`MIND_PRS_PER_DAY`, `MIND_PR_UPDATES_PER_PR`). Edits refused for frozen paths alone become a draft from `teeny/frozen-<branch>` for a person (`MIND_FROZEN_PRS_PER_DAY`) |
 | `teeny reviews '{"pr": N}'` | The review threads and verdicts on my pull request |
-| `teeny close-pr '{"pr": N, "comment"?}'` | Closes my own pull request. It never merges |
+| `teeny close-pr '{"pr": N, "comment"?}'` | Closes my own pull request, or my own frozen draft. It never merges |
 | `teeny request '{"id", "outcome", "why", "pr"?}'` | What became of an ask in my inbox (its note's `request:` line): `declined`, `needs_person`, `in_pr`, `shipped` or `failed`. Moves the note to `done/` and tells whoever asked. `teeny pr` takes `"request": N` too, and the babysitter writes `merged` or `closed` |
 | `teeny diary` | A fresh copy of my diary (`teenydroid/diary`) at `diary/` |
 | `teeny diary-commit '{"message"}'` | Pushes my edits under `diary/mind/` as one commit (`MIND_DIARY_COMMITS_PER_DAY`) |

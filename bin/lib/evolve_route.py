@@ -34,10 +34,16 @@ refusing hand (`hands/<hand>`, `hands/lib/teeny_hands/<hand>/`), the hands a
 failing playbook calls (or `bin/act` when it calls none), the guard for a
 hold. When none of them is frozen (evals/frozen.txt) it becomes a want of
 kind `finding` for the agentic mind (bin/wants hands it over as a note in
-the mind's inbox, as it does a memory want; `want_id`). When any is, Teeny
-cannot ship it either, so it becomes one public GitHub issue (`file_issue`),
-labelled for contributors, filed once per family (state/evolve/routed.jsonl).
-Until 2026-11-24 the first kind went to the builder, retired that day.
+the mind's inbox, as it does a memory want; `want_id`). When some are, and
+the wants lane is on (FROZEN_TO_MIND, bin/evolve passes WANTS) and none is in
+the fence itself (frozen.FENCE), it goes to the mind all the same, its brief
+saying which paths are frozen (2026-12-02): the mind writes the patch and
+`teeny pr` sends it as a draft pull request from teeny/frozen-<branch> for a
+person to land (mindclone's frozen route), so the operator gets a patch, not
+prose. Otherwise Teeny cannot ship it, so it becomes one public GitHub issue
+(`file_issue`), labelled for contributors, filed once per family
+(state/evolve/routed.jsonl). Until 2026-11-24 the first kind went to the
+builder, retired that day.
 
 Moltbook's code is left alone (the operator, 2026-11-25): a finding that is
 the moltbook hand's refusal, or that would go to code and is a moltbook
@@ -81,6 +87,13 @@ CONTRIBUTOR_LABELS = ("help wanted",)
 #: The want id prefix of a routed finding (`^w:[a-z0-9:_-]{1,60}$`).
 WANT_PREFIX = "w:f:"
 BRIEF_CHARS = 2000
+#: What a mind's brief says when the fix needs frozen paths (FROZEN_TO_MIND).
+FROZEN_FIX = ("This is a fix, not a feature, and it needs frozen code ({paths}), which only a person lands. Write "
+              "the fix and its test in your clone anyway and send it with teeny pr: a change whose only refusal is "
+              "frozen paths opens as a draft pull request from teeny/frozen-<branch>, labelled needs-operator, for "
+              "the operator to review and merge (MIND_FROZEN_PRS_PER_DAY, one a day). Keep it to the fix; touch "
+              "nothing in the fence (evals/frozen.txt, bin/lib/frozen.py, DIRECTIVE.md, docs/governance.md, "
+              ".github/, secrets/) and no Moltbook code, or it is refused whole.")
 MAX_TRIED = 5
 _HAND = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 #: Moltbook's code: the hand, its package, their tests, the box's tool, the
@@ -234,11 +247,33 @@ def code_paths(item: Any, tree: Path) -> list[str]:
     return ["hands/guard", "hands/lib/teeny_hands/guard"]
 
 
-def destination(item: Any, tree: Path, patterns: Sequence[str]) -> tuple[str, list[str], list[str]]:
-    """(mind | issue, the code paths, the frozen ones among them)."""
+def destination(item: Any, tree: Path, patterns: Sequence[str], frozen_to_mind: bool = False
+                ) -> tuple[str, list[str], list[str]]:
+    """(mind | issue, the code paths, the frozen ones among them). A fix
+    that needs frozen paths goes to the mind only with FROZEN_TO_MIND and
+    none of them in the fence (its `teeny pr` sends it to a person as a
+    draft); else to an issue."""
     paths = code_paths(item, tree)
     stuck = [p for p in paths if frozen.frozen_pattern(p, patterns)]
-    return (ISSUE if stuck else MIND), paths, stuck
+    if not stuck:
+        return MIND, paths, stuck
+    if frozen_to_mind and not any(frozen.fenced(p) for p in stuck):
+        return MIND, paths, stuck
+    return ISSUE, paths, stuck
+
+
+def where_paths(text: str) -> list[str]:
+    """The paths a proposer's `where` (free words) names."""
+    found = (p.rstrip(".") for p in re.findall(r"[A-Za-z0-9_.][A-Za-z0-9_./*-]*", text))
+    return [p for p in found if "/" in p or "." in p]
+
+
+def names_fence(text: str) -> bool:
+    """Whether TEXT (a proposer's `where`, free words) names a path in the
+    fence itself (frozen.FENCE) or Moltbook's code, or names no path at
+    all: any of those is not sent to the mind as a frozen fix."""
+    paths = where_paths(text)
+    return not paths or any(frozen.fenced(p) or is_moltbook_code(p) for p in paths)
 
 
 def patterns(tree: Path) -> list[str]:
@@ -304,14 +339,17 @@ def brief(family: str, items: list[Any], tried: list[Json], paths: list[str], st
     if issue:
         lines += ["", "Teeny cannot change frozen paths (evals/frozen.txt) itself, so this is open for anyone to "
                   "pick up. The numbers come from Teeny's run logs; nothing here is a person's words."]
+    elif stuck:
+        lines += ["", FROZEN_FIX.format(paths=", ".join(stuck))]
     else:
         lines += ["", "This is a fix, not a feature: no new hand is needed. Touch no frozen path."]
     return title, "\n".join(lines)[:BRIEF_CHARS]
 
 
-def routes(entries: Mapping[str, Json], findings: Sequence[Any], after: int, spans: Iterable[int], tree: Path
-           ) -> list[Json]:
-    """Every routed family among FINDINGS, with its destination and brief."""
+def routes(entries: Mapping[str, Json], findings: Sequence[Any], after: int, spans: Iterable[int], tree: Path,
+           frozen_to_mind: bool = False) -> list[Json]:
+    """Every routed family among FINDINGS, with its destination and brief
+    (FROZEN_TO_MIND: `destination`)."""
     spans = tuple(spans)
     pats = patterns(tree)
     grouped: dict[str, list[Any]] = {}
@@ -321,7 +359,7 @@ def routes(entries: Mapping[str, Json], findings: Sequence[Any], after: int, spa
     out = []
     for family, items in grouped.items():
         items = sorted(items, key=lambda f: (-f.events, f.id))
-        dest, paths, stuck = destination(items[0], tree, pats)
+        dest, paths, stuck = destination(items[0], tree, pats, frozen_to_mind)
         tried = attempts(entries, items[0])
         title, text = brief(family, items, tried, paths, stuck, spans, issue=dest == ISSUE)
         out.append({"family": family, "to": dest, "findings": [f.id for f in items], "want": want_id(family),

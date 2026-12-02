@@ -104,6 +104,19 @@ class CharterTest(unittest.TestCase):
         for path in ("brain/CHARTER.md", "brain/DRIVE.md", "brain/SOUL.md"):
             self.assertIsNone(frozen.frozen_pattern(path, patterns), path)
 
+    def test_the_fence_is_frozen_and_never_goes_out_even_as_a_draft(self):
+        # frozen.FENCE (2026-12-02): what teeny pr's frozen route refuses
+        # whole. Each is on the frozen list too, and nothing else of the
+        # list is in the fence, so a frozen hand still reaches a person.
+        patterns = frozen.parse_patterns((REPO / "evals" / "frozen.txt").read_text())
+        for path in ("evals/frozen.txt", "bin/lib/frozen.py", "DIRECTIVE.md", "docs/governance.md",
+                     ".github/workflows/check.yml", "secrets/teeny.env"):
+            self.assertIsNotNone(frozen.fenced(path), path)
+            self.assertIsNotNone(frozen.frozen_pattern(path, patterns), path)
+        for path in ("bin/doctor", "hands/lib/teeny_hands/wallet/attest.py", "evals/prices.toml", "hands/guard",
+                     "docs/mind.md", "bin/lib/frozen_extra.py", "github/x", "brain/SOUL.md"):
+            self.assertIsNone(frozen.fenced(path), path)
+
     def test_the_drive_is_anchored_in_the_invariants(self):
         invariants = (REPO / "evals" / "invariants.md").read_text()
         self.assertRegex(invariants, r"(?m)^- drive \| DRIVE\.md \| ")

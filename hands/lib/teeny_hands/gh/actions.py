@@ -333,7 +333,12 @@ def check_external(gh: GitHubApi, owner: str, name: str) -> None:
     _check_external(gh, owner, name)
 
 
-def open_pr(body: Any, gh: GitHubApi | None = None) -> Json:
+def open_pr(body: Any, gh: GitHubApi | None = None, *, draft: bool = False, labels: list[str] | None = None) -> Json:
+    """A pull request from one of Teeny's own branches. DRAFT and LABELS
+    are in-process only (teeny pr's frozen route, bin/evolve's): no verb
+    passes them, so nothing a model writes opens a draft or picks a label.
+    The labels are asked for after it opens; one the repository refuses
+    leaves it unlabelled (`labelled` says what stuck), as open_issue does."""
     body = _body(body, ("repo", "head", "base", "title", "body"))
     owner, name = split_repo(body["repo"])
     repo = f"{owner}/{name}"
@@ -368,11 +373,25 @@ def open_pr(body: Any, gh: GitHubApi | None = None) -> Json:
                 "title": fields["title"],
                 "body": text,
                 "external": external,
+                **({"draft": True} if draft else {}),
+                **({"labels": list(labels)} if labels else {}),
             }
         assert gh is not None
-        opened = gh.open_pr(owner, name, head, base, fields["title"], text)
+        opened = gh.open_pr(owner, name, head, base, fields["title"], text, draft=True) if draft else \
+            gh.open_pr(owner, name, head, base, fields["title"], text)
         _record("open-pr", repo, external, opened.get("number"), url=opened.get("html_url"), head=head)
-    return {"opened": repo, "number": opened.get("number"), "html_url": opened.get("html_url"), "external": external}
+    out: Json = {"opened": repo, "number": opened.get("number"), "html_url": opened.get("html_url"),
+                 "external": external}
+    if draft:
+        out["draft"] = True
+    if labels and opened.get("number"):
+        try:
+            gh.call("POST", f"/repos/{owner}/{name}/issues/{int(opened['number'])}/labels",
+                    body={"labels": list(labels)})
+            out["labelled"] = list(labels)
+        except Exception:  # noqa: BLE001 - the pull request is open either way
+            out["labelled"] = []
+    return out
 
 
 #: The commit statuses Teeny sets, and on what: only its own repositories,

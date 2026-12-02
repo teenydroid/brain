@@ -194,9 +194,37 @@ class Routed(EvolveCase):
         self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=1, EVOLVE_ROUTE_AFTER=0)
         self.assertEqual(self.state(fid), "open")
 
-    # --- (d) a frozen path: a public issue -------------------------------------------------------------
+    # --- (d) a frozen path: to the mind for a draft, or a public issue ----------------------------------
+
+    def wants_off(self):
+        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=0)
+
+    def test_with_wants_on_a_frozen_fix_goes_to_the_mind_saying_it_opens_as_a_draft(self):
+        # 2026-12-02: a public issue carried prose and no patch. The mind
+        # writes one, and its teeny pr sends it to a person as a draft.
+        fid = "f:refusals:x-quote:duplicate"
+        self.refusals("x-quote", 6)
+        self.tried_twice(fid)
+        self.assertEqual(self.state(fid), "routed")
+        cfg = evolve.load_config()
+        (route,) = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
+        self.assertEqual((route["to"], route["frozen"]), ("mind", ["hands/x", "hands/lib/teeny_hands/x"]))
+        self.live()
+        publisher = LabelPublisher()
+        evolve.route_findings(cfg, self.entries(), evolve.read_findings(cfg), publisher)
+        self.assertEqual(publisher.issues, [], "no prose-only issue")
+        (want,) = wants.finding_wants()
+        self.assertEqual(want.id, "w:f:refusals:x:duplicate")
+        got = wants.file_one(wants.load_settings())
+        self.assertEqual(got["filed"], "w:f:refusals:x:duplicate")
+        text = (evolve.state_dir() / "home" / got["note"]).read_text()
+        for part in ("frozen: hands/x", "teeny pr", "draft pull request from teeny/frozen-", "needs-operator",
+                     "MIND_FROZEN_PRS_PER_DAY", "touch nothing in the fence"):
+            self.assertIn(part, text)
+        self.assertNotIn("Touch no frozen path", text)
 
     def test_a_fix_that_needs_a_frozen_path_is_one_public_issue_not_a_want(self):
+        self.wants_off()
         fid = "f:refusals:x-quote:duplicate"
         self.refusals("x-quote", 6)
         self.tried_twice(fid)
@@ -219,6 +247,7 @@ class Routed(EvolveCase):
         self.assertEqual(self.status_row(fid)["routed"]["said"], "routed to an issue (#101)")
 
     def test_a_publisher_that_cannot_label_still_opens_the_issue(self):
+        self.wants_off()
         self.refusals("x-quote", 6)
         self.tried_twice("f:refusals:x-quote:duplicate")
         self.live()
@@ -229,6 +258,7 @@ class Routed(EvolveCase):
         self.assertEqual(got[0]["issue"], 101)
 
     def test_under_dry_run_no_issue_is_opened_or_remembered(self):
+        self.wants_off()
         self.refusals("x-quote", 6)
         self.tried_twice("f:refusals:x-quote:duplicate")
         cfg = evolve.load_config()
@@ -243,12 +273,41 @@ class Routed(EvolveCase):
         self.tried_twice("f:refusals:brief:duplicate")
         self.refusals("x-quote", 6)
         self.tried_twice("f:refusals:x-quote:duplicate", events=(4, 5), gen=3)
-        cfg = evolve.load_config()
-        routes = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
-        self.assertEqual(sorted(r["to"] for r in routes), ["issue", "mind"])
-        for route in routes:
-            for word in ("STRANGER", "@somebody", "evil.example"):
-                self.assertNotIn(word, route["text"] + route["title"], route["family"])
+        for on, kinds in ((1, ["mind", "mind"]), (0, ["issue", "mind"])):
+            self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=on)
+            cfg = evolve.load_config()
+            routes = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
+            self.assertEqual(sorted(r["to"] for r in routes), kinds)
+            for route in routes:
+                for word in ("STRANGER", "@somebody", "evil.example"):
+                    self.assertNotIn(word, route["text"] + route["title"], route["family"])
+
+
+class FrozenDestination(unittest.TestCase):
+    """Where a fix that needs frozen paths goes (evolve_route.destination)."""
+
+    class Item:
+        kind = "refusals"
+
+        def __init__(self, verb):
+            self.check = {"kind": "refusals", "verb": verb, "rule": "duplicate"}
+
+    def test_the_mind_only_when_asked_and_never_for_the_fence(self):
+        tree = REPO
+        pats = evolve_route.patterns(tree)
+        item = self.Item("reply_x")
+        self.assertEqual(evolve_route.destination(item, tree, pats)[0], "issue")
+        self.assertEqual(evolve_route.destination(item, tree, pats, frozen_to_mind=True)[0], "mind")
+        with unittest.mock.patch.object(evolve_route, "code_paths", return_value=["bin/lib/frozen.py", "hands/x"]):
+            self.assertEqual(evolve_route.destination(item, tree, pats, frozen_to_mind=True)[0], "issue")
+
+    def test_a_skips_where_naming_the_fence_moltbook_or_no_path_is_not_for_the_mind(self):
+        for where in ("evals/frozen.txt", "the guard and .github/workflows/check.yml",
+                      "hands/lib/teeny_hands/moltbook/owed.py", "the frozen list", "secrets/teeny.env", ""):
+            self.assertTrue(evolve_route.names_fence(where), where)
+        for where in ("hands/lib/teeny_hands/x/", "hands/guard (frozen) and brain/CONTEXT.md (left out)",
+                      "hands/lib/teeny_hands/readcache.py"):
+            self.assertFalse(evolve_route.names_fence(where), where)
 
 
 class Families(unittest.TestCase):
