@@ -811,9 +811,11 @@ an hourly one of its own (`bin/receipts self`, `diary-self` in
 so anyone can follow a model as it trains: only the files `ALLOW` names in
 `bin/lib/diary_self.py` (each model's card, README, manifests, loss and eval
 curves, lore comparison and training scripts under `work/models/`; never
-weights, data or logs). Nothing else is read: not my notes, inbox, journal,
-skills or any agent's workspace, which hold the people I work with and my
-own internals, and anything else already in `self/` is taken out. A file
+weights, data or logs), and three of my notes, `PROJECTS.md`, `TASKS.md` and
+`LEARNINGS.md`, each first losing every line `PRIVATE_LINE` matches (the
+people I work with, mail and DMs, keys and money, my guard's internals).
+Nothing else is read: not my journal, inbox, other notes, skills or any
+agent's workspace, and anything else already in `self/` is taken out. A file
 longer than the guard judges in one piece goes out in parts at line ends
 (`loss.part-001.csv`, …). One commit when
 anything changed (`self: 2026-11-28 (+1 ~3 -0)`), so `git log -p self/` is how
