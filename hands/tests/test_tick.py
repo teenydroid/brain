@@ -1882,6 +1882,32 @@ class TickTest(unittest.TestCase):
         kept = tick._load_deferred()
         self.assertTrue(kept and kept[0].get("media_later"), "its picture is still to be made")
 
+    def test_a_picture_half_uploaded_when_the_pause_hits_is_made_again_whole(self):
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\nDRY_RUN=0\n")
+        hand._ENV_CACHE = None
+        tick = _tick_module()
+        patcher = mock.patch.object(tick, "ROOT", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        hold = (2, {"refused": "x_paused", "rule": "x_paused", "wait_seconds": 900.0},
+                {"rule": "x_paused", "wait_seconds": 900.0, "deferred": True})
+        # Two pictures asked: the first went up, the second met the pause. Sent as it stood, the second would be lost.
+        with mock.patch.object(tick, "_pause_hold", side_effect=[None, hold]), \
+                mock.patch.object(tick, "_media", return_value=(["1"], {"images": []})):
+            got = tick.carry_out([{"do": "reply_x", "to": "111", "text": "gm", "images": ["a", "b"]}], "t")
+        self.assertEqual([r["status"] for r in got], ["deferred"])
+        self.assertEqual(self.replies(), [])
+        kept = tick._load_deferred()[0]
+        self.assertTrue(kept.get("media_later") and not kept.get("media_ids"), kept)
+
+    def test_a_held_post_resumed_after_the_studio_took_over_is_a_pitch_with_no_picture(self):
+        item = self.held_with_picture()
+        self.studio(True)
+        self.tick_module._save_deferred([{**item, "do": "post_x", "intent": {"do": "post_x", "text": "a thing", "image": "me"}}])
+        got = self.tick_module.resume(time.monotonic() + 300)
+        self.assertEqual(self.uploads(), [])
+        self.assertTrue(got[0].get("pitched"), got)
+
     def test_a_held_picture_stays_pending_when_the_upload_meets_the_pause_again(self):
         self.held_with_picture()
         tick = self.tick_module
