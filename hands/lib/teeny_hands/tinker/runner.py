@@ -48,7 +48,8 @@ def train(ask: dict) -> dict:
                                             batch_size=int(ask["batch"]), train_on_what=TrainOnWhat.ALL_ASSISTANT_MESSAGES)
     config = sft.Config(log_path=ask["log"], model_name=ask["base"], recipe_name="teeny_hands_tinker", renderer_name=renderer,
                         dataset_builder=Files(common_config=common), learning_rate=float(ask["lr"]), lr_schedule="linear",
-                        num_epochs=int(ask["epochs"]), lora_rank=int(ask["rank"]), save_every=50, eval_every=25,
+                        num_epochs=int(ask["epochs"]), lora_rank=int(ask["rank"]), save_every=int(ask.get("save_every", 100)),
+                        eval_every=int(ask.get("save_every", 100)) // 2,
                         session_name=f"teeny-{ask['name']}", ttl_seconds=None)
     failed = None
     try:
@@ -62,7 +63,34 @@ def train(ask: dict) -> dict:
         if not answer.get("sampler_path"):
             raise RuntimeError(failed)
         answer["failed"] = failed
+    if ask.get("prune", True) and answer.get("sampler_path"):
+        answer["pruned"] = prune(Path(ask["log"]), answer["sampler_path"])
     return answer
+
+
+def prune(log: Path, keep: str) -> int:
+    """Deletes every checkpoint this run saved except KEEP, the one it picked:
+    the free tier holds only so many, and each is gigabytes. Answers how many
+    went; one that will not go is left, not fatal."""
+    import tinker  # noqa: PLC0415
+
+    rest = tinker.RestClient()
+    gone = 0
+    paths = set()
+    try:
+        for line in (log / "checkpoints.jsonl").read_text().splitlines():
+            if line.strip():
+                record = json.loads(line)
+                paths.update(record[k] for k in ("state_path", "sampler_path") if record.get(k))
+    except FileNotFoundError:
+        return 0
+    for path in sorted(paths - {keep}):
+        try:
+            rest.delete_checkpoint_from_tinker_path(path).result()
+            gone += 1
+        except Exception as exc:  # noqa: BLE001
+            print(f"could not delete {path}: {type(exc).__name__}", file=sys.stderr)
+    return gone
 
 
 def step_of(checkpoint: dict) -> int | None:

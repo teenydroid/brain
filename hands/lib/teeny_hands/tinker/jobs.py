@@ -365,7 +365,8 @@ def run() -> Json:
             _finish(row["id"], "error", "no checkpoint came back")
             _note(row, "error", "The run ended without a checkpoint I can sample.")
             raise hand.HandError("the run ended without a checkpoint")
-        result = {"steps": answer.get("steps"), "holdout": answer.get("holdout") or {}, "picked": answer.get("picked") or "final"}
+        result = {"steps": answer.get("steps"), "holdout": answer.get("holdout") or {}, "picked": answer.get("picked") or "final",
+                  "pruned": int(answer.get("pruned") or 0)}
         if answer.get("failed"):
             result["failed"] = _scrub(str(answer["failed"]), hand.setting("TINKER_API_KEY") or "")[:600]
         _finish(row["id"], "done", None, sampler_path=sampler, state_path=str(answer.get("state_path") or ""),

@@ -31,7 +31,7 @@ Run it from the repository root with your shell (exec) tool: `hands/tinker <verb
 | Verb | Kind | What it does |
 |---|---|---|
 | `train` | A | `{name, data, epochs?, lr?, rank?, batch?, base?}` on stdin. |
-| `run` | A | The oldest queued run, carried to the end: `runner.py train` with the key as the only secret in its environment, through the cookbook's supervised loop (linear schedule, a held-out evaluation every 25 steps, a checkpoint every 50), for at most `TINKER_RUN_SECS` (4 hours). |
+| `run` | A | The oldest queued run, carried to the end: `runner.py train` with the key as the only secret in its environment, through the cookbook's supervised loop (linear schedule, a held-out evaluation every 50 steps, a checkpoint every 100), for at most `TINKER_RUN_SECS` (4 hours). |
 | `sample` | A | `{job?, prompts, n?, max_tokens?, temperature?, system?}` on stdin: a finished run (by id or name), or the free base without `job`, answers 1 to 20 prompts, 1 to 4 times each. |
 | `draft` | A | `{spark` or `prompt, n?, pick?, hook?, temperature?}` on stdin: my tweet drafter. |
 | `status [--max N]` | R | Today's runs and sampled answers against their caps, whether paid bases are allowed, and the latest runs with their checkpoint and held-out loss. |
