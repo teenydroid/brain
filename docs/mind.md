@@ -87,8 +87,9 @@ gets `QUIET_WAKE_TOOL_CALLS` (10) tool calls instead of `max_iterations`
 (250). That's enough for the journal line and a slip or two, not for
 re-reading everything. The third quiet wake, told to start a project (its
 record's streak is reset to 0), keeps the full 250, and so does every wake
-with something owed or changed. A record that is missing, older than 15
-minutes or unreadable leaves the full budget: the guard only ever narrows.
+with something owed or changed. A record that is missing, unreadable or
+from an earlier wake leaves the full budget, and a wake the mind set itself
+(`teeny wake`) is never held: the guard only ever narrows.
 
 ## X replies
 

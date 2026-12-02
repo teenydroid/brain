@@ -35,8 +35,8 @@ const MAX_RUNS_KEPT = 4096;
  * keeps the agent's full budget.
  */
 export const QUIET_WAKE_TOOL_CALLS = 10;
-/** A digest record older than this was not written for this run (bin/reply-queue writes it as the run starts). */
-const DIGEST_FRESH_MS = 15 * 60_000;
+/** How the hourly wake's prompt starts (evals/cron.pinned.toml, jobs.mind). */
+export const HOURLY_WAKE_PROMPT = "You are awake. First, the inbox pass";
 
 /**
  * The memory tools teeny-cortexdb registers (agents/definitions.ts MEMORY_TOOLS): the keys each takes. A call
@@ -135,32 +135,31 @@ export class Guardrails {
   }
 
   /**
-   * before_prompt_build, after the wake block: a wake the digest called quiet and told to end (kind `quiet` with a
-   * streak above 0; the project wake's record is reset to 0) gets QUIET_WAKE_TOOL_CALLS. The record is
-   * state/wake/digest.json, which bin/reply-queue wrote a moment ago, outside the mind's home. Anything else (no
-   * record, an old one, one that cannot be read) leaves the full budget: this only ever narrows.
+   * before_prompt_build, after the wake block: an hourly wake the digest called quiet and told to end (kind `quiet`
+   * with a streak above 0; the project wake's record is reset to 0) gets QUIET_WAKE_TOOL_CALLS. The record is
+   * state/wake/digest.json, outside the mind's home, and counts only when this run's bin/reply-queue wrote it
+   * (`started`: when the hook began). A wake the mind set itself (`teeny wake`) has its own note as its prompt and work
+   * to do, so it is never held. Anything unclear leaves the full budget: this only ever narrows.
    */
-  wakeGiven(ctx: ToolContext): void {
+  wakeGiven(ctx: ToolContext, prompt: unknown, started: number): void {
     const agent = ctx.agentId ? this.policy.agents[ctx.agentId] : undefined;
     if (!agent || !this.policy.wakeContext?.agents.includes(agent.id)) return;
-    let rec: { kind?: unknown; quiet_streak?: unknown; at?: unknown };
+    // Both ids: the tool hook may carry a run id this hook did not, or the other way round.
+    const keys = [ctx.runId, ctx.sessionKey].filter((id): id is string => Boolean(id)).map((id) => `${agent.id}|${id}`);
+    for (const key of keys) this.budgets.delete(key);
+    if (typeof prompt !== "string" || !prompt.includes(HOURLY_WAKE_PROMPT)) return;
+    let rec: { kind?: unknown; quiet_streak?: unknown; at?: unknown } | null;
     try {
       rec = JSON.parse(readFileSync(join(this.policy.stateDir, "wake", "digest.json"), "utf8")) as typeof rec;
     } catch {
       return;
     }
-    const now = (this.deps.now ?? Date.now)();
-    const fresh = typeof rec.at === "number" && Math.abs(now - rec.at * 1000) < DIGEST_FRESH_MS;
-    const key = this.runKeyOf(agent, ctx);
-    if (fresh && rec.kind === "quiet" && typeof rec.quiet_streak === "number" && rec.quiet_streak > 0) {
-      this.budgets.set(key, Math.min(QUIET_WAKE_TOOL_CALLS, agent.maxToolCalls));
-      if (this.budgets.size > MAX_RUNS_KEPT) {
-        const oldest = this.budgets.keys().next().value;
-        if (oldest !== undefined) this.budgets.delete(oldest);
-      }
-    } else {
-      this.budgets.delete(key);
-    }
+    if (typeof rec !== "object" || rec === null) return;
+    // One second of slack: `at` may be whole seconds.
+    if (typeof rec.at !== "number" || rec.at * 1000 < started - 1000) return;
+    if (rec.kind !== "quiet" || typeof rec.quiet_streak !== "number" || rec.quiet_streak <= 0) return;
+    for (const key of keys) this.budgets.set(key, Math.min(QUIET_WAKE_TOOL_CALLS, agent.maxToolCalls));
+    while (this.budgets.size > MAX_RUNS_KEPT) this.budgets.delete(this.budgets.keys().next().value as string);
   }
 
   /**
@@ -203,7 +202,7 @@ export class Guardrails {
   }
 
   /** Counts a tool call against its run; true when the run has spent its budget. */
-  private spent(agent: AgentPolicy, key: string): { used: number; over: boolean; budget: number; quiet: boolean } {
+  private spent(agent: AgentPolicy, key: string, sessionKey?: string): { used: number; over: boolean; budget: number; quiet: boolean } {
     const used = (this.runs.get(key) ?? 0) + 1;
     this.runs.delete(key);
     this.runs.set(key, used);
@@ -211,7 +210,7 @@ export class Guardrails {
       const oldest = this.runs.keys().next().value;
       if (oldest !== undefined) this.runs.delete(oldest);
     }
-    const quiet = this.budgets.get(key);
+    const quiet = this.budgets.get(key) ?? (sessionKey ? this.budgets.get(`${agent.id}|${sessionKey}`) : undefined);
     const budget = quiet ?? agent.maxToolCalls;
     return { used, over: used > budget, budget, quiet: quiet !== undefined };
   }
@@ -272,7 +271,7 @@ export class Guardrails {
     if (!agent) return refuse(`agent ${ctx.agentId ?? "(unknown)"} holds no tools`);
     const tool = event.toolName.toLowerCase();
     const runKey = this.runKeyOf(agent, ctx, event);
-    const budget = this.spent(agent, runKey);
+    const budget = this.spent(agent, runKey, ctx.sessionKey);
     if (budget.over) {
       return refuse(budget.quiet
         ? `this quiet wake has made its ${budget.budget} tool calls (nothing changed since your last wake); end the wake`
