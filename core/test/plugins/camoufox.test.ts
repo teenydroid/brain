@@ -109,6 +109,26 @@ describe("the camoufox tool", () => {
     expect(snap).toContain('[e1] input password "Password"');
   });
 
+  it("tells the driver which site the password belongs to, so it can check the frame it types into", async () => {
+    t.url = "https://huggingface.co/join";
+    await tool.run({ action: "type", ref: "e1", text: "{{keychain:huggingface.co}}" });
+    expect(t.calls.find((c) => c.op === "type")?.args.keychain_site).toBe("huggingface.co");
+    await tool.run({ action: "type", ref: "e2", text: "plain" });
+    expect(t.calls.filter((c) => c.op === "type")[1]?.args).not.toHaveProperty("keychain_site");
+  });
+
+  it("takes no explicit screenshot of a page a password was typed into, and still takes one elsewhere", async () => {
+    t.url = "https://huggingface.co/join";
+    expect((await tool.run({ action: "screenshot" })).ok).toBe(true);
+    await tool.run({ action: "type", ref: "e1", text: "{{keychain:huggingface.co}}" });
+    const r = await tool.run({ action: "screenshot" });
+    expect(r.ok).toBe(false);
+    expect(r.content.some((c) => c.type === "image")).toBe(false);
+    expect(textOf(r)).toMatch(/disabled on a page a password was typed into/);
+    t.url = "https://huggingface.co/other";
+    expect((await tool.run({ action: "screenshot" })).ok).toBe(true);
+  });
+
   it("refuses the keychain placeholder on another site's page, before asking the keychain", async () => {
     t.url = "https://evil.example/login";
     const r = await tool.run({ action: "type", ref: "e1", text: "{{keychain:huggingface.co}}" });
@@ -196,6 +216,39 @@ createInterface({ input: process.stdin }).on("line", (l) => {
     return f;
   };
 
+  it("fails a call at once when the driver cannot start, and waits for a killed driver to exit before starting the next", async () => {
+    const dead = new DriverProcess({ python: join(dir, "no-such-python"), script: "x", config: {}, idleMs: 60_000 });
+    const t0 = Date.now();
+    const r = await dead.call("url", {}, 30_000);
+    expect(r.ok).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    await dead.stop();
+
+    // The successor must start only after the first has exited.
+    const f = join(dir, "slow.mjs");
+    writeFileSync(
+      f,
+      `import { createInterface } from "node:readline";
+createInterface({ input: process.stdin }).on("line", (l) => {
+  const r = JSON.parse(l);
+  if (r.op === "hang") return;
+  if (r.op === "stop") process.exit(0);
+  process.stdout.write(JSON.stringify({ id: r.id, ok: true, pid: process.pid }) + "\\n");
+});`,
+    );
+    const d = new DriverProcess({ python: process.execPath, script: f, config: {}, idleMs: 60_000 });
+    try {
+      const first = await d.call("url");
+      await d.call("hang", {}, 50);
+      const second = await d.call("url");
+      expect(second.ok).toBe(true);
+      expect(second.pid).not.toBe(first.pid);
+      expect(() => process.kill(first.pid as number, 0)).toThrow(); // the killed one is gone before its successor answered
+    } finally {
+      await d.stop();
+    }
+  }, 120_000);
+
   it("answers calls in order, keeps the Gateway's secrets out of the browser's environment, and restarts after a hang", async () => {
     process.env.LOCAL_OPENAI_API_KEY = "model-key-never-for-the-browser";
     const d = new DriverProcess({ python: process.execPath, script: fake(), config: { profile_dir: "/p" }, idleMs: 60_000 });
@@ -234,6 +287,30 @@ print("ok")`);
     expect(out.trim()).toBe("ok");
   });
 
+  it("refuses a name that resolves to a private address, and keeps tab ids stable when a tab closes", () => {
+    const out = py(`
+fake = lambda addr: (lambda host, port: [(2, 1, 6, "", (addr, 0))])
+assert d.document_allowed("https://a.example/", [], fake("93.184.216.34"))
+for addr in ["127.0.0.1", "10.0.0.5", "169.254.169.254", "::1"]:
+    assert not d.document_allowed("https://a.example/", [], fake(addr)), addr
+def boom(host, port): raise OSError("no such host")
+assert not d.document_allowed("https://a.example/", [], boom)
+assert d.document_allowed("https://a.example/", [], None)
+class P:
+    def __init__(self): self.cb = {}
+    def on(self, ev, f): self.cb[ev] = f
+drv = d.Driver({})
+a, b, c = P(), P(), P()
+for p in (a, b, c): drv._adopt(p)
+assert [drv.tab_id(p) for p in (a, b, c)] == ["t1", "t2", "t3"]
+drv._forget(a)
+assert [drv.tab_id(p) for p in (b, c)] == ["t2", "t3"]
+n = P(); drv._adopt(n)
+assert drv.tab_id(n) == "t4"
+print("ok")`);
+    expect(out.trim()).toBe("ok");
+  });
+
   it("reads the proxy file into Playwright's setting, and nothing from an unset one", () => {
     const dir = mkdtempSync(join(tmpdir(), "camoufox-proxy-"));
     try {
@@ -244,6 +321,14 @@ print(d.read_proxy(${JSON.stringify(join(dir, "p"))}))
 print(d.read_proxy(${JSON.stringify(join(dir, "u"))}), d.read_proxy(None), d.read_proxy("/nonexistent"))`);
       expect(out).toContain("{'server': 'http://proxy.example:8080', 'username': 'us@er', 'password': 'p:ss'}");
       expect(out).toContain("None None None");
+      // A configured URL that cannot be used is an error, never a silent direct connection, and the error never carries the URL.
+      writeFileSync(join(dir, "bad"), "http://user:s3cret@nohost-noport\n");
+      const bad = py(`
+try:
+    d.read_proxy(${JSON.stringify(join(dir, "bad"))})
+except ValueError as e:
+    print("raised", "s3cret" not in str(e))`);
+      expect(bad.trim()).toBe("raised True");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

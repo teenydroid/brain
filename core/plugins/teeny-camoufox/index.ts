@@ -252,11 +252,13 @@ export class CamoufoxTool {
       case "type": {
         if (!ref || typeof params.text !== "string") return text(false, "type needs ref and text");
         let typed = params.text;
+        let keychainSite: string | undefined;
         const sites = [...typed.matchAll(PLACEHOLDER)].map((m) => (m[1] as string).toLowerCase());
         if (sites.length > 0) {
           if (!this.config.keychainFill) return text(false, "this browser has no keychain");
           if (new Set(sites).size !== 1) return text(false, "one keychain site per call");
           const site = sites[0] as string;
+          keychainSite = site;
           let host: string;
           try {
             const u = new URL(liveUrl);
@@ -279,7 +281,7 @@ export class CamoufoxTool {
           while (this.passwordPages.size > PASSWORD_PAGES_KEPT) this.passwordPages.delete(this.passwordPages.values().next().value as string);
           typed = typed.replace(PLACEHOLDER, () => secret);
         }
-        answer = await t.call("type", { ref, text: typed, submit: params.submit === true });
+        answer = await t.call("type", { ref, text: typed, submit: params.submit === true, ...(keychainSite ? { keychain_site: keychainSite } : {}) });
         break;
       }
       case "select":
@@ -300,6 +302,8 @@ export class CamoufoxTool {
         answer = await t.call("back");
         break;
       case "screenshot": {
+        // The pixels of a page a password was typed into may show it; mask() cannot reach an image.
+        if (this.passwordPages.has(pageKey(liveUrl))) return text(false, "screenshots are disabled on a page a password was typed into");
         const a = await t.call("screenshot", {}, 30_000);
         if (!a.ok || typeof a.png !== "string") return text(false, `screenshot failed: ${a.error ?? "no reason"}`);
         return { ok: true, content: [{ type: "text", text: `tab on ${String(a.url ?? "")}` }, { type: "image", data: a.png, mimeType: "image/png" }] };

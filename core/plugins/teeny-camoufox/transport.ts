@@ -33,6 +33,8 @@ export class DriverProcess implements Transport {
   private queue: Promise<unknown> = Promise.resolve();
   private idle: NodeJS.Timeout | undefined;
   private fresh = false;
+  /** Settles when a driver that was killed or told to stop has exited: a replacement must not open its profile before. */
+  private dying: Promise<void> | undefined;
 
   constructor(private readonly spec: DriverSpec) {}
 
@@ -69,22 +71,37 @@ export class DriverProcess implements Transport {
       if (line.trim()) last = line.trim().slice(0, 300);
     });
     child.on("exit", (code) => {
-      if (this.child === child) this.child = undefined;
-      // Only this process's calls: a killed driver's late exit must not fail a call already on its successor.
-      for (const [id, w] of this.waiting) {
-        if (w.child !== child) continue;
-        clearTimeout(w.timer);
-        w.resolve({ ok: false, error: `the Camoufox driver stopped (exit ${code ?? "signal"})` });
-        this.waiting.delete(id);
-      }
+      this.fail(child, `the Camoufox driver stopped (exit ${code ?? "signal"})`);
       if (code) this.spec.log?.(`teeny-camoufox: the driver exited with ${code}: ${last}`);
     });
-    child.on("error", (e) => this.spec.log?.(`teeny-camoufox: the driver did not start: ${e.message}`));
+    // A driver that cannot start (a missing or non-executable interpreter) may never emit `exit`: fail its calls now.
+    child.on("error", (e) => {
+      this.spec.log?.(`teeny-camoufox: the driver did not start: ${e.message}`);
+      this.fail(child, "the Camoufox driver did not start");
+    });
+    // Python closing its stdin mid-write is an error on the stream, not a throw: one failed call, not a dead Gateway.
+    child.stdin.on("error", (e) => {
+      this.spec.log?.(`teeny-camoufox: the driver's input failed: ${e.message}`);
+      this.fail(child, "the Camoufox driver's input closed");
+    });
     return child;
   }
 
-  private send(op: string, args: Record<string, unknown>, timeoutMs: number): Promise<Answer> {
+  /** Forget `child` and answer every call waiting on it with `error`. Only this process's calls: a late exit must not fail a call on its successor. */
+  private fail(child: ChildProcessWithoutNullStreams, error: string): void {
+    if (this.child === child) this.child = undefined;
+    for (const [id, w] of this.waiting) {
+      if (w.child !== child) continue;
+      clearTimeout(w.timer);
+      w.resolve({ ok: false, error });
+      this.waiting.delete(id);
+    }
+  }
+
+  private async send(op: string, args: Record<string, unknown>, timeoutMs: number): Promise<Answer> {
     if (this.idle) clearTimeout(this.idle);
+    // The old Firefox may still hold the profile: wait for the killed or stopping driver to be gone.
+    while (this.dying) await this.dying;
     const child = this.ensure();
     const limit = timeoutMs + (this.fresh ? START_GRACE_MS : 0);
     this.fresh = false;
@@ -93,22 +110,43 @@ export class DriverProcess implements Transport {
       const timer = setTimeout(() => {
         this.waiting.delete(id);
         if (this.child === child) this.child = undefined;
+        this.reap(child);
         child.kill("SIGKILL");
         resolve({ ok: false, error: `the browser took longer than ${Math.round(limit / 1000)}s; it was restarted, and the page must be opened again` });
       }, limit);
       this.waiting.set(id, { resolve, timer, child });
-      child.stdin.write(`${JSON.stringify({ ...args, id, op })}\n`);
+      try {
+        child.stdin.write(`${JSON.stringify({ ...args, id, op })}\n`);
+      } catch {
+        this.fail(child, "the Camoufox driver's input closed");
+      }
     }).finally(() => {
       this.idle = setTimeout(() => void this.stop(), this.spec.idleMs);
       this.idle.unref();
     });
   }
 
+  /** Until `child` has exited, no replacement may start. */
+  private reap(child: ChildProcessWithoutNullStreams): Promise<void> {
+    if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+    const gone = new Promise<void>((r) => {
+      const done = (): void => r();
+      child.once("exit", done);
+      child.once("error", done);
+    }).then(() => {
+      if (this.dying === gone) this.dying = undefined;
+    });
+    this.dying = gone;
+    return gone;
+  }
+
   async stop(): Promise<void> {
     if (this.idle) clearTimeout(this.idle);
     const child = this.child;
     if (!child) return;
-    const exited = new Promise<void>((r) => child.once("exit", () => r()));
+    // Not offered to a new call while it closes: that call waits for the exit instead.
+    this.child = undefined;
+    const exited = this.reap(child);
     try {
       child.stdin.write(`${JSON.stringify({ id: 0, op: "stop" })}\n`);
       child.stdin.end();

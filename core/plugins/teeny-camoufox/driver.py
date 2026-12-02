@@ -21,6 +21,7 @@ import base64
 import ipaddress
 import json
 import os
+import socket
 import sys
 import time
 from urllib.parse import urlsplit
@@ -108,8 +109,21 @@ class DenyList:
         return self.hosts
 
 
-def document_allowed(url: str, deny: list[str] | None) -> bool:
-    """May a page or frame load `url`: public https not on the deny list; about:, data: and blob: frames too."""
+def resolves_public(host: str, resolve=socket.getaddrinfo) -> bool:
+    """True when every address `host` resolves to is public. A name that does not resolve is refused."""
+    try:
+        infos = resolve(host.strip("[]"), None)
+    except OSError:
+        return False
+    addrs = {i[4][0].split("%", 1)[0] for i in infos}
+    return bool(addrs) and not any(private_host(a) for a in addrs)
+
+
+def document_allowed(url: str, deny: list[str] | None, resolve=None) -> bool:
+    """May a page or frame load `url`: public https not on the deny list; about:, data: and blob: frames too.
+
+    With `resolve` (a getaddrinfo), the name must also resolve only to public addresses, so a public-looking name
+    cannot point the browser at the box's own network. Behind a proxy the proxy resolves, so the caller leaves it off."""
     scheme = url.split(":", 1)[0].lower()
     if scheme in ("about", "data", "blob"):
         return True
@@ -122,7 +136,9 @@ def document_allowed(url: str, deny: list[str] | None) -> bool:
     host = parts.hostname or ""
     if parts.scheme != "https" or not host or parts.username or parts.password:
         return False
-    return not private_host(host) and not on_list(host, deny)
+    if private_host(host) or on_list(host, deny):
+        return False
+    return resolve is None or resolves_public(host, resolve)
 
 
 def read_proxy(path: str | None) -> dict | None:
@@ -138,7 +154,8 @@ def read_proxy(path: str | None) -> dict | None:
         return None
     p = urlsplit(raw)
     if not p.hostname or not p.port:
-        return None
+        # Never fall back to a direct connection on a bad setting, and never put the URL (it may hold a password) in the error.
+        raise ValueError("the configured proxy URL needs a host and a port")
     out = {"server": f"{p.scheme or 'http'}://{p.hostname}:{p.port}"}
     if p.username:
         from urllib.parse import unquote
@@ -168,6 +185,9 @@ class Driver:
         self.context = None
         self.pages: list = []
         self.active = None
+        self.proxied = False
+        self.tab_ids: dict = {}  # page -> "tN", fixed when the page is adopted, so closing a tab renumbers nothing
+        self.tab_seq = 0
         self.refs: dict[str, int] = {}  # ref -> index of its frame in page.frames at snapshot time
 
     # --- the browser ---------------------------------------------------------------------------
@@ -187,6 +207,7 @@ class Driver:
         )
         if self.config.get("executable_path"):
             options["executable_path"] = self.config["executable_path"]
+        self.proxied = bool(proxy)
         if proxy:
             options["proxy"] = proxy
             if self.config.get("geoip_db"):
@@ -198,23 +219,31 @@ class Driver:
         self.context = self.manager.__enter__()
         self.context.route("**/*", self._route)
         self.context.on("page", self._adopt)
-        self.pages = [p for p in self.context.pages]
+        self.pages = []
+        for p in self.context.pages:
+            self._adopt(p)
         self.active = self.pages[-1] if self.pages else None
 
     def _route(self, route):
         req = route.request
-        if req.resource_type == "document" and not document_allowed(req.url, self.deny.current()):
+        if req.resource_type == "document" and not self._allowed(req.url):
             route.abort("blockedbyclient")
         else:
             route.continue_()
 
+    def _allowed(self, url: str) -> bool:
+        return document_allowed(url, self.deny.current(), None if self.proxied else socket.getaddrinfo)
+
     def _adopt(self, page):
         # A popup (a sign-in window, a link with target=_blank) becomes the tab the next call works on.
+        self.tab_seq += 1
+        self.tab_ids[page] = f"t{self.tab_seq}"
         self.pages.append(page)
         self.active = page
         page.on("close", lambda p=page: self._forget(p))
 
     def _forget(self, page):
+        self.tab_ids.pop(page, None)
         if page in self.pages:
             self.pages.remove(page)
         if self.active is page:
@@ -246,16 +275,19 @@ class Driver:
         return {"url": p.url, "title": title}
 
     def tab_id(self, page) -> str:
-        return f"t{self.pages.index(page) + 1}" if page in self.pages else "t?"
+        return self.tab_ids.get(page, "t?")
 
-    def locate(self, ref: str):
+    def frame_of(self, ref: str):
         if ref not in self.refs:
             raise ValueError(f"no element {ref} in the last snapshot: take a snapshot")
         frames = self.page().frames
         i = self.refs[ref]
         if i >= len(frames):
             raise ValueError(f"the frame of {ref} is gone: take a snapshot")
-        return frames[i].locator(f'[data-teeny-ref="{ref}"]').first
+        return frames[i]
+
+    def locate(self, ref: str):
+        return self.frame_of(ref).locator(f'[data-teeny-ref="{ref}"]').first
 
     def settle(self):
         try:
@@ -292,7 +324,7 @@ class Driver:
             if len(elements) >= MAX_ELEMENTS:
                 break
             try:
-                if i > 0 and not document_allowed(frame.url, self.deny.current()):
+                if i > 0 and not self._allowed(frame.url):
                     continue
                 got = frame.evaluate(SNAPSHOT_SCRIPT, n)
             except Exception:
@@ -317,6 +349,15 @@ class Driver:
         return self.where()
 
     def op_type(self, a):
+        site = a.get("keychain_site")
+        if site:
+            # A password goes only into a frame of the site it belongs to, checked here, at the point of typing:
+            # the page may embed another site's frame, and the plugin sees only the top-level URL.
+            frame = self.frame_of(a["ref"])
+            for url in (self.page().url, frame.url):
+                host = (urlsplit(url).hostname or "").lower().rstrip(".")
+                if urlsplit(url).scheme != "https" or not (host == site or host.endswith("." + site)):
+                    raise ValueError("the keychain password is typed only into a frame of its own site")
         el = self.locate(a["ref"])
         el.click(timeout=10000)
         if a.get("clear", True):
