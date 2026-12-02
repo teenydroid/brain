@@ -3793,11 +3793,12 @@ evidence; a goal never shown solved fails at its deadline.
 
 | Verb | | Does |
 |---|---|---|
-| `propose [--source S]` | A | `{instruction, component, channel, family, deadline_days, check: {kind, params}, step?, first?, why?}`. Refused (`rule`): `check_kind` for an unknown kind, `check_params` for a parameter the kind does not take or a bad value, `invalid` for any other field, `duplicate` for a near-duplicate of an open goal or of any goal proposed in the last 30 days, `too_many_open` at 5 open goals. Records whether the goal is `novel` (not a near-duplicate of any goal solved before) and its family's `p_hat` then. The one goals verb a playbook may output (`VERB_OUTPUTS` in `bin/lib/playbook.py`). |
+| `propose [--source S]` | A | `{instruction, component, channel, family, deadline_days, check: {kind, params}, step?, first?, why?}`. Refused (`rule`): `check_kind` for an unknown kind, `check_params` for a parameter the kind does not take or a bad value, `invalid` for any other field, `duplicate` for a near-duplicate of an open goal or of any goal proposed in the last 30 days, `repeat_of_failed` for the check of a goal that failed at the same target (what it measures and its threshold both equal), however long ago, `income_first` for a goal that is not a `wallet_inflow` check when it would bring the open goals to 3 with none on income, `too_many_open` at 5 open goals. Records whether the goal is `novel` (not a near-duplicate of any goal solved before) and its family's `p_hat` then. The one goals verb a playbook may output (`VERB_OUTPUTS` in `bin/lib/playbook.py`). |
 | `check` | J | Every open goal against its check: `solved` when it passes, `failed` when its deadline has passed and it does not, else still `open`, with the evidence. Only an open row moves, so a second run changes nothing. Each move is one `self · goal` stimulus. `bin/goals-check`, the pinned `goals-check` job (hourly, at :35). |
 | `list [--status S] [--limit N]` | R | The goals, newest first, with `open` and `max_open`. |
 | `rank` | R | The open goals by score, every family's numbers, `new_family` (what an untried family scores) and `world` (W and J from `hands/world report` when that hand is there, else `available: false`). |
 | `annecs` | R | ANNECS, the goals it counts, and the archive. |
+| `room` | R | How many goals the daily `goals` playbook may still set: `open`, `target` (3), `room` and `income_open`, while fewer than 3 are open; at 3 or more only a `why`, which `bin/act` reads as an empty required input and skips the run before the model turn. |
 
 **Near-duplicates.** Two goals are the same when their instructions share
 60% of their words (Jaccard, after lowercasing, dropping filler words and
@@ -3831,7 +3832,7 @@ many goals were solved there and the best one, by quality
 (`(1 − p̂ at proposal) · E[ΔJ] · first`). `empty` lists the niches never
 solved.
 
-The playbook `goals` (weekly) is its caller. It writes only `state/hands.db`
+The playbook `goals` (daily, one goal a run while fewer than 3 are open, an income goal first) is its caller. It writes only `state/hands.db`
 and tells nobody, so `DRY_RUN` does not apply.
 
 ## `ladder`: the autonomy ladder Teeny reads, and its fence proposals
