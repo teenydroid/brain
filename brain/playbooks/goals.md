@@ -49,7 +49,7 @@ Set exactly one goal this run. It needs a check frozen code can read on its own 
 
 While `income_open` is false, this goal is on income: a `wallet_inflow` check, such as the first USDC someone pays for a thing you made. `hands/goals` refuses any other goal that would fill the last slot with no income goal open.
 
-Once an income goal is open, keep an X growth goal open too: when `open` holds none, set at least one X growth goal, a number you can read yourself, such as followers from `stats` or originals a day. Never reuse the wording of a goal in `failed`: say what you will do differently. `hands/goals` refuses a failed goal's check at the same target, however long ago it failed.
+Once an income goal is open, keep an X growth goal open too: when no goal in `open` is an X growth goal, set one, a number you can read yourself, such as followers from `stats` or originals a day. Never reuse the wording of a goal in `failed`: say what you will do differently. `hands/goals` refuses a failed goal's check at the same target, however long ago it failed.
 
 What you set here is public: that night's diary page lists the week's goals and the verdicts the checks reached since last week, word for word from the ledger, and it can be published. Write the instruction so a stranger reading the page understands it.
 

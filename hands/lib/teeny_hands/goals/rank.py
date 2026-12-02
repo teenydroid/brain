@@ -74,8 +74,12 @@ def jaccard(a: Iterable[str], b: Iterable[str]) -> float:
 
 
 def subject(kind: str, params: Mapping[str, Any]) -> str:
-    """The check without its threshold: what it measures."""
+    """The check without its threshold: what it measures. A `pr_merged`
+    check with no author measures GITHUB_USER's pull requests, so it reads
+    as that author, the same as one that names it."""
     spec = checks.KINDS[kind]
+    if kind == "pr_merged" and not params.get("author"):
+        params = {**params, "author": checks.github_user()}
     rest = {k: (v.lower() if isinstance(v, str) else v) for k, v in params.items() if k != spec.threshold}
     return kind + json.dumps(rest, sort_keys=True)
 

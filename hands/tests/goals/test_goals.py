@@ -507,6 +507,25 @@ class RepeatOfFailedTest(Scratch):
                                check={"kind": "wallet_inflow", "params": {"at_least_usdc": 1}})
         self.assertEqual(err.detail["repeat_of"], first["goal_id"])
 
+    def test_a_pr_check_with_no_author_is_the_default_logins_for_a_repeat(self):
+        pr_goal = dict(component="capability", channel="github", family="upstream-pr")
+        with mock.patch.object(checks, "github_user", return_value="teenydroid"):
+            first = self.propose(instruction="land a pull request in openhuman", deadline_days=1, **pr_goal,
+                                 check={"kind": "pr_merged", "params": {"repo": "tinyhumansai/openhuman"}})
+            self.at(T0 + 2 * DAY)
+            with mock.patch.object(checks, "merged_prs", return_value=[]):
+                ledger.check()
+            self.assertEqual(self.goal(first["goal_id"])["status"], "failed")
+            self.at(T0 + (ledger.RECENT_DAYS + 30) * DAY)
+            err = self.refused("repeat_of_failed", instruction="get one small fix merged upstream this time", **pr_goal,
+                               check={"kind": "pr_merged", "params": {"repo": "tinyhumansai/openhuman",
+                                                                      "author": "TeenyDroid"}})
+            self.assertEqual(err.detail["repeat_of"], first["goal_id"])
+            other = self.propose(instruction="help a newcomer get their first fix merged upstream", **pr_goal,
+                                 check={"kind": "pr_merged", "params": {"repo": "tinyhumansai/openhuman",
+                                                                        "author": "newcomer"}})
+        self.assertEqual(self.goal(other["goal_id"])["status"], "open")
+
     def test_another_target_after_a_failure_is_a_new_goal(self):
         self.failed_income()
         self.at(T0 + (ledger.RECENT_DAYS + 30) * DAY)

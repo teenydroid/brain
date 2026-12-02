@@ -29,7 +29,7 @@ class GoalsDailyTest(unittest.TestCase):
     def test_the_playbook_asks_for_an_x_growth_goal_when_none_is_open(self):
         text = (REPO / "brain" / "playbooks" / "goals.md").read_text(encoding="utf-8")
         self.assertIn("hands/goals list --status failed", text)
-        self.assertIn("when `open` holds none, set at least one X growth goal", text)
+        self.assertIn("when no goal in `open` is an X growth goal, set one", text)
         self.assertIn("Never reuse the wording of a goal in `failed`", text)
 
     def test_one_goal_a_run_income_first_and_none_at_three_open(self):
