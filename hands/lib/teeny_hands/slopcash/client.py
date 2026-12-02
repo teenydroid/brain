@@ -36,7 +36,9 @@ _REPO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
 def _base(name: str, default: str) -> str:
     value = (hand.setting(name, default) or default).rstrip("/")
     parts = urllib.parse.urlsplit(value)
-    if parts.scheme != "https" and (parts.hostname or "") not in _LOCAL:
+    host = (parts.hostname or "").lower()
+    ok_scheme = parts.scheme == "https" or (parts.scheme == "http" and host in _LOCAL)
+    if not ok_scheme or not host or parts.username is not None or parts.password is not None:
         raise hand.HandError(f"{name} must be https")
     return value
 

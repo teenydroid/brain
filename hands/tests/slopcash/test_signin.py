@@ -102,6 +102,18 @@ class SignInTest(Scratch):
         self.failed()
         self.assertEqual(self.idp.requests("POST", "/v1/oauth/poll"), [])
 
+    def test_base_and_authorization_urls_reject_non_http_empty_host_userinfo_and_del(self):
+        from teeny_hands import hand
+        from teeny_hands.slopcash import client, signin
+
+        for bad in ("ftp://localhost:8080", "file://localhost/etc/passwd", "https://", "https://user:pass@slop.cash"):
+            self.configure(SLOPCASH_API_BASE=bad)
+            with self.assertRaises(hand.HandError, msg=bad):
+                client.api_base()
+        for bad in ("https://", "https://slop.cash@evil.example/oauth", "https://identity.slop.cash/auth\x7f"):
+            with self.assertRaises(hand.HandError, msg=bad):
+                signin._shown(bad)
+
     def test_nothing_secret_is_written_to_disk(self):
         self.signin()
         self.sign_in()
