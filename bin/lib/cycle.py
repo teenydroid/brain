@@ -56,6 +56,12 @@ IMPL_MAX = int(os.environ.get("CYCLE_IMPL_MAX", "5"))
 IMPL_PARALLEL = int(os.environ.get("CYCLE_IMPL_PARALLEL", "2"))
 # How long a person has to claim an issue before my agents take it.
 CLAIM_HOURS = {"good first issue": 72, "default": 24}
+# An issue from an earlier cycle's file stage counts its window in whole cycles: one filed by
+# 2026-12-01's run is open to my agents at 2026-12-02's. Its clock alone would make it wait a
+# second day: the file stage runs after the audit, so at the next run's implement stage it is a
+# few minutes short of 24 hours (#781). The clock still has to show all but this much, so a run
+# that filed late (resumed in the evening, say) doesn't hand its issues over hours later.
+CLAIM_SLACK_HOURS = 6
 CLAIM_DAYS = 7  # a claim with no pull request lapses after this
 
 STAGES = ("gather", "audit", "synthesize", "file", "implement")
@@ -220,8 +226,26 @@ _CLAIM = re.compile(r"\b(?:i'?ll|i will|let me|i'?m|i am|can i|could i|may i)\b.
                     r"\b(?:take|taking|work|working|pick|grab|do|handle|tackle)\b|\bclaim", re.IGNORECASE)
 
 
-def claimable(issue: Json, now: float, me: str) -> str | None:
-    """Why my agents must leave `issue` alone, or None when they may take it."""
+def _cycle_of(labels: set[Any]) -> str | None:
+    for name in labels:
+        m = re.fullmatch(r"cycle:(\d{4}-\d{2}-\d{2})", str(name or ""))
+        if m:
+            return m.group(1)
+    return None
+
+
+def _days_between(earlier: str, later: str) -> int | None:
+    from datetime import date
+    try:
+        return (date.fromisoformat(later) - date.fromisoformat(earlier)).days
+    except ValueError:
+        return None
+
+
+def claimable(issue: Json, now: float, me: str, today: str | None = None) -> str | None:
+    """Why my agents must leave `issue` alone, or None when they may take it. `today` is
+    the running cycle's date; with it, an issue labelled with its own cycle's date counts
+    its claim window in cycles (CLAIM_SLACK_HOURS)."""
     labels = {l.get("name") for l in issue.get("labels") or []}
     if "evolve:frozen" in labels:
         return "frozen"
@@ -229,7 +253,12 @@ def claimable(issue: Json, now: float, me: str) -> str | None:
         return "assigned"
     created = _iso(issue.get("createdAt"))
     window = CLAIM_HOURS["good first issue" if "good first issue" in labels else "default"]
-    if created is None or now - created < window * 3600:
+    filed_in = _cycle_of(labels)
+    cycles = _days_between(filed_in, today) if filed_in and today else None
+    if cycles is not None:
+        if created is None or cycles * 24 < window or now - created < (window - CLAIM_SLACK_HOURS) * 3600:
+            return "in its claim window"
+    elif created is None or now - created < window * 3600:
         return "in its claim window"
     for c in issue.get("comments") or []:
         who = (c.get("author") or {}).get("login", "")
@@ -270,7 +299,8 @@ def implement_one(issue: Json, day: Path, ctx: Json) -> Json:
                                   "title,body,comments,labels,assignees,createdAt,closedByPullRequestsReferences,state"]))
     if fresh.get("state") != "OPEN":
         return {"issue": n, "outcome": "no_pr", "why": "the issue is closed"}
-    why = claimable({**fresh, "number": n}, ctx["now"], os.environ.get("GITHUB_USER", "teenydroid")) or (
+    why = claimable({**fresh, "number": n}, ctx["now"], os.environ.get("GITHUB_USER", "teenydroid"),
+                    ctx.get("date")) or (
         "a pull request is open" if linked_prs(ctx["gh"], n) else None)
     if why:
         return {"issue": n, "outcome": "no_pr", "why": why}
@@ -313,7 +343,7 @@ def stage_implement(day: Path, date: str, ctx: Json) -> None:
                         or "[]")
     take, left = [], []
     for issue in sorted(issues, key=lambda i: i["number"]):
-        why = claimable(issue, ctx["now"], me) or ("a pull request is open" if linked_prs(gh, issue["number"])
+        why = claimable(issue, ctx["now"], me, ctx.get("date")) or ("a pull request is open" if linked_prs(gh, issue["number"])
                                                     else None)
         (left if why else take).append({"issue": issue["number"], "why": why} if why else issue)
     take = take[:IMPL_MAX]
@@ -348,7 +378,7 @@ def run(date: str, only: str | None = None, dry_run: bool = False, claude: Claud
         return {"ok": True, "skipped": "state/cycles/STOP is present"}
     day = CYCLES / date
     day.mkdir(parents=True, exist_ok=True)
-    ctx = {"claude": claude, "gh": gh, "dry_run": dry_run, "now": time.time() if now is None else now}
+    ctx = {"claude": claude, "gh": gh, "dry_run": dry_run, "now": time.time() if now is None else now, "date": date}
     done = []
     for stage in STAGES:
         if only and stage != only:

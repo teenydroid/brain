@@ -280,6 +280,16 @@ class FileTest(unittest.TestCase):
         self.assertIn("pick any of them up", tracking_body)
         self.assertTrue(all("--milestone" in c for c in creates))
 
+    def test_at_most_two_frozen_items_are_filed_a_cycle(self):
+        # #781: the prompt asked for two, and a plan filed three (#765, #766, #767).
+        gh = FakeGh()
+        frozen = [item(title=f"Change the doctor's check number {n}", files=["bin/doctor"]) for n in ("one", "two", "three")]
+        out = self.file({"items": [frozen[0], item(), frozen[1], frozen[2]]}, gh)
+        self.assertEqual([i["title"] for i in out["issues"]], [frozen[0]["title"], item()["title"], frozen[1]["title"]])
+        self.assertEqual(sum(1 for i in out["issues"] if i["frozen"]), 2)
+        self.assertTrue(any(frozen[2]["title"] in p for p in out["problems"]))
+        self.assertNotIn(frozen[2]["title"], json.dumps(gh.calls))
+
     def test_a_private_item_is_refused_whole_and_never_sent(self):
         gh = FakeGh()
         leak = item(title="Thank someone@example.com", problem="they asked")
@@ -348,6 +358,34 @@ class ClaimTest(unittest.TestCase):
         self.assertEqual(cycle.claimable(gfi, self.at("2026-11-29T00:00:00Z"), "teenydroid"),
                          "in its claim window")
         self.assertIsNone(cycle.claimable(gfi, self.at("2026-11-30T01:00:00Z"), "teenydroid"))
+
+    def test_an_issue_from_yesterdays_cycle_is_taken_at_todays_though_its_clock_is_short(self):
+        # #781: filed after the audit at 06:40, so at the next run's implement stage it is 23h50m old.
+        filed = self.issue(labels=[{"name": "evolve:cycle"}, {"name": "cycle:2026-11-27"}],
+                           createdAt="2026-11-27T06:40:00Z")
+        now = self.at("2026-11-28T06:30:00Z")
+        self.assertEqual(cycle.claimable(filed, now, "teenydroid"), "in its claim window")  # by the clock alone
+        self.assertIsNone(cycle.claimable(filed, now, "teenydroid", "2026-11-28"))
+        # the same day's run, or a good first issue before its third cycle, still waits
+        self.assertEqual(cycle.claimable(filed, now, "teenydroid", "2026-11-27"), "in its claim window")
+        gfi = self.issue(labels=[{"name": "good first issue"}, {"name": "cycle:2026-11-27"}],
+                         createdAt="2026-11-27T06:40:00Z")
+        self.assertEqual(cycle.claimable(gfi, self.at("2026-11-29T06:30:00Z"), "t", "2026-11-29"), "in its claim window")
+        self.assertIsNone(cycle.claimable(gfi, self.at("2026-11-30T06:30:00Z"), "t", "2026-11-30"))
+
+    def test_an_issue_a_late_run_filed_still_gets_most_of_its_window(self):
+        late = self.issue(labels=[{"name": "cycle:2026-11-27"}], createdAt="2026-11-27T22:00:00Z")
+        self.assertEqual(cycle.claimable(late, self.at("2026-11-28T06:30:00Z"), "t", "2026-11-28"), "in its claim window")
+        self.assertIsNone(cycle.claimable(late, self.at("2026-11-28T16:30:00Z"), "t", "2026-11-28"))
+
+    def test_the_implement_stage_counts_the_window_in_cycles(self):
+        filed = self.issue(labels=[{"name": "evolve:cycle"}, {"name": "cycle:2026-11-27"}],
+                           createdAt="2026-11-27T06:40:00Z")
+        gh = FakeGh({"issue list": json.dumps([filed])})
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = {"gh": gh, "now": self.at("2026-11-28T06:30:00Z"), "date": "2026-11-28", "dry_run": True}
+            cycle.stage_implement(Path(tmp), "2026-11-28", ctx)
+            self.assertEqual(json.loads((Path(tmp) / "implemented.dry.json").read_text())["would_take"], [9])
 
     def test_a_person_claiming_it_keeps_my_agents_off(self):
         claimed = self.issue(comments=[{"author": {"login": "someone"}, "body": "I'll take this one!",
