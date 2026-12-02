@@ -2,7 +2,9 @@
 
 The programs Teeny acts through. Each hand is one outside capability (X,
 GitHub, mail, the wallet, the browser's task queue, image and video makers,
-read-only feeds) and the only holder of that capability's secret. Every hard
+read-only feeds) and the only holder of that capability's secret: a hand reads
+only the keys [`evals/hand-keys.toml`](../evals/hand-keys.toml) grants it, and
+a new hand reads none until a person grants it one there. Every hard
 rule (the content filter, pacing gaps, spend caps, `DRY_RUN`) is enforced
 inside the hand, in the same call that acts, never in a prompt. A model's text
 reaches the world only as a draft handed to a hand

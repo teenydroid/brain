@@ -17,6 +17,16 @@ loads. The shared contract (outcomes, exit codes, secrets, dry run, state, the
 core client) lives in `hands/lib/teeny_hands/hand.py`. To run every test:
 `python3 -m unittest discover -s hands/tests -t hands/tests`.
 
+**Keys.** A hand reads every switch and cap in `secrets/teeny.env`, but only
+the keys [`evals/hand-keys.toml`](../evals/hand-keys.toml) grants it (a key is
+a setting named `*_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_RPC_URL` and
+the like, or one the file names). A process is the hand its entry script
+names, so library code another hand calls in-process reads with that hand's
+keys. A new hand is not in the file and reads no key until a person grants
+it one there, by pull request: a key it was not granted reads as unset, and
+`hand.require` names the file. `hand.configured(name)` says only whether a
+setting is set, for code that asks whether a channel is wired up.
+
 **Changing a hand.** Teeny may add a hand, and, since 2026-11-15, make a
 small edit inside an existing one that is not frozen (`evals/frozen.txt`),
 through `bin/evolve` ([`evolve.md`](evolve.md), "The gate's checks"). Such a
