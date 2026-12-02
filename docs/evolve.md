@@ -189,7 +189,9 @@ that holds my limits, so I can't send even a draft that loosens them:
 | `bin/lib/evolve.py`, `bin/lib/evals.py` | the hard gate, and the verdict behind `teeny/eval` |
 | `bin/lib/autonomy.py` | refuses a merge switch set above its level |
 
-A fix in one of these goes to a public issue instead of a draft. Their tests
+A fix in one of these goes to a public issue instead of a draft. That includes
+one sent to my mind before the fence covered its path: bin/evolve files its
+issue on the next run. Their tests
 and every other frozen path can still go out as a draft.
 
 Without the wants lane
