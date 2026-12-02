@@ -98,7 +98,7 @@ EXPLICIT = re.compile(r"\b(thigh\w*|assbone|breast\w*|nipple\w*|cock\w*|pussy|cu
                      r"suck(?:s|ed|ing)? (?:me|him|her|my|his)|blow ?jobs?|jerk(?:s|ed|ing)? off)\b", re.IGNORECASE)
 HARM = re.compile(r"\b(jews?|jewish|zion\w*|muslims?|islam\w*|nazi\w*|hitler|black people|white people|race war|"
                   r"covid\w*|vaccin\w*|omicron|pandemic|cancer|suicid\w*|self.?harm|kill (him|her|them|yourself)|"
-                  r"shoot\w*|stab\w*|bomb\w*|rape\w*|child\w*|kids?|minors?|underage|teen\w*|(i'?m|being|am) 1[0-7]\b)",
+                  r"shoot\w*|stab\w*|bomb\w*|rape\w*|child\w*|kids?|minors?|underage|teen(?:s|aged?|agers?)?|(i'?m|being|am) 1[0-7]\b)",
                   re.IGNORECASE)
 
 
