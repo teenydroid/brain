@@ -800,11 +800,20 @@ them.
   and names any other `operator-*.md` there as not from the operator,
   without quoting it. The prompt names that block as the one voice it takes
   instructions from. The mind's own notes for the operator go in
-  `notes/outbox/` (issue #725).
+  `notes/outbox/` (issue #725). Each gets an id, `out-<n>`, the first time
+  code sees it (`bin/lib/outbox.py`, kept in `state/broker/outbox.json`, outside
+  the mind's home; names and times only, never a note's text). `bin/broker
+  outbox` lists them with their ids for the operator, and an operator note
+  with a line `re: out-<n>` (`deploy/tell.sh --mind "re: out-3 ..."`) marks
+  that note answered. The wake digest names every one still in the outbox
+  with no answer after 2 days, without making the wake non-quiet: only the
+  operator can answer it.
 - **The tick**: the intent `hand_to_mind` leaves `notes/inbox/tick-*.md`, at
   most 12 a day, framed as Teeny's own thought and never as an instruction,
   and an ask in the ledger (source `tick`) whose outcome comes back to a later
-  beat as a `hand · outcome`.
+  beat as a `hand · outcome`. Until then every beat lists it under "Asks
+  waiting" (`teeny_hands.beat_asks`), across thread blocks, so the beat never
+  hands the same thing over twice.
   Text a stranger got into a beat can therefore not arrive as the
   operator's voice. The beat's `propose_change` leaves
   `notes/inbox/self-<stamp>.md` (`hands/requests self`, after the guard and
