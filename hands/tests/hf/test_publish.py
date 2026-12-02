@@ -4,7 +4,6 @@ own environment. Every refusal leaves Hugging Face untouched."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from unittest import mock
@@ -12,7 +11,7 @@ from unittest import mock
 from .support import CARD, SECRET, TOKEN, Scratch, safetensors
 
 from teeny_hands import hand  # noqa: E402
-from teeny_hands.hf import release  # noqa: E402
+from teeny_hands.hf import bundle, release  # noqa: E402
 from teeny_hands.tinker import jobs  # noqa: E402
 
 
@@ -397,7 +396,7 @@ class AdapterTest(Scratch):
         if exported:
             conn.execute("INSERT INTO tinker_runs VALUES (7, 'done', 'tinker://run-7/sampler_weights/000250')")
             conn.execute("INSERT INTO tinker_exports (run_id, sha256) VALUES (7, ?)",
-                         (hashlib.sha256(weights.read_bytes()).hexdigest(),))
+                         (bundle.adapter_digest(folder),))
         conn.close()
         return folder
 
@@ -430,6 +429,13 @@ class AdapterTest(Scratch):
     def test_other_weights_than_the_exported_file_are_not_published(self):
         folder = self.adapter()
         (folder / "adapter_model.safetensors").write_bytes(safetensors({"lora_A": [64, 32]}))
+        code, out, asked = self.go()
+        self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "adapter", [], []))
+
+    def test_a_config_changed_after_the_export_is_not_published(self):
+        folder = self.adapter()
+        path = folder / "adapter_config.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"lora_alpha": 0}))
         code, out, asked = self.go()
         self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "adapter", [], []))
 

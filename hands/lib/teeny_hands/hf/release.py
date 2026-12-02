@@ -12,7 +12,6 @@ told to the mind, so a post can point at the exact weights.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -294,12 +293,8 @@ def adapter_run(staged: Path, run_id: int) -> str:
         conn.close()
     if row is None:
         raise hand.Refused(f"Tinker run #{run_id} has no export; nothing was published", rule="adapter")
-    digest = hashlib.sha256()
-    with open(staged / bundle.ADAPTER, "rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            digest.update(chunk)
-    if digest.hexdigest() != row["sha256"]:
-        raise hand.Refused(f"{bundle.ADAPTER} is not the file exported from Tinker run #{run_id}; nothing was published",
+    if bundle.adapter_digest(staged) != row["sha256"]:
+        raise hand.Refused(f"{bundle.ADAPTER} is not the adapter (weights and config) exported from Tinker run #{run_id}; nothing was published",
                            rule="adapter")
     return row["sampler_path"]
 

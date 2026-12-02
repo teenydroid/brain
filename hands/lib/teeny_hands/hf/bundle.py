@@ -13,6 +13,7 @@ no remote code), so "download me" works for anyone without running my code.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -45,6 +46,22 @@ MANIFEST = "MANIFEST.json"
 MODEL_TYPES = frozenset({"gpt2", "llama"})
 #: A LoRA adapter: these two files instead of a whole model's weights and config.
 ADAPTER, ADAPTER_CONFIG = "adapter_model.safetensors", "adapter_config.json"
+
+
+def adapter_digest(folder: Path) -> str:
+    """One SHA-256 over an adapter's config and weights, so a changed
+    lora_alpha is as much a different adapter as changed weights."""
+    digest = hashlib.sha256()
+    for name in (ADAPTER_CONFIG, ADAPTER):
+        size = 0
+        with open(folder / name, "rb") as fh:
+            while chunk := fh.read(1024 * 1024):
+                size += len(chunk)
+                digest.update(chunk)
+        digest.update(f"|{name}:{size}|".encode())
+    return digest.hexdigest()
+
+
 DEFAULT_ADAPTER_BASES = "thinkingmachines/Inkling-2-Mini"
 #: Tensor dtypes a safetensors header may name.
 DTYPES = {"F64": 8, "F32": 4, "F16": 2, "BF16": 2, "I64": 8, "I32": 4, "I16": 2, "I8": 1, "U8": 1, "BOOL": 1}

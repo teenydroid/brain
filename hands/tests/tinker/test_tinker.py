@@ -5,7 +5,6 @@ reaches Tinker."""
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import io
 import json
 import os
@@ -19,6 +18,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 
 from teeny_hands import hand  # noqa: E402
+from teeny_hands.hf import bundle  # noqa: E402
 from teeny_hands.tinker import cli, jobs  # noqa: E402
 
 KEY = "tml-FAKEkeyFAKEkeyFAKEkeyFAKEkeyFAKEkey0000"
@@ -262,7 +262,7 @@ class ExportTest(Scratch):
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(self.child.calls[-1]["input"])["state"], "tinker://run-1/weights/final")
         folder = self.home / "work" / "models" / "embryo-v2"
-        self.assertEqual(hashlib.sha256((folder / "adapter_model.safetensors").read_bytes()).hexdigest(), out["sha256"])
+        self.assertEqual(bundle.adapter_digest(folder), out["sha256"])
         self.assertEqual(json.loads((folder / "adapter_config.json").read_text())["base_model_name_or_path"],
                          "thinkingmachines/Inkling-2-Mini")
         self.assertEqual(self.leaked(), [])
@@ -275,6 +275,14 @@ class ExportTest(Scratch):
         code, out = self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})
         self.assertEqual((code, out["rule"]), (2, "path"))
         self.assertFalse(target.exists())
+
+    def test_a_file_where_the_folder_belongs_is_kept_not_replaced(self):
+        models = self.home / "work" / "models"
+        models.mkdir(parents=True)
+        (models / "embryo-v2").write_text("mine")
+        code, out = self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})
+        self.assertEqual((code, out["rule"]), (2, "path"))
+        self.assertEqual((models / "embryo-v2").read_text(), "mine")
 
     def test_a_run_whose_training_weights_are_gone_is_refused(self):
         conn = jobs._db()

@@ -14,7 +14,6 @@ scrubbed of it before it is stored or shown.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -63,7 +62,7 @@ CREATE TABLE IF NOT EXISTS tinker_exports (
   at REAL NOT NULL,
   run_id INTEGER NOT NULL,
   dir TEXT NOT NULL,
-  sha256 TEXT NOT NULL           -- of adapter_model.safetensors; hands/hf publishes no other file
+  sha256 TEXT NOT NULL           -- bundle.adapter_digest: the adapter config and weights, the only files hands/hf publishes
 );
 CREATE TABLE IF NOT EXISTS tinker_samples (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -419,9 +418,12 @@ def export(body: Any) -> Json:
             said["base_model_name_or_path"] = row["base"].split(":", 1)[0]
             config.write_text(json.dumps(said, indent=2) + "\n", encoding="utf-8")
             params, _ = bundle.safetensors_params(weights)
+            target = mind_home.home() / "work" / "models" / name
+            if target.is_symlink() or (target.exists() and not target.is_dir()):
+                # mind_home.ensure would unlink it to make a folder; never over a file already there.
+                raise hand.Refused(f"work/models/{name} is already something other than a folder; pick another dir", rule="path")
             mind_home.ensure("work", "models", name)
             fd = bundle.open_path(["work", "models", name])
-            digest = hashlib.sha256()
             try:
                 for path in (config, weights):
                     # Never over a file already there, and never through a link.
@@ -429,8 +431,7 @@ def export(body: Any) -> Json:
                     with open(path, "rb") as src, os.fdopen(dest, "wb") as sink:
                         while chunk := src.read(1024 * 1024):
                             sink.write(chunk)
-                            if path is weights:
-                                digest.update(chunk)
+                digest = bundle.adapter_digest(out)
             except FileExistsError:
                 raise hand.Refused(f"work/models/{name}/ already holds an adapter; pick another dir", rule="path") from None
             finally:
@@ -440,10 +441,10 @@ def export(body: Any) -> Json:
         conn = _db()
         try:
             conn.execute("INSERT INTO tinker_exports (at, run_id, dir, sha256) VALUES (?, ?, ?, ?)",
-                         (hand.now(), job, name, digest.hexdigest()))
+                         (hand.now(), job, name, digest))
         finally:
             conn.close()
-    return {"run": job, "dir": f"work/models/{name}", "params": params, "sha256": digest.hexdigest()}
+    return {"run": job, "dir": f"work/models/{name}", "params": params, "sha256": digest}
 
 
 def _note(row: Json, status: str, text: str) -> None:
