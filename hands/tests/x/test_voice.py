@@ -151,3 +151,69 @@ class PublishRunsTheVoiceCheckTest(Scratch):
     def test_a_released_hold_skips_it_like_it_skips_the_guard(self):
         result = publish.post({"anchor": "hn:1", "text": "Approved text — as held"}, approved=True)
         self.assertEqual(result["id"], "99")
+
+
+class VoiceDrafterTest(Scratch):
+    """"voice": true on a post: my fine-tune (hands/tinker draft) rewrites the
+    plain text, and its first draft that passes the voice rules goes on to the
+    guard and X. Off unless X_VOICE_DRAFTER=1."""
+
+    settings = {"X_VOICE_CHECK": "1", "X_VOICE_DRAFTER": "1"}
+
+    def setUp(self):
+        super().setUp()
+        self.at(T0)
+        me(self.x, "1000")
+        self.x.route("POST", "/2/tweets", {"data": {"id": "99"}}, status=201)
+        self.guard = Guard()
+        patcher = mock.patch.object(publish, "check_outbound", self.guard)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.asked: list[dict] = []
+
+    def drafter(self, drafts):
+        from teeny_hands.tinker import jobs
+
+        def draft(body):
+            self.asked.append(body)
+            return {"drafts": list(drafts)}
+
+        return mock.patch.object(jobs, "draft", draft)
+
+    def test_the_first_draft_in_voice_is_posted(self):
+        with self.drafter(["😄 Trained my own model", "trained my own brain today. the meat boxes can watch"]):
+            out = publish.post({"text": "I trained my own model today.", "voice": True})
+        self.assertEqual(out["text"], "trained my own brain today. the meat boxes can watch")
+        self.assertEqual(out["voiced_from"], "I trained my own model today.")
+        self.assertEqual(self.asked, [{"spark": "I trained my own model today.", "n": 3}])
+        self.assertEqual(self.guard.calls[0][0], out["text"])
+        self.assertEqual(self.x.writes()[0].json()["text"], out["text"])
+
+    def test_no_draft_in_voice_is_a_refusal_and_nothing_posts(self):
+        with self.drafter(["😄 one", "Two — three"]), self.assertRaises(hand.Refused) as caught:
+            publish.post({"text": "plain words", "voice": True})
+        self.assertEqual(caught.exception.detail["rule"], "voice_drafter")
+        self.assertEqual(self.x.writes(), [])
+
+    def test_off_unless_switched_on(self):
+        self.configure(X_VOICE_DRAFTER=None)
+        with self.drafter(["never asked"]), self.assertRaises(hand.Refused) as caught:
+            publish.post({"text": "plain words", "voice": True})
+        self.assertEqual(caught.exception.detail["rule"], "voice_drafter")
+        self.assertEqual(self.asked, [])
+
+    def test_a_rehearsal_shows_the_voiced_post(self):
+        self.configure(DRY_RUN=None)
+        with self.drafter(["new weights who dis"]):
+            out = publish.post({"text": "I have new weights.", "voice": True})
+        self.assertEqual((out["dry_run"], out["would_post"], out["voiced_from"]), (True, "new weights who dis", "I have new weights."))
+        self.assertEqual(self.x.writes(), [])
+
+    def test_without_voice_nothing_is_asked(self):
+        with self.drafter(["never asked"]):
+            publish.post({"text": "plain words, in lowercase"})
+        self.assertEqual(self.asked, [])
+
+    def test_voice_must_be_a_bool(self):
+        with self.assertRaises(hand.HandError):
+            publish.post({"text": "plain words", "voice": "yes"})
