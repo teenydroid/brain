@@ -183,12 +183,29 @@ def attempts(entries: Mapping[str, Json], item: Any) -> list[Json]:
     return sorted(out, key=lambda e: (str(e.get("at") or ""), e.get("gen") or 0, e.get("cand") or 0))
 
 
-def hurt_by(entry: Mapping[str, Any], spans: Iterable[int]) -> str | None:
-    """The horizon key (`outcome_<n>d`) at which a merged ENTRY scored
-    `hurt`, or None. A hurt the volume-aware comparison then called no worse
-    (evolve_worse: the count rose with the activity it is a share of, as
-    g21c1's and g24c1's holds did with GitHub writes) does not count."""
+#: What one candidate touched (its patch on record), or None when there is
+#: none: evolve passes `_patch_paths`.
+Touched = Callable[[Mapping[str, Any]], "list[str] | None"]
+
+
+def words_only(paths: Iterable[str] | None) -> bool:
+    """Whether a change of PATHS is prompt-level: only Markdown under brain/
+    or docs/ (prompts, playbooks, skills, docs). A change with no patch on
+    record (one merged before patches were kept) counts as one."""
+    paths = list(paths or [])
+    return all(p.endswith(".md") and p.startswith(("brain/", "docs/")) for p in paths)
+
+
+def hurt_by(entry: Mapping[str, Any], spans: Iterable[int], touched: Touched | None = None) -> str | None:
+    """The horizon key (`outcome_<n>d`) at which a merged, prompt-level ENTRY
+    scored `hurt`, or None. A hurt the volume-aware comparison then called no
+    worse (evolve_worse: the count rose with the activity it is a share of,
+    as g21c1's and g24c1's holds did with GitHub writes) does not count, nor
+    does one of a candidate that changed code (TOUCHED: what its patch
+    touched): a hand edit that hurt says nothing about prompt rules."""
     if not entry.get("merged_at"):
+        return None
+    if touched is not None and not words_only(touched(entry)):
         return None
     for days in evolve_outcomes.spans_of(entry, spans):
         got = entry.get(evolve_outcomes.key(days))
@@ -198,7 +215,8 @@ def hurt_by(entry: Mapping[str, Any], spans: Iterable[int]) -> str | None:
     return None
 
 
-def decide(entries: Mapping[str, Json], item: Any, after: int, spans: Iterable[int]) -> Json | None:
+def decide(entries: Mapping[str, Json], item: Any, after: int, spans: Iterable[int],
+           touched: Touched | None = None) -> Json | None:
     """Why ITEM goes to code, or None while prompts may still fix it. A
     prompt-level fix on its family that merged and scored `hurt` sends it
     at once (2026-12-02: g16c3 scored hurt on 2026-11-20, and two more
@@ -210,7 +228,7 @@ def decide(entries: Mapping[str, Json], item: Any, after: int, spans: Iterable[i
     if getattr(item, "cause", None):
         return {"family": family_of(item.check), "tried": len(tried), "why": item.cause}
     spans = tuple(spans)
-    hurt = [(e, hurt_by(e, spans)) for e in tried]
+    hurt = [(e, hurt_by(e, spans, touched)) for e in tried]
     hurt = [(e, k) for e, k in hurt if k]
     if hurt:
         e, k = hurt[-1]
@@ -416,7 +434,7 @@ def route(family: str, items: list[Any], tried: list[Json], tree: Path, pats: Se
 
 def routes(entries: Mapping[str, Json], findings: Sequence[Any], after: int, spans: Iterable[int], tree: Path,
            frozen_to_mind: bool = False, frozen_to_draft: bool | Callable[[str], bool] = False,
-           pats: Sequence[str] | None = None) -> list[Json]:
+           pats: Sequence[str] | None = None, touched: Touched | None = None) -> list[Json]:
     """Every routed family among FINDINGS, with its destination and brief
     (FROZEN_TO_MIND, FROZEN_TO_DRAFT: `destination`; the latter may be asked
     per family, so one whose drafts were given up falls back). PATS: the
@@ -425,7 +443,7 @@ def routes(entries: Mapping[str, Json], findings: Sequence[Any], after: int, spa
     pats = patterns(tree) if pats is None else pats
     grouped: dict[str, list[Any]] = {}
     for f in findings:
-        if decide(entries, f, after, spans) is not None:
+        if decide(entries, f, after, spans, touched) is not None:
             grouped.setdefault(family_of(f.check) or f.id, []).append(f)
     out = []
     for family, items in grouped.items():

@@ -118,7 +118,11 @@ def sends(db: eo._Db, surface: str | None, since: float, until: float) -> int | 
             extra = f" AND {where}" if where and "status" in cols else ""
             rows = db.rows(f"SELECT count(*) FROM {table} WHERE {column} >= ? AND {column} < ?{extra}",
                            (since, until))
-            n += int(rows[0][0]) if rows else 0
+            if not rows:
+                # count(*) always answers one row: none is a query that failed
+                # (`_Db.rows` swallows the error), never zero sends.
+                return None
+            n += int(rows[0][0])
     return n
 
 
@@ -210,6 +214,13 @@ def reaches(check: Mapping[str, Any], reach: Any) -> tuple[bool, str]:
     if getattr(reach, "every", False):
         return True, "its reach is not known narrower than every job"
     kind = check.get("kind")
+    if kind == "refusals" and not check.get(VERB) and not check.get(PLAYBOOK):
+        # Every beat's and every playbook's refusals by the rule: only a
+        # change every speaking job reads (a prompt file) reaches all of them.
+        # A playbook's own change is judged on its own playbook's refusals.
+        broad = bool(getattr(reach, "prompt", False))
+        return broad, ("a prompt file every speaking job reads reaches them all" if broad else
+                       "a rule counted across every beat and playbook needs a change that reaches them all")
     if kind == "refusals" and check.get(VERB):
         job = "bin/tick"
     elif kind in ("refusals", "act_failed", "hand_used") and check.get(PLAYBOOK):

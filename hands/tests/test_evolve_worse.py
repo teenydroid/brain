@@ -101,9 +101,9 @@ class WorseCase(EvolveCase):
             return 0, {"ok": True, "text": body["text"]}
         raise AssertionError(f"unexpected hand call: {name} {args}")
 
-    def merge(self, cid, at, patch=None, check=None, gen=16, cand=3):
+    def merge(self, cid, at, patch=None, check=None, gen=16, cand=3, sha="0" * 40):
         entry = {"id": cid, "gen": gen, "cand": cand, "parent": "main", "verdict": "opened", "gate": {"ok": True},
-                 "title": f"{cid}: a rule", "pr_number": 300 + gen, "merged_at": evolve.iso(at), "merge_sha": "0" * 40}
+                 "title": f"{cid}: a rule", "pr_number": 300 + gen, "merged_at": evolve.iso(at), "merge_sha": sha}
         if check is not None:
             entry["check"] = check
         if patch is not None:
@@ -114,6 +114,20 @@ class WorseCase(EvolveCase):
 
     def now(self, at):
         os.environ["EVOLVE_NOW"] = str(at)
+
+    def landed(self, path="brain/playbooks/brief.md", line="One more line a change of mine added."):
+        """A commit on this class's scratch main that adds LINE to PATH, so a
+        revert of it really opens (its main is put back after the test)."""
+        main = git("--git-dir", str(self.src), "rev-parse", "main").strip()
+        self.addCleanup(git, "--git-dir", str(self.src), "update-ref", "refs/heads/main", main)
+        tree = self.worktree(f"land-{len(self._testMethodName)}")
+        target = tree / path
+        target.write_text(target.read_text() + f"\n{line}\n")
+        git("-C", str(tree), "add", path)
+        git("-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", "land")
+        sha = git("-C", str(tree), "rev-parse", "HEAD").strip()
+        git("--git-dir", str(self.src), "update-ref", "refs/heads/main", sha)
+        return sha
 
     def beats(self, start, span, n, verb, refusals, rule="duplicate"):
         """N beats spread over SPAN from START, each one `verb` intent; the
@@ -172,12 +186,15 @@ class RefusalSpike(WorseCase):
 
     def test_more_upvotes_refused_at_the_same_rate_is_volume_not_harm(self):
         """The 2026-11-29 backlog shape: everything rose together."""
-        self.beats(self.M, 19 * HOUR, 6100, "upvote_moltbook", 61)
+        self.beats(self.M, 19 * HOUR, 1830, "upvote_moltbook", 61)  # 61 of 1,830: 7 of 210's share
         os.environ["DRY_RUN"] = "1"
         out, rec = self.watched("g16c3")
         self.assertNotIn("reverted", out)
         (got,) = rec["checks"]["refusals"]
-        self.assertEqual(got["after"], 61)
+        self.assertEqual((got["after"], got["before"]), (61, 7))
+        self.assertLess(got["p"], 0.01)  # the count alone is a spike
+        self.assertEqual((got["per_intent"]["before"], got["per_intent"]["after"]),
+                         ({"events": 7, "of": 210}, {"events": 61, "of": 1830}))
         self.assertFalse(got["spike"])
         self.assertFalse(got["per_intent"]["worse"])
 
@@ -214,7 +231,8 @@ class HurtReverts(WorseCase):
 
     def test_a_hurt_its_share_agrees_with_reverts_it_and_hands_the_cause_to_the_mind(self):
         self.live()
-        self.merge("g20c1", self.M, patch=patch_of("brain/playbooks/brief.md"), check=self.CHECK, gen=20, cand=1)
+        self.merge("g20c1", self.M, patch=patch_of("brain/playbooks/brief.md"), check=self.CHECK, gen=20, cand=1,
+                   sha=self.landed())
         self.runs("brief", self.M - 2 * DAY, 2 * DAY, 20, 2)
         self.runs("brief", self.M, 2 * DAY, 20, 15)
         out = evolve.watch(evolve.load_config(), publisher=self.pub)
@@ -225,6 +243,8 @@ class HurtReverts(WorseCase):
         self.assertTrue(worse["worse"])
         self.assertTrue(worse["reaches"])
         self.assertEqual((worse["before"], worse["after"]), ({"events": 2, "of": 20}, {"events": 15, "of": 20}))
+        (pr,) = self.pub.prs
+        self.assertEqual(pr["branch"], "teeny/revert-gen-20-c1")
         (issue,) = self.pub.issues
         for part in ("**Its own check**", "scored hurt at 2 days", "15 of 20", "2 of 20", "`hands/brief`",
                      "my mind gets it as an ask"):
@@ -246,6 +266,87 @@ class HurtReverts(WorseCase):
         self.assertNotIn("worse", again)
         self.assertEqual(len(self.pub.issues), 1)
         self.assertEqual(len(sqlite3.connect(self.ledger.db).execute("SELECT * FROM build_requests").fetchall()), 1)
+
+    def test_a_revert_github_refused_is_tried_again_until_it_opens(self):
+        """Marked done on a failed push, a corroborated verdict was lost: its
+        horizon was already scored, so no later watch saw it again."""
+        self.live()
+        self.merge("g20c1", self.M, patch=patch_of("brain/playbooks/brief.md"), check=self.CHECK, gen=20, cand=1)
+        self.runs("brief", self.M - 2 * DAY, 2 * DAY, 20, 2)
+        self.runs("brief", self.M, 2 * DAY, 20, 15)
+        out = evolve.watch(evolve.load_config(), publisher=self.pub)  # merge_sha 000...: the revert cannot open
+        self.assertEqual(out["worse"], [{"id": "g20c1", "days": 2, "pending": True}])
+        state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g20c1"]
+        self.assertFalse(state.get("reverted"))
+        self.assertEqual(state["worse_pending"]["tries"], 1)
+        self.assertNotIn("cause_pending", state)
+        self.assertEqual(self.hands, [], "no cause is sent before the change is undone")
+        evolve.record({"id": "g20c1", "merge_sha": self.landed()})
+        self.now(T0 + HOUR)
+        again = evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertEqual(again["worse"], [{"id": "g20c1", "days": 2, "reverted": True}])
+        self.assertEqual(len(self.pub.prs), 1)
+        self.assertEqual(len(self.pub.issues), 1)  # the same issue, not a second
+        state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g20c1"]
+        self.assertTrue(state["reverted"])
+        self.assertEqual(state["cause"]["filed"], "w:f:refusals:brief:duplicate")
+        self.now(T0 + 2 * HOUR)
+        self.assertNotIn("worse", evolve.watch(evolve.load_config(), publisher=self.pub))
+        self.assertEqual(len(self.pub.prs), 1)
+
+    def test_a_live_watch_with_no_publisher_still_files_the_causes_issue(self):
+        """The CLI passes no publisher: revert() made its own, the cause's
+        issue then said dry_run on a live box."""
+        self.live()
+        self.config(EVOLVE=1, EVOLVE_PROBES=0, WANTS=0, EVOLVE_FROZEN_PRS_PER_DAY=0)
+        check = {"kind": "refusals", "rule": "duplicate", "playbook": "x-quote", "direction": "fall"}
+        self.merge("g24c2", self.M, patch=patch_of("brain/playbooks/x-quote.md"), check=check, gen=24, cand=2,
+                   sha=self.landed("brain/playbooks/x-quote.md"))
+        self.runs("x-quote", self.M - 2 * DAY, 2 * DAY, 20, 2)
+        self.runs("x-quote", self.M, 2 * DAY, 20, 15)
+        pub = FakePublisher()
+        with unittest.mock.patch.object(evolve, "HandsPublisher", return_value=pub):
+            out = evolve.watch(evolve.load_config())
+        self.assertEqual(out["worse"], [{"id": "g24c2", "days": 2, "reverted": True}])
+        self.assertEqual(len(pub.prs), 1)
+        titles = [i["title"] for i in pub.issues]
+        self.assertEqual(len(titles), 2, titles)
+        self.assertIn("`refusals:x:duplicate`", titles[1])
+        state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g24c2"]
+        self.assertNotIn("cause_pending", state)
+        self.assertEqual(state["cause"]["issue"], 102)
+
+    def test_a_cause_whose_draft_waits_is_sent_on_a_later_watch(self):
+        """The day's draft was spent by another family: the cause waits, and
+        goes as a draft the next day, without a second revert."""
+        self.live()
+        check = {"kind": "refusals", "rule": "duplicate", "playbook": "x-quote", "direction": "fall"}
+        self.merge("g24c2", self.M, patch=patch_of("brain/playbooks/x-quote.md"), check=check, gen=24, cand=2,
+                   sha=self.landed("brain/playbooks/x-quote.md"))
+        self.runs("x-quote", self.M - 2 * DAY, 2 * DAY, 20, 2)
+        self.runs("x-quote", self.M, 2 * DAY, 20, 15)
+        with open(evolve.routed_log(), "a") as fh:
+            fh.write(json.dumps({"family": "refusals:other:duplicate", "to": "draft", "pr": 40,
+                                 "at": evolve.iso(T0 - HOUR)}) + "\n")
+        (self.props / "fix-refusals-x-duplicate.json").write_text(json.dumps({
+            "title": "The x hand answers a repeat as already done", "why": "My ledgers count repeat refusals.",
+            "edits": FrozenFix.GOOD}))
+        pub = DraftPublisher()
+        proposer = evolve.FileProposer(self.props)
+        out = evolve.watch(evolve.load_config(), publisher=pub, proposer=proposer)
+        self.assertTrue(out["worse"][0]["reverted"])
+        state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g24c2"]
+        self.assertIn("is spent today", state["cause"]["waiting"])
+        self.assertEqual(state["cause_pending"]["tries"], 1)
+        self.now(T0 + DAY)
+        later = evolve.watch(evolve.load_config(), publisher=pub, proposer=proposer)
+        self.assertNotIn("worse", later)
+        self.assertEqual(len(pub.prs), 1, "the change is not reverted twice")
+        (draft,) = pub.drafts
+        self.assertEqual(draft["branch"], "teeny/frozen-evolve-refusals-x-duplicate")
+        state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g24c2"]
+        self.assertNotIn("cause_pending", state)
+        self.assertEqual(state["cause"]["pr"], 51)
 
     def test_g21c1_holds_that_rose_with_github_writes_are_recorded_hurt_and_left_alone(self):
         check = {"kind": "guard_holds", "surface": "github", "category": "links", "direction": "fall"}
@@ -357,6 +458,22 @@ class Shares(unittest.TestCase):
         self.assertTrue(evolve_worse.reaches({"kind": "guard_holds", "surface": "github"}, book)[0])
         self.assertFalse(evolve_worse.reaches({"kind": "guard_holds"}, self.Reach())[0])
         self.assertTrue(evolve_worse.reaches(beat, self.Reach(every=True))[0])
+        # A rule counted across every beat and playbook: only a change every
+        # speaking job reads reaches all of it, never one playbook's change.
+        anywhere = {"kind": "refusals", "rule": "duplicate"}
+        self.assertFalse(evolve_worse.reaches(anywhere, book)[0])
+        self.assertTrue(evolve_worse.reaches(anywhere, prompt)[0])
+
+    def test_a_send_count_that_failed_is_unknown_never_zero(self):
+        class Broken:
+            def columns(self, table):
+                return {"at", "status"}
+
+            def rows(self, sql, params=()):
+                return []  # what _Db.rows answers when SQLite errs
+
+        self.assertIsNone(evolve_worse.sends(Broken(), "github", 0, 1))
+        self.assertIsNone(evolve_worse.sends(Broken(), None, 0, 1))
 
     def test_said_is_counts_only(self):
         got = {"worse": True, "per": "runs of the playbook", "before": {"events": 1, "of": 9},
@@ -372,12 +489,17 @@ class FrozenFix(RoutedCase):
     FID = "f:refusals:x-quote:duplicate"
     SLUG = "refusals-x-duplicate"
 
-    def hurt_once(self, worse=None):
+    def hurt_once(self, worse=None, touched=None):
         ref = {**self.finding(self.FID).ref(), "events": 5}
         outcome = {"verdict": "hurt", "before": 2, "after": 9, **({"worse": worse} if worse is not None else {})}
-        evolve.record({"id": "g16c3", "gen": 16, "cand": 3, "verdict": "opened", "learning": ref,
-                       "check": ref["check"], "title": "never upvote twice", "pr_number": 362,
-                       "merged_at": evolve.iso(T0 - 5 * DAY), "outcome_2d": outcome, "at": evolve.iso(T0 - 6 * DAY)})
+        entry = {"id": "g16c3", "gen": 16, "cand": 3, "verdict": "opened", "learning": ref,
+                 "check": ref["check"], "title": "never upvote twice", "pr_number": 362,
+                 "merged_at": evolve.iso(T0 - 5 * DAY), "outcome_2d": outcome, "at": evolve.iso(T0 - 6 * DAY)}
+        if touched:
+            (evolve.evolve_dir() / "16").mkdir(parents=True, exist_ok=True)
+            (evolve.evolve_dir() / "16" / "cand-3.patch").write_text(patch_of(*touched))
+            entry["patch"] = "16/cand-3.patch"
+        evolve.record(entry)
 
     def fix(self, edits, title="The x hand answers a repeat as already done", skip=None):
         body = {"skip": skip} if skip else {"title": title, "edits": edits,
@@ -399,6 +521,25 @@ class FrozenFix(RoutedCase):
         self.assertEqual(self.state(self.FID), "routed")
         why = evolve_route.decide(self.entries(), self.finding(self.FID), 2, (2, 7))["why"]
         self.assertIn("g16c3, a prompt-level fix on its family, merged and scored hurt (2d)", why)
+
+    def test_a_hurt_candidate_that_changed_code_is_not_a_prompt_fix_that_hurt(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once(touched=["hands/lib/teeny_hands/brief/cli.py", "brain/playbooks/x-quote.md"])
+        self.assertEqual(self.state(self.FID), "open")
+        self.hurt_once(touched=["brain/playbooks/x-quote.md", "docs/hands.md"])
+        self.assertEqual(self.state(self.FID), "routed")
+
+    def test_with_every_draft_route_off_a_frozen_fix_is_an_issue_never_a_want(self):
+        """EVOLVE_FROZEN_PRS_PER_DAY=0 and MIND_FROZEN_PRS_PER_DAY=0: teeny pr
+        would refuse the mind's draft, so the want is never filed."""
+        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=1, EVOLVE_FROZEN_PRS_PER_DAY=0)
+        (self.root / "secrets" / "teeny.env").write_text("MIND_FROZEN_PRS_PER_DAY=0\n")
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        cfg = evolve.load_config()
+        (route,) = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
+        self.assertEqual(route["to"], "issue")
+        self.assertEqual(wants.finding_wants(), [])
 
     def test_a_hurt_the_share_called_no_worse_is_not_enough(self):
         self.refusals("x-quote", 6)
@@ -452,6 +593,53 @@ class FrozenFix(RoutedCase):
         (route,) = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
         self.assertEqual(route["to"], "mind")  # WANTS=1: the mind writes it for teeny pr's frozen route
 
+    def test_a_fix_of_tests_alone_or_of_moltbooks_tests_opens_no_draft(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        self.live()
+        pub = DraftPublisher()
+        self.fix([self.GOOD[1]])
+        (got,) = self.routed(pub)
+        self.assertIn("does not change the frozen code that holds the cause", got["error"])
+        self.fix([self.GOOD[0], {"path": "hands/tests/test_moltbook_repeat.py", "old": "", "new": "x = 1\n"}])
+        (got,) = self.routed(pub)
+        self.assertIn("Moltbook's code", got["error"])
+        self.assertEqual(pub.drafts, [])
+
+    def test_a_draft_counts_on_the_day_it_opened_and_two_writers_never_overlap(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        self.fix(self.GOOD)
+        self.live()
+        pub = DraftPublisher()
+        with evolve.run_lock("frozen-fix") as held:
+            self.assertTrue(held)
+            (got,) = self.routed(pub)
+        self.assertEqual(got["waiting"], "another frozen fix is being written now")
+        # A turn that began yesterday and opened its draft today spent today's slot.
+        with open(evolve.routed_log(), "a") as fh:
+            fh.write(json.dumps({"family": "refusals:other:duplicate", "to": "draft", "pr": 40,
+                                 "at": evolve.iso(T0 - DAY), "opened_at": evolve.iso(T0 - HOUR)}) + "\n")
+        (got,) = self.routed(pub)
+        self.assertIn("is spent today", got["waiting"])
+        self.assertEqual(pub.drafts, [])
+
+    def test_the_fix_message_fits_the_screen_by_bytes(self):
+        self.refusals("x-quote", 6)
+        tree = self.root / "tree"
+        big = tree / "hands" / "lib" / "teeny_hands" / "x" / "big.py"
+        big.parent.mkdir(parents=True)
+        big.write_text("".join(f"# é duplicate {k} {'é' * 30}\n" for k in range(1100)))  # ~35k chars, ~70 KB
+        route = {"family": "refusals:x:duplicate", "text": "the brief", "paths": ["hands/lib/teeny_hands/x"],
+                 "frozen": ["hands/lib/teeny_hands/x"], "check": {"rule": "duplicate"}}
+        request = evolve.fix_request(evolve.load_config(), route, tree)
+        message = evolve.render_fix_request(request)
+        self.assertLessEqual(len(message.encode("utf-8")), evolve.SCREEN_LIMIT_BYTES)
+        shown = request["files"]["hands/lib/teeny_hands/x/big.py"]
+        self.assertTrue(shown.startswith("# é duplicate 0 "))
+        self.assertTrue(shown.endswith(evolve.FIX_CUT))
+        evolve.screen_check(message)  # not held before a turn
+
     def test_a_days_drafts_are_capped_and_dry_run_opens_none(self):
         self.refusals("x-quote", 6)
         self.hurt_once()
@@ -484,6 +672,13 @@ class HandOver(RoutedCase):
         self.assertEqual(got["filed"], "w:f:refusals:brief:duplicate")
         again = wants.hand_over(wants.finding_want(route))
         self.assertIn("is handed", again["skipped"])
+        # Its ask failed once: with WANTS_MAX_TRIES=1 the daily draw gives the
+        # want up, and so does an immediate hand-over.
+        self.ledger.sql("UPDATE build_requests SET status = 'failed' WHERE id = ?", got["ask"])
+        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=1, WANTS_MAX_TRIES=1)
+        self.assertIn("gave-up", wants.hand_over(wants.finding_want(route))["skipped"])
+        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=1, WANTS_MAX_TRIES=2)
+        self.assertEqual(wants.hand_over(wants.finding_want(route))["filed"], "w:f:refusals:brief:duplicate")
 
 
 if __name__ == "__main__":

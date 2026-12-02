@@ -557,10 +557,15 @@ def hand_over(want: Want) -> Json:
     """WANT to the agentic mind now, outside the once-a-day draw: evolve-watch
     sends what a change it just undid made worse, when the cause is code the
     mind may change. The same ask and note as `file_one`, never a second
-    while the first stands (`want_standing`)."""
+    while the first stands (`want_standing`, with the same WANTS_MAX_TRIES
+    the daily draw gives up at)."""
+    try:
+        tries = load_settings().max_tries
+    except WantsError as exc:
+        return {"ok": False, "error": str(exc)}
     db = _open_db()
     try:
-        got = want_standing(want, read_filed(), db)
+        got = want_standing(want, read_filed(), db, tries)
     finally:
         db.close()
     if got.state != "open":

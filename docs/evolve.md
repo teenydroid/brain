@@ -1463,17 +1463,24 @@ against `evals/frozen.txt` as of main (`main_patterns`: Teeny's clone's
 - **Some of it frozen, none of it the fence** (since 2026-12-02): **bin/evolve
   writes the patch itself** (route `draft`, `frozen_fix`) and opens it as a
   draft pull request for a person, at most `EVOLVE_FROZEN_PRS_PER_DAY` (1) a
-  UTC day, once per family (`state/evolve/routed.jsonl`):
+  UTC day, counted on the day each draft opened, once per family
+  (`state/evolve/routed.jsonl`); `bin/evolve run` and evolve-watch hold one
+  lock (`state/locks/frozen-fix.lock`) around the count, the draft and its
+  record, so they never open one past the cap between them:
   - one fix turn (`Proposer.fix`: the ask proposer's tool-less turn; the
-    file proposer reads `fix-<family>.json`) is shown the brief (the
+    file proposer reads `fix-<slug>.json`, the family's slug: lower case, `*`
+    as `any`, every run of other characters as `-`, so `refusals:x:duplicate`
+    reads `fix-refusals-x-duplicate.json`) is shown the brief (the
     evidence, the prompt fixes tried, where, done when) and the code that
-    holds the cause, whole while it fits (the files naming the rule first),
-    and the tests already beside it by name. It answers `{title, why,
-    edits}` or `{skip}`;
+    holds the cause, whole while it fits (the files naming the rule first; a
+    file too big to fit shown as its head), the whole message fitted under
+    the core's prompt screen by UTF-8 bytes, and the tests already beside it
+    by name. It answers `{title, why, edits}` or `{skip}`;
   - its edits are applied in a worktree at main (`apply_edits`), and may
-    touch only the cause's own code and `hands/tests/`; the frozen check
-    against main must find nothing else frozen, nothing in the fence and no
-    Moltbook code;
+    touch only the cause's own code and `hands/tests/`; it must change the
+    cause's frozen code itself (tests alone are not a fix); the frozen check
+    against main must find nothing else frozen and nothing in the fence, and
+    no changed path, frozen or not, may be Moltbook's (its tests included);
   - it is committed on `teeny/frozen-evolve-<family>` and opened through
     hands/gh as a draft labelled `needs-operator` (`HandsPublisher.
     open_draft`), my `why` first, then **What my ledgers show** (the brief),
@@ -1483,7 +1490,8 @@ against `evals/frozen.txt` as of main (`main_patterns`: Teeny's clone's
     a frozen path it may not touch) is recorded and tried again next run;
     after `MAX_FIX_TRIES` (2) the family goes on as below.
 - **Some of it frozen, none of it the fence, evolve's drafts off or given
-  up, and the wants lane on** (`WANTS=1`): a want of kind `finding` for the
+  up, the wants lane on** (`WANTS=1`) **and `teeny pr`'s drafts on**
+  (`MIND_FROZEN_PRS_PER_DAY` not 0; `frozen_drafts_on`): a want of kind `finding` for the
   mind all the same, whose brief names the frozen paths and says the mind's
   `teeny pr` sends the fix as a draft pull request from
   `teeny/frozen-<branch>` for a person to land ("What Teeny may change", the
@@ -2898,8 +2906,16 @@ it and checks it against `evals/frozen.txt` as of main, as 1b does:
   still undone, and the issue says the cause was not sent.
 - a cron job's failures and a share of reach name no code: nothing is sent.
 
-It is done once per change: the watch's state records the revert and where
-the cause went, and the next hour does neither again. The loop merges nothing: the babysitter or a person merges the
+It is done once per change, and kept until it is really done. A worse
+verdict waits in the watch's state (`worse_pending`) until a revert pull
+request has opened: GitHub refusing, or `DRY_RUN`, leaves it for the next
+hour (the issue is commented on at most once a day). The cause waits
+(`cause_pending`, `send_causes`) until it has gone somewhere: an ask handed,
+a draft or an issue opened, or nowhere to send it. A spent day's draft, a fix
+turn that wrote no patch, or GitHub refusing leaves it for the next hour, and
+where it goes is worked out again each time, so a family whose evolve drafts
+were given up goes to the mind or an issue. Both give up after
+`WORSE_TRIES` (72) watches. The loop merges nothing: the babysitter or a person merges the
 revert (`docs/hands.md`, "babysit"). A merge that passes all of it is
 closed after 72 hours, and the watch moves on to the next.
 
