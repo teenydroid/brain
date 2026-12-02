@@ -1918,6 +1918,22 @@ class TickTest(unittest.TestCase):
         self.assertEqual(self.replies(), [])
         self.assertEqual(self.tick_module._load_deferred(), [])
 
+    def test_the_day_a_pause_held_post_may_wait_counts_from_the_pause_not_from_a_later_pacing_refusal(self):
+        item = self.held_with_picture()
+        tick = self.tick_module
+        tick._save_deferred([{**item, "intent": {"do": "reply_x", "to": "111", "text": "gm"}, "media_later": False}])
+        paced = (2, {"refused": "pacing", "rule": "pacing", "wait_seconds": 600.0},
+                 {"rule": "pacing", "wait_seconds": 600.0, "deferred": True})
+        self.at(1800)  # X is back, but the reply pacing holds it again: its rule is now "pacing"
+        with mock.patch.object(tick, "_send", return_value=paced):
+            self.assertEqual([r["status"] for r in tick.resume(time.monotonic() + 300)], ["deferred"])
+        kept = tick._load_deferred()[0]
+        self.assertEqual(kept["rule"], "pacing")
+        self.at(25 * 3600)  # the beat was stopped for a day; the hand would take it now
+        got = tick.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["refused"])
+        self.assertEqual(self.replies(), [])
+
     def test_a_held_picture_stays_pending_when_the_upload_meets_the_pause_again(self):
         self.held_with_picture()
         tick = self.tick_module

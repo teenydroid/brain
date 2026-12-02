@@ -2020,6 +2020,14 @@ def _x_paused() -> bool:
     return credit.writes_paused() is not None
 
 
+def _paused_since(item: Mapping[str, Any]) -> float | None:
+    """When a deferred item was first held for X's credit pause, or None if it never was. Kept apart from its
+    `rule`, which a pacing refusal on resume overwrites: the day it may wait counts from the pause."""
+    if isinstance(item.get("paused_at"), (int, float)):
+        return float(item["paused_at"])
+    return float(item.get("deferred_at") or 0) if item.get("rule") == X_PAUSED else None
+
+
 def _pause_hold() -> tuple[int, Json, Json] | None:
     """X's credit pause as the hand would refuse it now, in `_send`'s shape, or
     None when X is not paused. A held item whose picture is still to be made
@@ -2203,7 +2211,7 @@ def resume(deadline: float) -> list[Json]:
                 entry["intent"] = dict(intent)
                 results.append(entry)
                 continue
-            if item.get("rule") == X_PAUSED and hand.now() - float(item.get("deferred_at") or 0) >= X_PAUSE_MAX_AGE_SECS:
+            if _paused_since(item) is not None and hand.now() - _paused_since(item) >= X_PAUSE_MAX_AGE_SECS:
                 # Held for X's credits longer than that and the beat was not there to send it (it was stopped): the thread
                 # has moved on, so it goes back to the mind as refused instead of going out late as written.
                 raise ValueError("held more than a day because X's API credits had run out: too old to send as it was written")
@@ -2233,7 +2241,8 @@ def resume(deadline: float) -> list[Json]:
             keep = X_PAUSE_MAX_AGE_SECS if held and paced["rule"] == X_PAUSED else DEFERRED_MAX_AGE_SECS
             if held and hand.now() - float(item.get("deferred_at") or 0) < keep:
                 entry.update(status="deferred", result=out)
-                _defer({**item, "rule": paced["rule"]})
+                since = _paused_since(item) if paced["rule"] != X_PAUSED else (_paused_since(item) or hand.now())
+                _defer({**item, "rule": paced["rule"], **({"paused_at": since} if since is not None else {})})
             else:
                 entry["paced"].pop("deferred", None)
                 _landed(entry, do, intent, code, out, [], [])
@@ -2340,6 +2349,7 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                         entry.update(status="deferred", result=out)
                         _defer({"tick": tick, "n": n, "do": do, "intent": dict(intent), "deferred_at": hand.now(),
                                 "rule": paced["rule"], "wait_seconds": paced.get("wait_seconds"),
+                                **({"paused_at": hand.now()} if paced["rule"] == X_PAUSED else {}),
                                 **({"media_ids": media_ids} if media_ids else {}),
                                 **({"media_later": True} if media_later else {})})
                     else:
