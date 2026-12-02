@@ -333,3 +333,15 @@ class CodeSpanTest(unittest.TestCase):
 
     def test_off_by_default(self):
         self.assertEqual([link.raw for link in find_links("see `pr-agent-budget.sh`")], ["pr-agent-budget.sh"])
+
+    def test_an_identifier_chain_outside_code_is_not_a_link(self):
+        self.assertEqual(self.bare("the path.stat.st_mode field"), [])
+        self.assertEqual(self.bare("m.start( and path.home"), [])
+        self.assertEqual(self.bare("call a.b.com(1) or read a.b.com[0]"), [])
+
+    def test_a_bare_host_outside_code_is_still_a_link(self):
+        self.assertEqual(self.bare("evil.com and sub.evil.com"), ["evil.com", "sub.evil.com"])
+        self.assertEqual(self.bare("evil.com/x("), ["evil.com/x"])
+
+    def test_identifier_chains_are_still_links_off_github(self):
+        self.assertEqual([link.raw for link in find_links("path.stat.st_mode")], ["path.stat.st"])
