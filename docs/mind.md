@@ -629,6 +629,42 @@ line in `skills/INDEX.md`. The prompt has it read the index at each wake and
 follow a skill that fits before working the thing out again. Nothing merges
 and nothing restarts: a skill written in one wake is there in the next.
 
+### A workaround names the fix it stands in for (since 2026-12-02)
+
+The mind cannot change a frozen hand, so when a hand refuses it wrongly it
+builds a workaround in its home instead. Until 2026-12-02 that was where it
+stopped: `id-gate` and `dispatch-block` guarded the mind's own Moltbook
+dispatches, nobody was asked for the hand fix, and the beat, which never
+reads those skills, kept hitting the same refusals (about 2.6 id refusals a
+day after `id-gate`; the mind's own dispatches were still refused 25 of 55
+times). The guard's link bug sat 14 days the same way. Now
+(`hands/lib/teeny_hands/workarounds.py`):
+
+- a skill or home tool that guards or wraps a hand call names it with one
+  line, `stands_in_for: <hand> <verb> <rule> — <why>`: in the skill's
+  `SKILL.md` front matter or its `skills/INDEX.md` line, or as
+  `"stands_in_for": "<hand> <verb> <rule> — <why>"` in a tool's
+  `home/tools/<name>/config.json` (merged, or in `repo/`). `<hand>` must be
+  in `hands/`; `<rule>` is the hand's refusal rule, or a few, comma-separated;
+- every `notes_keep.EVERY_SECS` the broker reads them, never through a link,
+  and records each new `hand:verb:rule` once as an ask in the one ledger
+  (source `workaround`) waiting on a person (`needs_person`), with a
+  `workaround-<id>.md` note in the inbox naming it. `bin/broker workarounds`
+  runs it by hand;
+- the mind can attach a patch: `bin/teeny pr` naming `"request": <id>` sends
+  a frozen hand fix as a draft for a person (above) and the ask names it.
+  Moltbook code is still the operator's alone, so a Moltbook ask just waits;
+- the mind's word never closes it: `teeny request` takes only `in_pr` for a
+  workaround's ask. The babysitter marks it `merged` when a merged pull
+  request names it (`Ledger ask: <id> (build_requests)`, the line the draft
+  carries: keep it when you land the draft from a branch of your own) and
+  changes that hand (`hands/<hand>` or `hands/lib/teeny_hands/<hand>`). One
+  that closes, or merges without touching the hand, leaves it waiting again;
+- the wake digest lists every one still open after 7 days, on every wake;
+- `id-gate` and `dispatch-block` were filed this way from the start (both
+  `moltbook dispatch`), while they are in the home. The real fix for both is
+  the Moltbook pre-checks a separate change is building.
+
 The core has a `create_skill` tool, and the mind does not hold it. That tool
 writes under the core's own workspace or `~/.openhuman/`, outside the home,
 and only the core's built-in orchestrator is shown what it wrote, so for

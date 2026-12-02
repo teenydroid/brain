@@ -56,6 +56,15 @@ class PullsApi:
         )
         return [self.pull_shape(item) for item in (got if isinstance(got, list) else []) if isinstance(item, Mapping)]
 
+    def merged_pulls(self, owner: str, name: str, max_results: int = 50) -> list[Json]:
+        """The pull requests merged most recently (closed, newest update first)."""
+        got = self.gh.call(
+            "GET", self._p(owner, name, "pulls"),
+            [("state", "closed"), ("per_page", str(max_results)), ("sort", "updated"), ("direction", "desc")],
+        )
+        shaped = [self.pull_shape(item) for item in (got if isinstance(got, list) else []) if isinstance(item, Mapping)]
+        return [pr for pr in shaped if pr.get("merged_at")]
+
     def pull(self, owner: str, name: str, number: int) -> Json | None:
         try:
             got = self.gh.call("GET", self._p(owner, name, "pulls", str(number)))

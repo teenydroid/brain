@@ -65,5 +65,12 @@ class MindPromptShellTest(unittest.TestCase):
                           "mind.md pipes output into a hand")
 
 
+class MindPromptWorkaroundTest(unittest.TestCase):
+    def test_a_workaround_names_the_fix_it_stands_in_for(self):
+        # A workaround never counts as the fix: the line code reads (teeny_hands.workarounds) is in the prompt.
+        self.assertIn("`stands_in_for: <hand> <verb> <rule> — why`", MIND)
+        self.assertIn("it never counts as the fix.", MIND)
+
+
 if __name__ == "__main__":
     unittest.main()

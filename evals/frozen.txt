@@ -258,6 +258,9 @@ hands/lib/teeny_hands/vps/
 hands/lib/teeny_hands/wallet/
 hands/lib/teeny_hands/x402/
 hands/lib/teeny_hands/websites.py
+# Whether a workaround's hand fix is filed and when it counts as merged: the
+# broker, the babysitter and the wake digest load it, and it is never the mind's.
+hands/lib/teeny_hands/workarounds.py
 hands/lib/teeny_hands/x/
 hands/lib/teeny_hands/xpost.py
 

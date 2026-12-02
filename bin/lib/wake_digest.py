@@ -24,7 +24,10 @@ bin/lib/reply_pass.py puts the answer in front of each mind turn:
   (a pull request merged or closed, a frozen path that needs a person), so
   the mind never goes on believing a pull request shipped that was closed;
 - the ask notes it moved to done/ with no outcome, which reply_pass moved
-  back (`reopened`).
+  back (`reopened`);
+- the hand fixes its workarounds stand in for (teeny_hands.workarounds)
+  still not merged after 7 days. A person's to land, so they are listed on
+  every wake, quiet or not, and never make a wake busy on their own.
 
 The wake's kind follows: `owed` (replies or operator notes wait), `work`
 (something above changed or is due), or `quiet` (nothing did). A quiet wake
@@ -95,6 +98,7 @@ class Digest:
     stale_asks: list[str] = field(default_factory=list)
     settled_asks: list[str] = field(default_factory=list)
     reopened: list[str] = field(default_factory=list)
+    workaround_asks: list[str] = field(default_factory=list)
 
 
 def state_path() -> Path:
@@ -336,6 +340,12 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
         print(f"wake-digest: asks: {exc}", file=sys.stderr)
         stale, settled = [], []
     reopened = list(reopened or [])
+    try:
+        from teeny_hands import workarounds
+        owed_fixes = workarounds.digest_lines()
+    except Exception as exc:  # noqa: BLE001
+        print(f"wake-digest: workarounds: {exc}", file=sys.stderr)
+        owed_fixes = []
 
     if owed:
         kind = "owed"
@@ -346,7 +356,8 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
     streak = int(last.get("quiet_streak") or 0) + 1 if kind == "quiet" else 0
     digest = Digest(kind=kind, since=since, quiet_streak=streak, new_notes=new_notes, due_checks=due,
                     unblocked=unblocked, soonest_until=soonest, pr_activity=activity, owed=owed,
-                    unreadable=unreadable, stale_asks=stale, settled_asks=settled, reopened=reopened)
+                    unreadable=unreadable, stale_asks=stale, settled_asks=settled, reopened=reopened,
+                    workaround_asks=owed_fixes)
     # The wake told to start a project starts the count again, or every quiet
     # wake after the third would be a project wake too.
     record = {"at": now, "kind": kind, "quiet_streak": 0 if streak >= PROJECT_EVERY else streak, "inbox": notes}
@@ -390,6 +401,7 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
                      "no babysitter activity on pull requests.")
         if d.soonest_until:
             lines.append(f"Soonest blocked until: {d.soonest_until}.")
+        lines += _owed_fixes(d, shown)
         if d.quiet_streak >= PROJECT_EVERY:
             lines.append(f"Quiet wakes since your last project: {d.quiet_streak}. Your rule: the third starts a project. Pick one from "
                          "notes/PROJECTS.md and do a real piece of it.")
@@ -417,11 +429,19 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
             lines.append(_listed("asks with no outcome after 2 days (decide: bin/teeny request)", d.stale_asks, shown))
         if d.unreadable:
             lines.append(_listed("there but not readable by code, look yourself", d.unreadable, shown))
+        lines += _owed_fixes(d, shown)
         if d.soonest_until:
             lines.append(f"Soonest still blocked until: {d.soonest_until}. Read only what is listed here.")
         else:
             lines.append("Read only what is listed here.")
     return lines
+
+
+def _owed_fixes(d: Digest, shown: int) -> list[str]:
+    if not d.workaround_asks:
+        return []
+    return [_listed("hand fixes your workarounds stand in for, open 7+ days (a person's to land)", d.workaround_asks,
+                    shown)]
 
 
 def build(owed: int, reopened: list[str] | None = None) -> str:
