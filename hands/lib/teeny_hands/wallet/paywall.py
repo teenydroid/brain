@@ -243,7 +243,12 @@ def _record(resource: str, settled: Mapping[str, Any], req: Mapping[str, Any]) -
                     " VALUES (?, ?, 'USDC', ?, ?, ?, ?, ?, 'sale', ?)"
                     " ON CONFLICT (signature, asset) DO UPDATE SET category = 'sale', ref = excluded.ref",
                     (signature, reads._cluster(), raw, raw, payer, now, now, f"x402:{resource.strip('/')}"))
-        except sqlite3.IntegrityError:
+        except sqlite3.IntegrityError as exc:
+            # Only a second sale row for the same signature is a replay. Any
+            # other constraint (a CHECK, a NOT NULL) is a real fault: the
+            # money has settled, so it must not read as "already used".
+            if "x402_sales.transaction_sig" not in str(exc):
+                raise
             return False
         return True
     finally:

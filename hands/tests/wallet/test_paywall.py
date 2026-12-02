@@ -206,6 +206,14 @@ class PaywallTest(Scratch):
         self.assertEqual((status, body["error"]), (402, "that payment was already used"))
         self.assertEqual(len(self.inflows()), 1)
 
+    def test_another_constraint_failure_is_not_called_a_replay(self):
+        # A zero price breaks wallet_inflows' CHECK. That is a fault in the
+        # ledger write, not a replayed payment, so it must surface.
+        import sqlite3
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            paywall._record("/stats", {"transaction": TX, "payer": STRANGER}, {"maxAmountRequired": 0})
+
     def test_the_service_answers_over_http(self):
         # A port the OS says is free, and a wait by the clock: on a loaded CI
         # runner the service took longer than 100 quick refusals to come up.
