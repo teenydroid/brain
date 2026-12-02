@@ -179,7 +179,7 @@ export class Guardrails {
    * state/mind/loops.jsonl and refuses every call after it. A different call resets the count. Counted whether or
    * not the call is then allowed, so a refused repeat still counts. Only for an agent that sets repeat_limit.
    */
-  private repeated(agent: AgentPolicy, key: string, tool: string, params: Record<string, unknown>): string | undefined {
+  private repeated(agent: AgentPolicy, key: string, tool: string, params: Record<string, unknown>, sessionKey?: string): string | undefined {
     const limit = agent.repeatLimit;
     if (limit === undefined) return undefined;
     if (this.looped.has(key)) return `this run ended as a loop on ${agent.id}; end the run`;
@@ -194,6 +194,9 @@ export class Guardrails {
     }
     if (n >= limit + 2) {
       this.looped.add(key);
+      // The prompt build of the next model call may carry only the session key, not the run id: the same run
+      // must read as looped under that key too, so its tools are narrowed there as well.
+      if (sessionKey !== undefined) this.looped.add(`${agent.id}|${sessionKey}`);
       if (this.looped.size > MAX_RUNS_KEPT) {
         const oldest = this.looped.values().next().value;
         if (oldest !== undefined) this.looped.delete(oldest);
@@ -202,6 +205,20 @@ export class Guardrails {
       return `you have made this exact ${tool} call ${n} times in a row; the run ends here as a loop`;
     }
     if (n >= limit) return `you have made this exact ${tool} call ${n} times in a row; change it or stop`;
+    return undefined;
+  }
+
+  /**
+   * The tools the next prompt build may submit for this run: none once the run ended as a `loop`, so the model
+   * is sent no tool to call and the turn ends instead of billing another refused call. Otherwise undefined
+   * (leave the surface unchanged). The run may have been counted under its run id or its session key, so every
+   * key it could have used is checked, like runEnded does.
+   */
+  promptTools(agent: AgentPolicy, ctx: ToolContext): readonly string[] | undefined {
+    for (const id of new Set([ctx.runId, ctx.sessionKey])) {
+      if (id === undefined) continue;
+      if (this.looped.has(`${agent.id}|${id}`)) return [];
+    }
     return undefined;
   }
 
@@ -228,7 +245,7 @@ export class Guardrails {
     const runKey = this.runKeyOf(agent, ctx, event);
     const budget = this.spent(agent, runKey);
     if (budget.over) return refuse(`this run has made its ${agent.maxToolCalls} tool calls (the budget for ${agent.id}); end the run`);
-    const again = this.repeated(agent, runKey, tool, event.params ?? {});
+    const again = this.repeated(agent, runKey, tool, event.params ?? {}, ctx.sessionKey);
     if (again) return refuse(again);
     // A native playbook runs one at a time: the first call of a run takes its lock (the same one bin/act takes).
     const native = agent.exec?.native;
