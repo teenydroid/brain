@@ -102,6 +102,12 @@ export default definePluginEntry({
     );
 
     api.on("before_prompt_build", async (_event, ctx) => {
+      // A run that ended as a loop gets no tools on its next prompt build, so the model is sent no tool to call
+      // and the turn ends instead of billing another refused call (openclaw docs/plugins/hooks/prompt-and-session.md:
+      // toolsAllow "can only narrow the host-resolved tool surface for the current turn; [] submits no optional tools").
+      const agent = ctx.agentId ? guard?.policy.agents[ctx.agentId] : undefined;
+      const tools = agent ? guard?.promptTools(agent, { agentId: ctx.agentId, ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}) }) : undefined;
+      if (tools !== undefined) return { toolsAllow: tools, prependContext: "this run ended as a loop; stop here and answer in words, without calling a tool" };
       const queue = await wakeContext(guard?.policy.wakeContext, ctx.agentId, undefined, (line) => api.logger.info(line));
       if (queue) guard?.blockGiven({ ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) });
       // An X reply turn: the thread it is in, from the ledgers (bin/x-thread), keyed on the session's conversation.
