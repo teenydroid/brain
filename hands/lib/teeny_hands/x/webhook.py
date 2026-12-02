@@ -163,6 +163,7 @@ def posts_from_delivery(delivery: Any, me_id: str) -> list[Json]:
                 ("authorUsername", user.get("screen_name")),
                 ("createdAt", tweet.get("created_at")),
                 ("inReplyToUserId", tweet.get("in_reply_to_user_id_str")),
+                ("inReplyToId", tweet.get("in_reply_to_status_id_str")),
             ):
                 if value is not None:
                     post[key] = str(value)

@@ -236,6 +236,13 @@ class WireTest(unittest.TestCase):
             ],
         )
 
+    def test_keeps_the_post_a_reply_answers(self):
+        # #765: the reply rules need the parent to tell my threads from others'
+        posts = model.to_posts([{"id": "9", "text": "@teenydroid yes", "conversation_id": "1",
+                                 "referenced_tweets": [{"type": "quoted", "id": "4"}, {"type": "replied_to", "id": "8"}]}], None)
+        self.assertEqual((posts[0]["inReplyToId"], posts[0]["quotedId"]), ("8", "4"))
+        self.assertNotIn("inReplyToId", model.to_posts([{"id": "2", "text": "gm"}], None)[0])
+
     def test_drops_posts_without_an_id_or_text_and_omits_what_x_left_out(self):
         posts = model.to_posts([{"id": "1"}, {"text": "orphan"}, {"id": "2", "text": "bare"}], None)
         self.assertEqual(posts, [{"id": "2", "text": "bare"}])
