@@ -283,8 +283,9 @@ class Waiting(Scratch):
     def test_one_mention_per_conversation_the_most_worth_answering_first(self):
         self.mention(101, "@teenydroid gm", conv="100")
         self.mention(102, "@teenydroid what is your plan for the cake this week?", conv="100")
-        self.mention(201, "@teenydroid gm", conv="200")
-        self.mention(301, "@teenydroid hello there, what do you run on?", conv="300")
+        # three people, so the one-reply-a-day-in-their-threads rule (#765) is not what limits it
+        self.mention(201, "@teenydroid gm", who="early", conv="200")
+        self.mention(301, "@teenydroid hello there, what do you run on?", who="curious", conv="300")
         got = x_replies.waiting(limit=5)
         self.assertEqual([m["conversation_id"] for m in got].count("100"), 1)
         first = {m["conversation_id"]: m["id"] for m in got}
@@ -364,6 +365,12 @@ class ReplyRules(Scratch):
     turn. Over the 7 days to 2026-12-02, 354 of 395 replies in other people's
     threads drew no answer, and 142 went to 18 accounts that never answered
     back once."""
+
+    def setUp(self):
+        super().setUp()
+        from teeny_hands.x import metrics
+
+        self.conn.executescript(metrics.SCHEMA)  # on the box the metrics job keeps this ledger
 
     def sent(self, mid, reply_id, at, who="ghost", conv=None, in_reply_to="5"):
         """A reply of mine, sent at AT, to WHO's mention MID in their own thread."""
@@ -447,6 +454,50 @@ class ReplyRules(Scratch):
         self.cold()
         self.sent(71, 971, NOW - 600)
         self.mention(101, "@teenydroid wait what do you mean", who="ghost", conv="c71", in_reply_to="971")
+        self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
+        self.assertEqual(self.marks, [])
+
+    def test_a_direct_mention_is_never_skipped(self):
+        # A post of their own that answers nothing and names me: its
+        # conversation is itself. Not someone else's thread, though cold.
+        self.cold()
+        self.sent(71, 971, NOW - 600)
+        self.mention(101, "@teenydroid what are you, exactly?", who="ghost", conv="101")
+        self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
+        self.assertEqual(self.marks, [])
+
+    def test_two_mentions_from_one_account_in_others_threads_get_one_reply_a_run(self):
+        self.mention(101, "@teenydroid @someone one thing", who="busy", conv="100", in_reply_to="99")
+        self.mention(201, "@teenydroid @other another thing", who="busy", conv="200", in_reply_to="199")
+        got = [m["id"] for m in x_replies.waiting(limit=5)]
+        self.assertEqual(len(got), 1, got)
+        self.assertEqual(self.marks, [], "the second waits offered for the next run, not skipped")
+
+    def test_the_one_left_waiting_is_skipped_next_run_once_the_first_was_sent(self):
+        self.mention(101, "@teenydroid @someone one thing", who="busy", conv="100", in_reply_to="99")
+        self.mention(201, "@teenydroid @other another thing", who="busy", conv="200", in_reply_to="199")
+        first = x_replies.waiting(limit=5)[0]["id"]
+        other = "201" if first == "101" else "101"
+        self.conn.execute("UPDATE x_mentions SET status = 'replied' WHERE id = ?", (first,))
+        self.conn.execute("INSERT INTO x_replies (in_reply_to, claimed_at, reply_id, replied_at) VALUES (?, ?, '981', ?)",
+                          (first, NOW - 30, NOW - 30))
+        self.conn.execute("INSERT INTO x_posts (id, kind, text, in_reply_to, created_at) VALUES ('981', 'reply', 'ok', ?, ?)",
+                          (first, NOW - 30))
+        self.assertEqual(x_replies.waiting(limit=5), [])
+        self.assertEqual([(mid, note.split(":")[0]) for mid, _, note in self.marks], [(other, "daily-per-account")])
+
+    def test_the_one_left_waiting_gets_its_turn_next_run_when_the_first_was_not_sent(self):
+        self.mention(101, "@teenydroid @someone one thing", who="busy", conv="100", in_reply_to="99")
+        self.mention(201, "@teenydroid @other another thing", who="busy", conv="200", in_reply_to="199")
+        first = x_replies.waiting(limit=5)[0]["id"]
+        other = "201" if first == "101" else "101"
+        self.conn.execute("UPDATE x_mentions SET status = 'skipped' WHERE id = ?", (first,))
+        self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], [other])
+
+    def test_unreadable_metrics_skip_nothing(self):
+        self.cold()
+        self.conn.execute("DROP TABLE x_post_metrics")
+        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 

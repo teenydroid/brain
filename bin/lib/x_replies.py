@@ -266,9 +266,12 @@ def their_thread(conn: Any, mention_id: str, conversation_id: Any, in_reply_to: 
     """Whether a mention sits in someone else's thread and is not addressed to
     a post of mine: its conversation is not one of my own posts, quotes or
     threads, and the post it answers is not a post of mine of any kind. A
-    mention under my own post, or one answering my reply, is a conversation
-    with me and never skipped by the reply rules."""
+    mention under my own post, one answering my reply, or a direct mention (a
+    post that answers nothing and starts its own conversation) is a
+    conversation with me and never skipped by the reply rules."""
     conv, parent = str(conversation_id or ""), str(in_reply_to or "")
+    if not parent and conv in ("", str(mention_id)):
+        return False  # a post of their own that starts with me: a direct mention
     if parent and _own_post_ids(conn, [parent], ("post", "reply", "quote", "thread")):
         return False
     own = _own_post_ids(conn, [i for i in (conv, parent) if i != mention_id], ("post", "quote", "thread"))
@@ -288,12 +291,10 @@ def _sent_to(conn: Any, who: str, since: float) -> list[Json]:
 
 def _liked(conn: Any, post_id: str) -> bool:
     """Whether X counted a like on a post of mine at its latest checkpoint.
-    False when there are no metrics to read."""
-    try:
-        row = conn.execute("SELECT likes FROM x_post_metrics WHERE post_id = ? ORDER BY checkpoint DESC LIMIT 1",
-                           (post_id,)).fetchone()
-    except Exception:  # noqa: BLE001 - no metrics table yet
-        return False
+    A metrics ledger that can't be read raises, so the caller skips nothing:
+    an unreadable like is not evidence that there was none."""
+    row = conn.execute("SELECT likes FROM x_post_metrics WHERE post_id = ? ORDER BY checkpoint DESC LIMIT 1",
+                       (post_id,)).fetchone()
     return bool(row and (row[0] or 0) > 0)
 
 
@@ -306,20 +307,27 @@ def _answered(conn: Any, who: str, sent: Mapping[str, Any]) -> bool:
     return bool(back) or _liked(conn, sent["reply_id"])
 
 
+def their_threads_today(conn: Any, who: str) -> int:
+    """How many replies I sent to WHO (lowercase) in other people's threads
+    since the start of today (UTC)."""
+    now = hand.now()
+    return sum(1 for s in _sent_to(conn, who, now - (now % 86400.0))
+               if their_thread(conn, s["mention"], s["conversation_id"], s["in_reply_to"]))
+
+
 def skip_reason(conn: Any, mention: Mapping[str, Any]) -> str | None:
     """Why a mention in someone else's thread gets no reply, decided from the
     ledgers before any turn is drafted: `cold-account ...`,
     `daily-per-account ...`, or None when it may be answered. A mention under
-    my own post, or one answering a post of mine, is always None."""
+    my own post, one answering a post of mine, or a direct mention is always
+    None."""
     who = str(mention.get("author_username") or "").lower()
     if not who or not their_thread(conn, str(mention["id"]), mention.get("conversation_id"), mention.get("in_reply_to")):
         return None
     now = hand.now()
     per_day = _int_setting(THEIR_THREAD_PER_AUTHOR_DAY)
     if per_day:
-        today = [s for s in _sent_to(conn, who, now - (now % 86400.0))
-                 if their_thread(conn, s["mention"], s["conversation_id"], s["in_reply_to"])]
-        if len(today) >= per_day:
+        if their_threads_today(conn, who) >= per_day:
             return f"{DAILY_PER_ACCOUNT}: already answered @{who} in someone else's thread today"
     cold_after, cold_days = _int_setting(COLD_AFTER), _int_setting(COLD_DAYS)
     if cold_after and cold_days:
@@ -337,7 +345,9 @@ def waiting(limit: int = PER_RUN, skipped: list[Json] | None = None) -> list[Jso
 
     A mention in someone else's thread that `skip_reason` turns down is marked
     skipped with that reason before any turn is drafted, and added to SKIPPED
-    for the run's record."""
+    for the run's record. One that would go over the daily per-account limit
+    only because of a mention already picked for this run is left offered, so
+    it is judged again next run, after that reply is sent or not."""
     import reply_pass
     from teeny_hands.x import mentions, posting_rules
 
@@ -363,15 +373,21 @@ def waiting(limit: int = PER_RUN, skipped: list[Json] | None = None) -> list[Jso
     out: list[Json] = []
     seen: set[str] = set()
     taken: dict[str, int] = {}
+    theirs_taken: dict[str, int] = {}
+    per_day = _int_setting(THEIR_THREAD_PER_AUTHOR_DAY)
     for m in reply_pass.candidates(offered, shown=len(offered)):
         row = stored.get(m["id"])
         conv = str((row["conversation_id"] if row else None) or m["id"])
         who = str(m.get("author_username") or "").lower()
         if conv in seen or (who and by_author.get(who, 0) + taken.get(who, 0) >= PER_AUTHOR_PER_DAY):
             continue
+        parent = _post_field(row["post"], "inReplyToId") if row else None
+        theirs = False
         try:
-            why = skip_reason(conn, {**m, "conversation_id": conv,
-                                     "in_reply_to": _post_field(row["post"], "inReplyToId") if row else None})
+            why = skip_reason(conn, {**m, "conversation_id": conv, "in_reply_to": parent})
+            theirs = bool(who) and why is None and their_thread(conn, str(m["id"]), conv, parent)
+            if theirs and per_day and their_threads_today(conn, who) + theirs_taken.get(who, 0) >= per_day:
+                continue  # this run already answers them in someone else's thread; left offered, not skipped
         except Exception as exc:  # noqa: BLE001 - a ledger that can't be read skips nothing
             print(f"x-replies: reply rules unavailable: {type(exc).__name__}", file=sys.stderr)
             why = None
@@ -383,6 +399,8 @@ def waiting(limit: int = PER_RUN, skipped: list[Json] | None = None) -> list[Jso
         seen.add(conv)
         if who:
             taken[who] = taken.get(who, 0) + 1
+        if theirs:
+            theirs_taken[who] = theirs_taken.get(who, 0) + 1
         out.append({**m, "conversation_id": conv})
         if len(out) >= limit:
             break
