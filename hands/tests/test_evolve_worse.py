@@ -909,6 +909,24 @@ class FrozenFix(RoutedCase):
         (got,) = self.routed(pub)
         self.assertEqual(got["pr"], 51)
 
+    def test_a_fix_request_the_screen_holds_counts_as_a_try_and_is_handed_on(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        self.live()
+        pub = DraftPublisher()
+        held = unittest.mock.Mock(side_effect=evolve.ScreenHeld("x" * 100, "held by the screen"))
+        with unittest.mock.patch.object(evolve.FileProposer, "fix", held):
+            for _ in range(evolve_route.MAX_FIX_TRIES):
+                (got,) = self.routed(pub)
+                self.assertTrue(got["screen_held"])
+                self.assertNotIn("not_ready", got)
+        log = evolve_route.read_log(evolve.routed_log())
+        self.assertEqual(evolve_route.draft_tries(log, "refusals:x:duplicate"), evolve_route.MAX_FIX_TRIES)
+        cfg = evolve.load_config()
+        (route,) = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
+        self.assertEqual(route["to"], "mind", "a screen that holds it every time is not retried forever")
+        self.assertEqual(pub.drafts, [])
+
     def test_the_fix_tries_are_counted_again_under_the_lock(self):
         self.refusals("x-quote", 6)
         self.hurt_once()

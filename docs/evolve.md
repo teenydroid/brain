@@ -1518,7 +1518,8 @@ against `evals/frozen.txt` as of main (`main_patterns`: Teeny's clone's
     then every frozen path it touches with its pattern. The babysitter never
     merges it and CI's `frozen` job stays red on it, as on `teeny pr`'s;
   - a turn that writes no usable patch (a skip, an edit outside the cause,
-    a frozen path it may not touch, no regression test) is recorded and
+    a frozen path it may not touch, no regression test, a request the
+    core's prompt screen held) is recorded and
     tried again next run; after `MAX_FIX_TRIES` (2) the family goes on as
     below, counted again under the `frozen-fix` lock so a run that started
     before another spent the last try never starts a third. A turn that

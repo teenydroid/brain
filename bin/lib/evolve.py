@@ -5736,8 +5736,9 @@ def frozen_fix(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
     so neither opens one past the cap while the other writes. A turn that
     writes no usable patch is recorded, and after MAX_FIX_TRIES the family
     goes to the mind or an issue instead (counted again under the lock); a
-    turn that never answered (ProposerTurnFailed) or a tree that could not
-    be made spends no try. Under DRY_RUN it says what it would open."""
+    request the prompt screen holds (ScreenHeld) counts, but a turn that
+    never answered (ProposerTurnFailed) or a tree that could not be made
+    spends no try. Under DRY_RUN it says what it would open."""
     family = str(route["family"])
     base: Json = {"family": family, "to": evolve_route.DRAFT}
     branch = evolve_route.FROZEN_BRANCH + "evolve-" + _fix_slug(family)
@@ -5785,6 +5786,11 @@ def frozen_fix(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
             # stays the one to publish.
             record.update(failed=True, not_ready=True,
                           error=evolve_findings.scrub(_scrub(str(exc.__cause__ or exc)), 300))
+        except ScreenHeld as exc:
+            # The core's prompt screen held the request: the same evidence is
+            # held the same way next run, so it counts as a try and, after
+            # MAX_FIX_TRIES, the family goes to the mind or an issue.
+            record.update(failed=True, screen_held=True, error=evolve_findings.scrub(_scrub(str(exc)), 300))
         except ProposerTurnFailed as exc:
             # The fix turn never answered (an outage, a timeout, no start):
             # no patch was judged, so, like the mind's infra failures, no try
