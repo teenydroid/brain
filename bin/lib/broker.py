@@ -855,7 +855,7 @@ def pr(body: Json, entry: Json) -> Json:
     try:
         out = mindclone.ship(body.get("branch"), body.get("title"), text, allow=allow, pr=body.get("pr"))
     except hand.Refused as exc:
-        if asked is not None and exc.detail.get("rule") == "frozen" and not hand.dry_run():
+        if asked is not None and exc.detail.get("rule") in ("frozen", "fence") and not hand.dry_run():
             # Only a person can land a frozen path: the ask waits on one. A
             # ledger that cannot be written never hides the refusal.
             try:
@@ -901,6 +901,12 @@ def _in_pr(asked: int | None, out: Json, body: Json) -> Json | None:
                 return None
             title = body.get("title") if isinstance(body.get("title"), str) else ""
             asked = requests.ask("mind", f"pr:{number}", "mind", title)
+        if out.get("frozen"):
+            # A frozen-route draft: only a person can land it, so the ask
+            # waits on one, naming the draft.
+            return requests.outcome(asked, "needs_person",
+                                    f"sent as draft pull request #{number} for a person to land; it touches "
+                                    + ", ".join(out["frozen"]), pr=number, by="broker")
         return requests.outcome(asked, "in_pr", f"opened as pull request #{number}", pr=number, by="broker")
     except (hand.HandError, hand.Refused, OSError, sqlite3.Error) as exc:
         print(f"broker: ask {asked} not marked in_pr: {exc}", file=sys.stderr)
