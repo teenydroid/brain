@@ -399,7 +399,9 @@ class LinkFilterResult:
 
 
 _RUNS_OF_BLANKS = re.compile(r"[ \t]{2,}")
-_BLANKS_BEFORE_PUNCTUATION = re.compile(r"[ \t]+([,.!?])")
+# Only punctuation that ends a word: the blank before `.keep` or `.env` stays,
+# or tidying would glue "from .keep" into the link-shaped "from.keep".
+_BLANKS_BEFORE_PUNCTUATION = re.compile(r"[ \t]+([,.!?])(?![\w/])")
 _EMPTY_BRACKETS = re.compile(r"\(\s*\)")
 
 

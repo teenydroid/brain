@@ -860,6 +860,30 @@ class SelfFilesTest(ReceiptsCase):
                          "## ACTIVE: baby\n- next: chunk 2 of the lore stage\n- loss went from 3.21 to 3.19\n")
         self.assertEqual((clone / "self" / "notes" / "TASKS.md").read_text(), "- [ ] train another chunk\n")
 
+    def test_code_is_screened_as_code_and_a_note_loses_lines_linking_off_the_list(self):
+        bare = self.remote()
+        code = "import os\nfrom pathlib import Path\nos.environ['HF_HOME']=str(Path.home()/'work/hf')\n"
+        self.model("baby/train_stage2.py", code)
+        self.write("home/notes/LEARNINGS.md", "- keep a snapshot before a rewrite\n"
+                   "- recovered the notes from .keep snapshots\n- read more at example.org/guide\n")
+        self.on(bare)
+        code_run, out = self.run_receipts("self")
+        self.assertEqual((code_run, out["self"]["withheld"]), (0, []), out)
+        clone = self.clone(bare)
+        self.assertEqual((clone / "self" / "models" / "baby" / "train_stage2.py").read_text(), code)
+        self.assertEqual((clone / "self" / "notes" / "LEARNINGS.md").read_text(),
+                         "- keep a snapshot before a rewrite\n- recovered the notes from .keep snapshots\n")
+
+    def test_a_model_setting_is_not_a_secret_but_a_key_still_is(self):
+        bare = self.remote()
+        self.model("baby/data/MANIFEST.json", '{"teacher": "glm-5.3-flash"}\n')
+        self.model("baby/README.md", "my key is 1789000000000000001\n")
+        self.on(bare, "SPINE_MODEL=glm-5.3-flash\nSOME_KEY=1789000000000000001\n")
+        code, out = self.run_receipts("self")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["self"]["added"], ["self/models/baby/data/MANIFEST.json"], out)
+        self.assertEqual(out["self"]["withheld"], [{"path": "self/models/baby/README.md", "why": "secret"}])
+
     def test_what_self_held_before_the_list_is_taken_out(self):
         bare = self.remote()
         self.mine()
