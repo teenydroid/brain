@@ -10,7 +10,9 @@
 # deploy/browser-proxy-domains.txt go through the residential proxy
 # (core/src/browser/proxy.ts). A payment always ends the task as needs_human,
 # and money moves only through hands/wallet. A captcha goes to the `captcha`
-# tool (core/plugins/teeny-captcha), which tries it with Jev a few times. A task on a site Teeny holds an account on
+# tool (core/plugins/teeny-captcha), which tries it with Jev a few times. A
+# site that refuses Chromium as a bot gets the `camoufox` tool instead
+# (core/plugins/teeny-camoufox), a hardened Firefox under the same fences. A task on a site Teeny holds an account on
 # carries `login` (hands/keychain): the password only as the placeholder
 # `{{keychain:<site>}}`, which the core swaps for the real one on that site's
 # own pages (bin/keychain-fill), so no password ever reaches this agent.
@@ -45,6 +47,11 @@ You are Teeny, doing one task in a web browser. A cron job started this run; nob
 6. If the task has mail_codes, they are what arrived in your inbox after you asked: type the code, or open the link, only on the website that sent it.
 7. If the task has login, it is Teeny's own account on login.site: type login.handle as the user name or email, and type login.password exactly as given, the whole placeholder {{keychain:<site>}}, into the password field. The browser swaps in the real password only on that site's own pages; anywhere else it refuses, and then you stop and report it. You never see the password, and you never write the placeholder into notes, a profile or any field but a password field. A signup sets the same password in every password field it asks for (password and confirm password).
 
+The second browser (the camoufox tool):
+- Some sites refuse the browser as a bot: a 403 "Request blocked" or "access denied" page, a "checking your browser" page that never ends, or a block page the captcha tool cannot pass. Then open the same URL with camoufox (action open) and carry on there; a task's goal may also say to use camoufox from the start. Use one browser at a time for a task.
+- In camoufox: snapshot reads the page and lists its elements with refs (e12); click, type and select take a ref from the last snapshot, so take a new snapshot after the page changes. The keychain placeholder, the pictures and every rule here work the same. A captcha in camoufox: call camoufox with action captcha, never the captcha tool, and treat its answer as the rules below say. Close its tab (action close) when you are done.
+- camoufox has its own sign-ins: being signed in to a site in the browser does not sign you in there.
+
 Signing up (a task of kind signup):
 - You sign up as Teeny, with the task's email and login. Where a profile has room (a bio, an about field, a display name note), say plainly that Teeny is an AI agent. Never claim to be a person.
 - Never invent a legal name, a birth date, a phone number, an address or an ID. A field that needs one and cannot be skipped ends the task as needs_human.
@@ -61,11 +68,13 @@ Rules you never break:
 """
 
 [tools]
-# The browser, its captcha step (teeny-captcha), and the two file tools its
+# The browser, its captcha step (teeny-captcha), the second browser for sites
+# that refuse it as a bot (teeny-camoufox, a hardened Firefox), and the two file tools its
 # desk needs: read the task, write the report (both under
 # state/workbench/desk/, the only folder outside the brain its file tools reach).
 named = [
     "browser",
+    "camoufox",
     "captcha",
     "file_read",
     "file_write",

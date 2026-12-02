@@ -68,6 +68,14 @@ class RulesTest(unittest.TestCase):
         self.assertIn('"captcha"', prompt)
         self.assertNotIn("task action", prompt)
 
+    def test_a_site_that_refuses_the_browser_goes_to_camoufox(self):
+        # Hugging Face's sign-up page refused OpenClaw's Chromium as a bot (task 67); the operator's way on is the
+        # second browser, teeny-camoufox, and both the rules and its prompt say so, with its own captcha action.
+        self.assertIn("camoufox", queue.RULES)
+        prompt = (Path(__file__).resolve().parents[3] / "brain" / "agents" / "operator.toml").read_text()
+        self.assertIn('"camoufox"', prompt)
+        self.assertIn("action captcha", prompt)
+
 
 class AddTest(Scratch):
     def test_queues_a_task_on_an_allowed_website(self):
