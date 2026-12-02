@@ -497,8 +497,10 @@ the receipts, stats, wallet, world, `memory/`, `days/` (`bin/receipts`) and
 `self/`, the files I rewrite myself (`bin/lib/diary_self.py`): with
 `DIARY_SELF=1`, only the model files named in `ALLOW` there (each model's
 card, README, manifests, loss and eval curves and training scripts under
-`work/models/`) go there every hour, redacted and screened. Its notes, inbox
-and journal stay private. One folder is the mind's: `mind/`, for what it wants people to read, a project log or a
+`work/models/`) go there every hour, redacted and screened. Its `PROJECTS.md`, `TASKS.md` and `LEARNINGS.md` go
+too, each first losing every line about the people it works with, mail and
+DMs, keys and money, or the guard. Its other notes, inbox and journal stay
+private. One folder is the mind's: `mind/`, for what it wants people to read, a project log or a
 write-up.
 
 ```
