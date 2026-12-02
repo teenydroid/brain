@@ -2304,6 +2304,10 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                             entry["media"] = note
                             if media_ids:
                                 body = {**body, "media_ids": media_ids}
+                            else:
+                                # The upload may have met the pause (its probe answered 402): the picture is still to make.
+                                held_now = _pause_hold()
+                                media_later = held_now is not None
                     code, out, paced = held_now or _send(do, name, argv, body, deadline)
                     over = _too_long(code, out) if do in REWRITTEN else None
                     if over:

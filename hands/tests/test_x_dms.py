@@ -148,6 +148,22 @@ class XDmsTest(unittest.TestCase):
             self.assertEqual(len(core.calls), 1)
             self.assertEqual([s for s in stimuli.pending() if s["kind"] == "dm-handoff"], [])
 
+    def test_the_next_turn_hears_that_what_the_pause_stopped_did_not_go_out(self):
+        paused = Hands([conversation()], send=(2, {"refused": "X's API credits ran out", "rule": "x_paused"}))
+        x_dms.main(Core({"action": "handoff", "note": "a cake", "text": "let me check"}), paused)
+        # The thread's session remembers its answer; if it takes that for done and skips, the DM is lost.
+        back = Hands([conversation()])
+        core = Core({"action": "skip", "reason": "already answered"})
+        x_dms.main(core, back)
+        message = core.calls[0][1]["message"]
+        self.assertIn("your_last_answer_did_not_go_out", message)
+        self.assertIn("let me check", message)
+        self.assertIn("nothing was handed over", message)
+        # Heard once: a later turn, with nothing held, is not told it again.
+        later = Core({"action": "skip", "reason": "x"})
+        x_dms.main(later, Hands([conversation()]))
+        self.assertNotIn("did_not_go_out", later.calls[0][1]["message"])
+
     def test_without_keys_nothing_runs(self):
         (self.root / "secrets" / "xchat.env").unlink()
         hands = Hands()

@@ -1864,6 +1864,24 @@ class TickTest(unittest.TestCase):
         self.assertEqual([r["status"] for r in got], ["done"])
         self.assertEqual(self.replies()[-1]["body"], {"text": "gm", "media_ids": ["777"]})
 
+    def test_a_picture_whose_first_upload_meets_the_pause_is_held_not_dropped(self):
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\nDRY_RUN=0\n")
+        hand._ENV_CACHE = None
+        tick = _tick_module()
+        patcher = mock.patch.object(tick, "ROOT", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        hold = (2, {"refused": "x_paused", "rule": "x_paused", "wait_seconds": 900.0},
+                {"rule": "x_paused", "wait_seconds": 900.0, "deferred": True})
+        # Not paused when the beat starts; the upload's own probe is what meets the 402.
+        with mock.patch.object(tick, "_pause_hold", side_effect=[None, hold]), \
+                mock.patch.object(tick, "_media", return_value=([], {"skipped": "upload failed"})):
+            got = tick.carry_out([{"do": "reply_x", "to": "111", "text": "gm", "image": "me waving"}], "t")
+        self.assertEqual([r["status"] for r in got], ["deferred"])
+        self.assertEqual(self.replies(), [])
+        kept = tick._load_deferred()
+        self.assertTrue(kept and kept[0].get("media_later"), "its picture is still to be made")
+
     def test_a_held_picture_stays_pending_when_the_upload_meets_the_pause_again(self):
         self.held_with_picture()
         tick = self.tick_module

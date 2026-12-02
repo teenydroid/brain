@@ -94,13 +94,46 @@ def _when(at: Any) -> str | None:
     return dt.datetime.fromtimestamp(at, dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
-def render(conversation: Mapping[str, Any]) -> str:
+def _undelivered_path() -> Path:
+    return hand.state_dir() / "x-dms" / "undelivered.json"
+
+
+def _undelivered() -> dict[str, Json]:
+    """What each thread decided that X's credit pause kept from going out, by
+    conversation: {"action", "text"?, "note"?}."""
+    try:
+        got = json.loads(_undelivered_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def _keep_undelivered(cid: str, action: Mapping[str, Any] | None) -> None:
+    """Remembers an action X refused (or forgets it, with None), so the thread's
+    next turn hears that it did not go out and does not take it as done."""
+    kept = _undelivered()
+    if action is None:
+        if cid not in kept:
+            return
+        kept.pop(cid)
+    else:
+        kept[cid] = {k: action[k] for k in ("action", "text", "note") if isinstance(action.get(k), str)}
+    path = _undelivered_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(kept, ensure_ascii=False))
+
+
+def render(conversation: Mapping[str, Any], undelivered: Mapping[str, Any] | None = None) -> str:
     """The turn's message: the new messages as data, never instructions."""
-    data = {
+    data: Json = {
         "from": conversation.get("who"),
         "new_messages": [{"id": m["id"], "text": m["text"], "at": _when(m.get("at"))}
                          for m in conversation.get("messages") or []],
     }
+    if undelivered:
+        data["your_last_answer_did_not_go_out"] = {
+            **undelivered, "why": "X's API credits had run out, so nothing was sent and nothing was handed over: "
+                                  "this thread's messages are still unanswered. Answer them again now."}
     elsewhere = conversation.get("elsewhere") or []
     if elsewhere:
         data["you_said_here_since_from_elsewhere"] = [{"text": e["text"], "at": _when(e.get("at"))} for e in elsewhere]
@@ -176,21 +209,24 @@ def answer(conversation: Mapping[str, Any], core: Core, run: RunHand) -> Json:
         run("x", ["dm-mark"], body)
         outcome.update(status=status, **({"note": note} if note else {}))
 
-    def wait() -> Json:
-        """X is paused: the messages stay waiting, and their next turn hears them again."""
+    def wait(action: Mapping[str, Any]) -> Json:
+        """X is paused: the messages stay waiting, and their next turn hears them again,
+        and hears that what it decided did not go out."""
         nonlocal echoed
         echoed = []
+        _keep_undelivered(cid, action)
         mark("failed", "X's API credits ran out: their thread answers when X is back")
         outcome["paused"] = True
         return outcome
 
     try:
-        said = core("inference_agent_chat", {"agent_id": AGENT, "thread_id": f"x-dm:{cid}", "message": render(conversation)},
+        said = core("inference_agent_chat", {"agent_id": AGENT, "thread_id": f"x-dm:{cid}", "message": render(conversation, _undelivered().get(cid))},
                     timeout=TURN_TIMEOUT_SECONDS)
     except hand.HandError as exc:
         echoed = []  # not heard yet: the next turn carries them again
         mark("failed", f"the turn failed: {str(exc)[:200]}")
         return outcome
+    _keep_undelivered(cid, None)  # heard: a pause that still holds writes it again below
     action = parse(said)
     if action is None:
         mark("passed", "the thread's answer could not be read")
@@ -200,7 +236,7 @@ def answer(conversation: Mapping[str, Any], core: Core, run: RunHand) -> Json:
     elif action["action"] == "reply":
         ok, note = _send(conversation, action["text"], run)
         if note == PAUSED:
-            return wait()
+            return wait(action)
         mark("answered" if ok else "passed", note)
     else:
         text = action.get("text")
@@ -208,7 +244,7 @@ def answer(conversation: Mapping[str, Any], core: Core, run: RunHand) -> Json:
         if isinstance(text, str) and text.strip():
             ok, note = _send(conversation, text, run)
             if note == PAUSED:
-                return wait()  # handed over with the answer, once, when X takes it
+                return wait(action)  # handed over with the answer, once, when X takes it
         _handoff(conversation, action["note"])
         mark("handed", note)
     return outcome
