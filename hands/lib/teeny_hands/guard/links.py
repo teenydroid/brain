@@ -294,6 +294,11 @@ def _inline_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
     return spans
 
 
+# What follows a bare name that is an identifier, not a host: the rest of a
+# longer identifier (`st_mtime`), a call or an index. Read on GitHub only.
+_IDENTIFIER_GOES_ON = ("_", "(", "[")
+
+
 def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
     """Every link in the text, obfuscated ones included. A bare "name.tld" counts
     only when the tld is one people actually get links on, so "node.js" and
@@ -301,8 +306,12 @@ def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
 
     `code_is_code` is for GitHub's markdown, where a code span or fenced block
     is never linkified: a bare name inside one (`pr-agent-budget.sh`, a file
-    whose extension is a tld) is code, not a link. Anything with a scheme or a
-    www is a link wherever it sits, code or not."""
+    whose extension is a tld) is code, not a link. Outside code, a bare name
+    whose last label runs straight on into `_`, `(` or `[` is code written in
+    prose: `path.stat.st_mtime`, `m.start(`, `rows.first[0]`. GitHub never
+    linkifies a bare name, and a host cannot hold an underscore, a call or an
+    index. Anything with a scheme or a www is a link wherever it sits, code or
+    not."""
     found = []
     plain = deobfuscate(text)
     code = code_spans(plain) if code_is_code else []
@@ -314,6 +323,9 @@ def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
         if not explicit:
             if any(start <= match.start() and match.start() + len(raw) <= end for start, end in code):
                 continue
+            if code_is_code and raw == match.group(0) and "/" not in raw and ":" not in raw:
+                if plain[match.end():match.end() + 1] in _IDENTIFIER_GOES_ON:
+                    continue
             host = re.split(r"[/:?#]", raw)[0]
             tld = host.rsplit(".", 1)[-1].lower()
             # With a path, a made-up tld is still worth stripping: it costs a

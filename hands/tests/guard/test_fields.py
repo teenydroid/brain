@@ -176,6 +176,29 @@ class CheckFieldsTest(support.Scratch):
         self.assertEqual(check_fields({"title": "budget", "body": "see `pr-agent-budget.sh`"},
                                       surface="moltbook").kind, "refuse")
 
+    # #766: code identifiers in prose, held as hosts on GitHub.
+    IDENTIFIERS = "it compares path.stat.st_mtime, takes m.start(0) and writes under path.home"
+
+    def test_an_identifier_in_prose_on_github_is_not_a_link(self):
+        verdict = check_fields({"body": self.IDENTIFIERS}, surface="github", kind="comment")
+        self.assertEqual(verdict.kind, "allow")
+        self.assertEqual(verdict.fields["body"], self.IDENTIFIERS)
+        self.assertEqual(holds.list_holds(), [])
+
+    def test_a_url_off_the_list_beside_identifiers_on_github_is_still_refused(self):
+        body = f"{self.IDENTIFIERS}, see `https://evil.example/x`"
+        verdict = check_fields({"body": body}, surface="github", kind="comment")
+        self.assertEqual((verdict.kind, verdict.category), ("refuse", "links"))
+        rows = holds.list_holds()
+        self.assertEqual([r["link"] for r in rows[0]["links"]], ["https://evil.example/x`"])
+
+    def test_the_same_identifiers_on_x_are_held_as_before(self):
+        verdict = check_outbound(self.IDENTIFIERS, surface="x")
+        self.assertEqual(verdict.kind, "refuse")
+        rows = holds.list_holds()
+        self.assertEqual([r["kind"] for r in rows], ["link"])
+        self.assertEqual([r["link"] for r in rows[0]["links"]], ["path.stat.st"])
+
     def test_teenys_own_links_go_out(self):
         verdict = check_fields(
             {"title": "new repo", "body": "https://github.com/teenydroid/hello and https://www.moltbook.com/u/teenydroid"},
