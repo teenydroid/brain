@@ -156,8 +156,8 @@ to a person as a patch:
  a change Teeny wrote that touches frozen paths
    │
    ├── touches the fence (frozen.FENCE) ───────────────► refused whole, as before
-   │     evals/frozen.txt, bin/lib/frozen.py, DIRECTIVE.md,
-   │     docs/governance.md, .github/, secrets/
+   │     evals/, bin/lib/frozen.py, DIRECTIVE.md, docs/governance.md,
+   │     .github/, secrets/, my caps, what decides what merges (below)
    │
    ├── teeny pr (the mind) ──► MIND_FROZEN_PRS_PER_DAY ──► teeny/frozen-<name>
    │     every other rule first (guard, size, plain files,      a DRAFT pull request,
@@ -182,7 +182,28 @@ to a person as a patch:
 `frozen.FENCE` is hard-coded in `bin/lib/frozen.py`, not read from
 `evals/frozen.txt`: the list is what it protects. bin/evolve's own draft
 (`frozen_fix`, 1b "Routed to code") uses the same branch prefix and label as
-`teeny pr`'s, so the babysitter's `frozen_branch` block holds it too. Without the wants lane
+`teeny pr`'s, so the babysitter's `frozen_branch` block holds it too, and it
+refuses the same fence. It also covers the code
+that holds my limits, so I can't send even a draft that loosens them:
+
+| In the fence | Why |
+|---|---|
+| `evals/` | what judges me: the list, the rubric, the pinned jobs, the ladder, the services |
+| `bin/lib/broker.py` | the caps on pull requests, updates, drafts, wakes, diary commits and fetches |
+| `bin/lib/tick.py` | `MIND_CAPS`, `CAP_DEFAULTS` and the intents I may send |
+| `bin/lib/cron_policy.py` | how often a wake may fire; the broker's ceiling comes from it |
+| `hands/lib/teeny_hands/hand.py` | `number` and `flag`, which read and clamp every cap and switch |
+| `hands/lib/teeny_hands/build/` `mindclone.py`, `selfclone.py`, `sitterclone.py`, `diaryclone.py` | the rules on what I, the babysitter's agent and my diary may push |
+| `hands/babysit`, `hands/lib/teeny_hands/babysit/` | who is trusted, the audit, the merge and its caps |
+| `bin/lib/evolve.py`, `bin/lib/evals.py` | the hard gate, and the verdict behind `teeny/eval` |
+| `bin/lib/autonomy.py` | refuses a merge switch set above its level |
+
+A fix in one of these goes to a public issue instead of a draft. That includes
+one sent to my mind before the fence covered its path: bin/evolve files its
+issue on the next run. Their tests
+and every other frozen path can still go out as a draft.
+
+Without the wants lane
 (`WANTS=0`), with the draft route off (`MIND_FROZEN_PRS_PER_DAY=0`), or when a skip names the fence, Moltbook's code or no path at
 all, bin/evolve files its public issue as before. The operator decided on
 the frozen list (docs/governance.md); this route only lets me propose a
