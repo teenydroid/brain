@@ -46,7 +46,9 @@ The eight rules (registry `approvedScope`):
                  CONTEXT.md combined.
 7. hand-contract a new hand has no test that parses, or breaks the contract
                  in hands/lib/teeny_hands/hand.py: one JSON object on
-                 stdout, exit codes 0, 1 or 2.
+                 stdout, exit codes 0, 1 or 2, or has no row in AGENTS.md's
+                 "Every hand" table at BASE (the table is parsed as data, in
+                 the gate itself; the candidate's copy is never read).
 8. checks        the hands' unit tests or shellcheck fail on the candidate.
 
 How it stays honest:
@@ -809,6 +811,55 @@ def _test_file(copy: Path, name: str) -> Path | None:
     return None
 
 
+def _hands_table_rows(text: str) -> dict[str, str] | None:
+    """AGENTS.md's "Every hand" table as hand name -> row, parsed as data
+    (hands/tests/test_agents_md.py, _hand_rows): the first cell's backticked
+    names, from the "### Every hand" section to the next heading. None when
+    the section is absent."""
+    try:
+        start = text.index("### Every hand")
+    except ValueError:
+        return None
+    rest = text[start + len("### Every hand"):]
+    nxt = re.search(r"^#{2,3} ", rest, re.M)
+    section = text[start: start + len("### Every hand") + (nxt.start() if nxt else len(rest))]
+    rows: dict[str, str] = {}
+    for line in section.splitlines():
+        cells = line.split("|")
+        if len(cells) > 4 and "`" in cells[1]:
+            for name in re.findall(r"`([a-z0-9-]+)`", cells[1]):
+                rows[name] = line
+    return rows
+
+
+def check_hands_table(root: Path, base: str, changes: list[Change], base_tree: set[str]) -> Refusal | None:
+    """Rule 7, the table half: a new hand has no row in AGENTS.md's "Every
+    hand" table at BASE (#758). The table is read from git and parsed as
+    data, in the gate itself: the candidate's own copy is never read, so a
+    candidate cannot pass by adding its own row, and no candidate code runs.
+    A candidate that edits AGENTS.md is refused by rule 1 already; this
+    adds no exemption for it. Fails closed: no table at BASE refuses every
+    new hand."""
+    hands, _tested = _names_in_diff(changes)
+    new = [name for name in hands if not _hand_exists_at_base(base_tree, name)]
+    if not new:
+        return None
+    try:
+        text = base_show(root, base, "AGENTS.md")
+    except GateError:
+        return Refusal(RULE_HAND,
+                       f"new hand(s) {', '.join(new)} cannot be checked: AGENTS.md is missing at {base[:12]}")
+    rows = _hands_table_rows(text)
+    if rows is None:
+        return Refusal(RULE_HAND,
+                       f"new hand(s) {', '.join(new)} cannot be checked: AGENTS.md has no 'Every hand' table at {base[:12]}")
+    missing = [name for name in new if name not in rows]
+    if not missing:
+        return None
+    return Refusal(RULE_HAND,
+                   f"new hand(s) {', '.join(missing)} have no row in AGENTS.md's 'Every hand' table")
+
+
 def check_hands(copy: Path, changes: list[Change], base_tree: set[str],
                 sandbox: str) -> tuple[list[Refusal], list[dict]]:
     """Rules 7 and 8, the hand half: a new hand has no test that parses, or
@@ -937,7 +988,8 @@ def main(argv: list[str] | None = None) -> int:
             # Phase B: pure dynamic (only the gate's own code runs).
             for refusal in (check_cron(gate_root, copy, rules),
                             check_invariants(gate_root, copy, rules),
-                            check_shellcheck(copy, changes)):
+                            check_shellcheck(copy, changes),
+                            check_hands_table(root, base, changes, base_tree)):
                 if refusal:
                     refused.append(refusal)
             # Phase C: executing dynamic (candidate code runs). Only when the
