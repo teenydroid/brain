@@ -81,8 +81,29 @@ the operator's notes and the inbox pass:
   still in the ledger (the blocked skill drops one once dealt with), and the
   soonest one still ahead;
 - what the babysitter did on pull requests since the last wake (merged,
-  commented, pushed, labelled; never the deploys);
+  closed, commented, pushed, labelled, a deploy judged bad or reverted; never
+  the deploy steps), and the pull requests a person merged or closed (the
+  sweep records them as `person_merge` and `person_close`,
+  `hands/lib/teeny_hands/babysit/ended.py`; the asks ledger already hears the
+  end of every pull request `teeny pr` opened, this covers the rest);
+- this wake itself when it is one the mind set (`teeny wake`, a core cron job
+  `mind.<name>`; teeny-guardrails passes its name as `TEENY_WAKE_JOB`), and
+  any of those wakes that has come due and not yet run: work, never quiet;
+- the cron jobs that failed since the last wake, never the mind's own (the
+  core's cron store, read with a 3-second timeout);
+- my open goals whose deadline is a day away or has passed. Only a goal that
+  crossed into that day, or past its deadline, since the last wake makes a
+  wake work; one already near is still listed on a quiet wake;
 - how many replies and operator notes wait.
+
+Beside what changed, and never counted as a change, the digest carries a
+read-only extract of `brain/MEMORY.md`, the page the dream rewrites twice a
+day: its "promises and open threads" and "what i am in the middle of" items
+with their ids (at most 400 characters; each group gets an even share and
+ends in "and N more"). The live `brain/` is outside the mind's jail and the
+mind's prompt carries no MEMORY.md, so before this the promises the dream
+recorded never reached the one agent that can build them. A quiet wake told
+to end gets no extract.
 
 The wake's kind follows: `owed`, `work` or `quiet`. A quiet wake is told so
 in plain words, with how many quiet wakes ran since its last project. It
@@ -92,8 +113,8 @@ long quiet stretch goes end, end, project, end, end, project. The last wake is k
 `state/wake/digest.json`, outside the mind's home, so the mind cannot move
 it. Under `state/home/` the digest never follows a link, and only names,
 times and the mind's own one-line `what` fields reach the block, at most
-800 characters (`WAKE_CONTEXT_CHARS` in `core/src/agents/guardrails.ts`
-counts it); when the names do not fit, it lists fewer of them, then only
+1,400 characters with the extract (`WAKE_CONTEXT_CHARS` in
+`core/src/agents/guardrails.ts` counts it); when the names do not fit, it lists fewer of them, then only
 counts, so every kind of change keeps its line. A file that is there but
 cannot be read (a link, a FIFO, too big, not UTF-8) is named as one to look
 at, never taken as empty, so it never makes a wake quiet. It fails open: an
@@ -101,16 +122,22 @@ error, a babysitter ledger it cannot read, or an inbox pass that failed
 leaves the digest out, keeps the rest of the block, and leaves the last
 wake's record as it was, so the next wake still looks back that far.
 
-The digest also binds a quiet wake. Right after `bin/reply-queue` writes
-the record, the guard (`wakeGiven` in `core/plugins/teeny-guardrails/guard.ts`)
-reads it. A wake recorded as `quiet` with a streak above 0, one told to end,
-gets `QUIET_WAKE_TOOL_CALLS` (10) tool calls instead of `max_iterations`
-(250). That's enough for the journal line and a slip or two, not for
-re-reading everything. The third quiet wake, told to start a project (its
-record's streak is reset to 0), keeps the full 250, and so does every wake
-with something owed or changed. A record that is missing, unreadable or
-from an earlier wake leaves the full budget, and a wake the mind set itself
-(`teeny wake`) is never held: the guard only ever narrows.
+The digest also sets each wake's tool budget. Right after `bin/reply-queue`
+writes the record, the guard (`wakeGiven` in
+`core/plugins/teeny-guardrails/guard.ts`) reads it and holds the wake to
+its kind's `WAKE_TOOL_CALLS` instead of `max_iterations` (250):
+
+| Kind | Tool calls | Why |
+|---|---|---|
+| `quiet`, told to end (streak above 0) | 10 | the journal line and a slip or two, not re-reading everything |
+| `owed` (replies or operator notes wait) | 100 | a few replies and what an operator's note asks |
+| `work`, and the third quiet wake told to start a project | 150 | a piece of a project and where it stopped |
+
+The hourly wake is matched by its prompt, and a wake the mind set itself
+(`[cron:<id> mind.<name>] `) only when the record names that same job (the
+digest calls it `work`). A record that is missing, unreadable, of a kind the
+guard does not know, or from an earlier wake leaves the full budget: the
+guard only ever narrows.
 
 ## X replies
 

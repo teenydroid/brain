@@ -12,6 +12,7 @@ teeny-guardrails counts them in code, per mind run.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -204,7 +205,11 @@ def build() -> str:
         reopened = []
     # With the inbox unread, how much waits is unknown: no digest, which
     # would call the wake quiet, and no new record of the wake either.
-    digest = wake_digest.build(owed=len(notes) + waiting, reopened=reopened) if waiting is not None else ""
+    # The core cron job this turn is, when it is one of the mind's own wakes
+    # (teeny-guardrails reads it off the prompt): that wake is work, never quiet.
+    job = os.environ.get("TEENY_WAKE_JOB") or None
+    digest = (wake_digest.build(owed=len(notes) + waiting, reopened=reopened, job=job)
+              if waiting is not None else "")
     return "\n\n".join(part for part in (operator, digest, inbox) if part)
 
 

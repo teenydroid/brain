@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "bin" / "lib"))
@@ -295,3 +296,219 @@ class Asks(Scratch):
         with mock.patch.object(wd, "asks", side_effect=RuntimeError("locked")):
             text = self.wake()
         self.assertIn("Nothing new", text)
+
+
+PAGE = """# MEMORY.md
+
+what i keep in mind.
+
+## people
+
+- [m1] ana (x): builds a cli for crabs.
+
+## promises and open threads
+
+- [m3] told ana i would ship the receipts page by friday
+- [m4] owe nyna a reply on the film
+
+## what i am in the middle of
+
+- [m7] training embryo v2 on the new dystopias
+- an item with no id
+
+## what i have decided
+
+- [m9] no more threads after midnight
+"""
+
+
+class Memory(Scratch):
+    """brain/MEMORY.md's promises reach the mind: the dream writes them, the
+    mind's jail cannot read the live page, and its prompt carries none."""
+
+    def setUp(self):
+        super().setUp()
+        self.brain = Path(self.tmp.name) / "brain"
+        self.brain.mkdir()
+        os.environ["TEENY_BRAIN"] = str(self.brain)
+        (self.brain / "MEMORY.md").write_text(PAGE)
+
+    def test_a_wake_with_work_carries_the_promises_and_the_middles_with_their_ids(self):
+        self.wake(at=NOW - 3600)
+        (self.notes / "inbox" / "a.md").write_text("x")
+        text = self.wake()
+        self.assertIn("[brain/MEMORY.md, your dream's page (not notes/MEMORY.md)", text)
+        self.assertIn("- promises: [m3] told ana i would ship the receipts page by friday; [m4] owe nyna", text)
+        self.assertIn("- in the middle of: [m7] training embryo v2", text)
+        self.assertNotIn("an item with no id", text)
+        self.assertNotIn("[m9]", text, "only the promises and the middles")
+        self.assertNotIn("[m1]", text)
+
+    def test_the_page_never_makes_a_wake_work_and_a_quiet_wake_told_to_end_gets_none_of_it(self):
+        self.wake(at=NOW - 3600)
+        text = self.wake()
+        self.assertIn("Nothing new", text)
+        self.assertNotIn("MEMORY.md", text)
+        self.assertEqual(wd.load_last()["kind"], "quiet")
+
+    def test_the_project_wake_gets_the_promises_to_pick_from(self):
+        for i in range(2, 0, -1):
+            self.wake(at=NOW - i * 3600)
+        text = self.wake()
+        self.assertIn("starts a project", text)
+        self.assertIn("[m3]", text)
+
+    def test_a_long_page_stays_within_its_share_and_says_how_many_more(self):
+        many = "\n".join(f"- [m{n}] promise {n} " + "words " * 30 for n in range(10, 80))
+        (self.brain / "MEMORY.md").write_text(PAGE.replace("## what i am in the middle of", many + "\n\n## what i am in the middle of"))
+        held = wd.memory()
+        text = wd.render_memory(held)
+        self.assertLessEqual(len(text), wd.PROMISES_CHARS)
+        self.assertRegex(text, r"- promises: \[m3\].* and \d+ more")
+        self.assertIn("- in the middle of: [m7]", text, "a long first group never pushes the second out")
+        one = wd.render_memory([("promises", ["[m5] " + "x" * 500])])
+        self.assertIn("[m5] xxx", one, "a first item too long is shortened, not lost")
+        self.assertLessEqual(len(one), wd.PROMISES_CHARS)
+
+    def test_no_page_or_a_link_is_no_extract(self):
+        (self.brain / "MEMORY.md").unlink()
+        self.assertEqual(wd.memory(), [])
+        (self.brain / "MEMORY.md").symlink_to(Path(self.tmp.name) / "secrets" / "teeny.env")
+        self.assertEqual(wd.memory(), [])
+
+    def test_everything_at_once_stays_under_the_cap(self):
+        from teeny_hands.babysit import ledger
+        many = "\n".join(f"- [m{n}] promise {n} " + "words " * 30 for n in range(10, 80))
+        (self.brain / "MEMORY.md").write_text(PAGE.replace("## what i am in the middle of", many + "\n\n## what i am in the middle of"))
+        self.wake(at=NOW - 3600)
+        for i in range(40):
+            (self.notes / "inbox" / (f"n{i:02d}-" + "x" * 150 + ".md")).write_text("x")
+        os.environ["TEENY_NOW"] = str(int(NOW - 60))
+        for n in range(30):
+            ledger.record_action("person_merge", "teenydroid/brain", 700 + n, "abc", by="someone")
+        with mock.patch.object(wd, "cron_news", return_value=([f"job-{n} x3" for n in range(30)],
+                                                               [f"mind.w{n}" for n in range(30)])):
+            text = self.wake(owed=7)
+        self.assertLessEqual(len(text), wd.MAX_CHARS)
+        for line in ("waiting for you: 7", "notes/inbox/", "pull requests", "cron jobs that failed",
+                     "your own wakes come due", "- promises: [m3]", "- in the middle of: [m7]"):
+            self.assertIn(line, text)
+
+
+class OwnWakes(Scratch):
+    def test_a_wake_the_mind_set_is_work_and_named(self):
+        self.wake(at=NOW - 3600)
+        os.environ["TEENY_NOW"] = str(int(NOW))
+        text = wd.build(0, job="mind.check-pr")
+        self.assertNotIn("Nothing new", text)
+        self.assertIn("this is your own wake mind.check-pr", text)
+        last = wd.load_last()
+        self.assertEqual((last["kind"], last["job"], last["quiet_streak"]), ("work", "mind.check-pr", 0))
+
+    def test_only_a_mind_wake_name_counts(self):
+        self.wake(at=NOW - 3600)
+        os.environ["TEENY_NOW"] = str(int(NOW))
+        text = wd.build(0, job="teeny.post-x")
+        self.assertIn("Nothing new", text)
+        self.assertNotIn("job", wd.load_last())
+
+    def test_an_own_wake_come_due_is_work(self):
+        self.wake(at=NOW - 3600)
+        with mock.patch.object(wd, "cron_news", return_value=([], ["mind.film"])):
+            text = self.wake()
+        self.assertIn("your own wakes come due (bin/teeny wakes): mind.film", text)
+        self.assertEqual(wd.load_last()["kind"], "work")
+
+
+class Cron(Scratch):
+    def jobs(self):
+        return [{"id": "1", "name": "teeny.post-x"}, {"id": "2", "name": "teeny.studio"},
+                {"id": "3", "name": "teeny.mind"}, {"id": "4", "name": "mind.film", "enabled": True,
+                                                    "next_run_ms": (NOW - 60) * 1000},
+                {"id": "5", "name": "mind.later", "next_run_ms": (NOW + 600) * 1000},
+                {"id": "6", "name": "mind.now", "next_run_ms": (NOW - 60) * 1000, "running_ms": NOW * 1000},
+                {"id": "7", "name": "mind.off", "enabled": False, "next_run_ms": (NOW - 60) * 1000}]
+
+    def runs(self):
+        ms = lambda t: t * 1000  # noqa: E731
+        return [{"job_id": "1", "status": "error", "finished_ms": ms(NOW - 100)},
+                {"job_id": "1", "status": "error", "finished_ms": ms(NOW - 200)},
+                {"job_id": "1", "status": "error", "finished_ms": ms(NOW - 9000)},
+                {"job_id": "2", "status": "error", "finished_ms": ms(NOW - 300)},
+                {"job_id": "2", "status": "ok", "finished_ms": ms(NOW - 50)},
+                {"job_id": "3", "status": "error", "finished_ms": ms(NOW - 100)},
+                {"job_id": "4", "status": "error", "finished_ms": ms(NOW - 100)},
+                {"job_id": "9", "status": "error", "finished_ms": ms(NOW - 100)},
+                {"job_id": "2", "status": "running", "finished_ms": None}]
+
+    def test_failures_since_the_last_wake_and_wakes_come_due(self):
+        import cron_store
+        with mock.patch.object(cron_store, "jobs", return_value=self.jobs()) as jobs, \
+                mock.patch.object(cron_store, "runs", return_value=self.runs()):
+            failed, due = wd.cron_news(NOW - 3600, NOW, this_run="mind.x")
+            self.assertEqual(jobs.call_args.kwargs["timeout"], wd.CRON_TIMEOUT)
+            self.assertEqual(failed, ["post-x x2", "studio"], "never the mind's own, never before the window")
+            self.assertEqual(due, ["mind.film"], "not one ahead, running or off")
+            self.assertEqual(wd.cron_news(NOW - 3600, NOW, this_run="mind.film")[1], [], "this run's own wake")
+            self.wake(at=NOW - 3600)
+            text = self.wake()
+        self.assertIn("cron jobs that failed (bin/teeny pulse): post-x x2, studio", text)
+        self.assertEqual(wd.load_last()["kind"], "work")
+
+    def test_a_cron_store_that_cannot_be_read_leaves_only_its_lines_out(self):
+        import cron_store
+        self.wake(at=NOW - 3600)
+        with mock.patch.object(cron_store, "jobs", side_effect=cron_store.Unavailable("down")):
+            text = self.wake()
+        self.assertIn("Nothing new", text)
+
+
+class Goals(Scratch):
+    def goal(self, deadline, status="open"):
+        from teeny_hands.goals import ledger
+        conn = ledger.db()
+        try:
+            conn.execute("INSERT INTO goals (instruction, component, channel, family, check_kind, check_params,"
+                         " status, proposed_at, deadline_at) VALUES ('get a reply', 'x', 'x', 'replies', 'k', '{}',"
+                         " ?, ?, ?)", (status, NOW - 86400 * 5, deadline))
+            conn.commit()
+            return conn.execute("SELECT max(id) FROM goals").fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_a_deadline_that_came_near_or_passed_since_the_last_wake_is_work(self):
+        self.wake(at=NOW - 3600)
+        soon = self.goal(NOW + 86400 - 600)      # came within a day in the last hour
+        gone = self.goal(NOW - 600)               # passed in the last hour
+        self.goal(NOW - 600, status="failed")     # settled already
+        self.goal(NOW + 3 * 86400)                # far
+        text = self.wake()
+        self.assertIn(f"goal deadlines (bin/teeny goals): goal {gone} passed, goal {soon} in 24h", text)
+        self.assertEqual(wd.load_last()["kind"], "work")
+
+    def test_a_deadline_already_near_at_the_last_wake_is_listed_but_quiet(self):
+        g = self.goal(NOW + 5 * 3600)
+        self.wake(at=NOW - 3600)
+        text = self.wake()
+        self.assertIn("Nothing new", text)
+        self.assertIn(f"goal {g} in 5h", text)
+
+    def test_no_goals_table_is_no_goal(self):
+        (hand.state_dir() / "hands.db").write_bytes(b"")
+        self.assertEqual(wd.goal_deadlines(NOW - 3600, NOW), ([], False))
+
+
+class PullRequestEnds(Scratch):
+    def test_a_person_merging_or_closing_and_the_babysitters_own_merges_and_reverts_are_work(self):
+        from teeny_hands.babysit import ledger
+        self.wake(at=NOW - 3600)
+        os.environ["TEENY_NOW"] = str(int(NOW - 60))
+        ledger.record_action("person_merge", "teenydroid/brain", 801, "a", by="someone")
+        ledger.record_action("person_close", "teenydroid/brain", 802, "b", by="someone")
+        ledger.record_action("merge", "teenydroid/brain", 803, "c")
+        ledger.record_action("deploy_revert", "teenydroid/brain", 804, "d")
+        ledger.record_action("pr_ended", "teenydroid/brain", 805, "e")
+        text = self.wake()
+        for item in ("#801 person_merge", "#802 person_close", "#803 merge", "#804 deploy_revert"):
+            self.assertIn(item, text)
+        self.assertNotIn("#805", text, "one Teeny's own account ended is nothing new")

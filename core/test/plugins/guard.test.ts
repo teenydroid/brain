@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { countMarks } from "../../plugins/teeny-guardrails/exec.js";
-import { Guardrails, HOURLY_WAKE_PROMPT, QUIET_WAKE_TOOL_CALLS } from "../../plugins/teeny-guardrails/guard.js";
+import { Guardrails, HOURLY_WAKE_PROMPT, ownWakeOf, QUIET_WAKE_TOOL_CALLS, WAKE_TOOL_CALLS } from "../../plugins/teeny-guardrails/guard.js";
 import { describe, expect, it } from "vitest";
 import { REPO } from "../helpers.js";
 import { blocked, link, makeFixture, rewritten } from "./fixture.js";
@@ -230,6 +230,62 @@ describe("the per-run tool-call budget", () => {
     // the small budget ends with the run
     guard.runEnded({ runId: "quiet-1", success: true }, { agentId: "mind", runId: "quiet-1" });
     expect(await calls("quiet-1", 20)).toBeUndefined();
+  });
+
+  it("holds every wake of the mind to its kind's budget: quiet, owed, work, and its own wakes as work", async () => {
+    const now = Date.parse("2026-12-02T10:00:05Z");
+    const started = now - 10_000;
+    const f = makeFixture({ now: () => now });
+    const guard = new Guardrails({ ...f.policy, wakeContext: { agents: ["mind"], argv: ["/bin/true"], cwd: f.root, maxChars: 100, timeoutMs: 1000 } }, { now: () => now });
+    const digest = (rec: Record<string, unknown>) => {
+      mkdirSync(join(f.paths.stateDir, "wake"), { recursive: true });
+      writeFileSync(join(f.paths.stateDir, "wake", "digest.json"), JSON.stringify({ at: now / 1000 - 5, inbox: {}, ...rec }));
+    };
+    const calls = async (runId: string, n: number) => {
+      let last;
+      for (let i = 0; i < n; i++) last = blocked(await guard.beforeToolCall({ toolName: "tool_search", params: { query: "x" } }, { agentId: "mind", runId }));
+      return last;
+    };
+    expect(WAKE_TOOL_CALLS.quiet).toBeLessThan(WAKE_TOOL_CALLS.owed);
+    expect(WAKE_TOOL_CALLS.owed).toBeLessThan(WAKE_TOOL_CALLS.work);
+    expect(WAKE_TOOL_CALLS.work).toBeLessThan(f.agent("mind").maxToolCalls);
+    // an owed wake
+    digest({ kind: "owed", quiet_streak: 0 });
+    guard.wakeGiven({ agentId: "mind", runId: "owed-1" }, HOURLY_WAKE_PROMPT, started);
+    expect(await calls("owed-1", WAKE_TOOL_CALLS.owed)).toBeUndefined();
+    expect(await calls("owed-1", 1)).toMatch(new RegExp(`owed wake has made its ${WAKE_TOOL_CALLS.owed} tool calls`));
+    // a wake with work
+    digest({ kind: "work", quiet_streak: 0 });
+    guard.wakeGiven({ agentId: "mind", runId: "work-1" }, HOURLY_WAKE_PROMPT, started);
+    expect(await calls("work-1", WAKE_TOOL_CALLS.work)).toBeUndefined();
+    expect(await calls("work-1", 1)).toMatch(new RegExp(`work wake has made its ${WAKE_TOOL_CALLS.work} tool calls`));
+    // the project wake (quiet, its streak reset to 0) works like a wake with work
+    digest({ kind: "quiet", quiet_streak: 0 });
+    guard.wakeGiven({ agentId: "mind", runId: "project-1" }, HOURLY_WAKE_PROMPT, started);
+    expect(await calls("project-1", WAKE_TOOL_CALLS.work)).toBeUndefined();
+    expect(await calls("project-1", 1)).toMatch(/work wake/);
+    // one of the mind's own wakes, when this run's record names it
+    expect(ownWakeOf("[cron:j9 mind.film-check] look at the render")).toBe("mind.film-check");
+    expect(ownWakeOf("[cron:j9 teeny.mind] You are awake")).toBeUndefined();
+    expect(ownWakeOf("mind.film-check look")).toBeUndefined();
+    digest({ kind: "work", quiet_streak: 0, job: "mind.film-check" });
+    guard.wakeGiven({ agentId: "mind", runId: "own-1" }, "[cron:j9 mind.film-check] look at the render", started);
+    expect(await calls("own-1", WAKE_TOOL_CALLS.work)).toBeUndefined();
+    expect(await calls("own-1", 1)).toMatch(/work wake/);
+    // a record of another job, or of the hourly wake, is not this own wake's: the full budget
+    guard.wakeGiven({ agentId: "mind", runId: "own-2" }, "[cron:j8 mind.other] something else", started);
+    expect(await calls("own-2", WAKE_TOOL_CALLS.work + 1)).toBeUndefined();
+    digest({ kind: "quiet", quiet_streak: 2 });
+    guard.wakeGiven({ agentId: "mind", runId: "own-3" }, "[cron:j9 mind.film-check] look at the render", started);
+    expect(await calls("own-3", QUIET_WAKE_TOOL_CALLS + 5)).toBeUndefined();
+    // the hourly wake ignores a record an own wake wrote
+    digest({ kind: "work", quiet_streak: 0, job: "mind.film-check" });
+    guard.wakeGiven({ agentId: "mind", runId: "hourly-1" }, HOURLY_WAKE_PROMPT, started);
+    expect(await calls("hourly-1", WAKE_TOOL_CALLS.work + 1)).toBeUndefined();
+    // a kind it does not know leaves the full budget
+    digest({ kind: "busy", quiet_streak: 0 });
+    guard.wakeGiven({ agentId: "mind", runId: "odd-1" }, HOURLY_WAKE_PROMPT, started);
+    expect(await calls("odd-1", WAKE_TOOL_CALLS.work + 1)).toBeUndefined();
   });
 
   it("takes each agent's cap from its definition", async () => {

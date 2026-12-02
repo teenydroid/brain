@@ -21,6 +21,20 @@ describe("the inbox-pass block put in front of the mind's turn", () => {
     expect(await wakeContext(undefined, "mind", run)).toBeUndefined();
   });
 
+  it("names one of the mind's own wakes to the command, and nothing else", async () => {
+    const envs: Record<string, string>[] = [];
+    const run = async (_f: string, _a: string[], o: { env: Record<string, string> }) => {
+      envs.push(o.env);
+      return "block";
+    };
+    await wakeContext(policy, "mind", run, undefined, "[cron:j2 mind.film-check] look at the render");
+    await wakeContext(policy, "mind", run, undefined, "[cron:j1 teeny.mind] You are awake. First, the inbox pass");
+    await wakeContext(policy, "mind", run, undefined, "[cron:j3 mind.BAD;rm] x");
+    await wakeContext(policy, "mind", run, undefined, { not: "a string" });
+    expect(envs[0]!.TEENY_WAKE_JOB).toBe("mind.film-check");
+    for (const env of envs.slice(1)) expect(Object.keys(env).sort()).toEqual(["HOME", "LANG", "PATH"]);
+  });
+
   it("logs one line per run of the mind: injected, empty, or failed", async () => {
     const lines: string[] = [];
     await wakeContext(policy, "mind", async () => "block", (l) => lines.push(l));
