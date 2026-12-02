@@ -397,6 +397,26 @@ describe("a call repeated in a row", () => {
     expect(blocked(await f.call("babysitter", "read", same, { runId: "rep-3" }))).toBeUndefined();
   });
 
+  it("sends the looped run no tools on its next prompt build, so the turn ends", async () => {
+    const f = makeFixture();
+    const run = { runId: "rep-5" };
+    for (let i = 0; i < 4; i++) await f.call("babysitter", "read", same, run);
+    expect(blocked(await f.call("babysitter", "read", same, run))).toMatch(/ends here as a loop/);
+    const agent = f.agent("babysitter");
+    // the run reads as looped under its run id and under its session key alike
+    expect(f.guard.promptTools(agent, { runId: "rep-5" })).toEqual([]);
+    expect(f.guard.promptTools(agent, { sessionKey: "agent:babysitter:t" })).toEqual([]);
+    // another run in another session keeps its tools
+    expect(f.guard.promptTools(agent, { runId: "rep-6", sessionKey: "agent:babysitter:other" })).toBeUndefined();
+    // one loop record, as now — the narrowing is what stops the calls, not a second record
+    const lines = readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim().split("\n");
+    expect(lines).toHaveLength(1);
+    // once the run ends, its tools come back
+    f.guard.runEnded({ runId: "rep-5", success: false }, { agentId: "babysitter", sessionKey: "agent:babysitter:t" });
+    expect(f.guard.promptTools(agent, { runId: "rep-5" })).toBeUndefined();
+    expect(f.guard.promptTools(agent, { sessionKey: "agent:babysitter:t" })).toBeUndefined();
+  });
+
   it("counts the same arguments in another key order as the same call, and records a run id that only the event carries", async () => {
     const f = makeFixture();
     const call = (params: Record<string, unknown>) => f.guard.beforeToolCall({ toolName: "read", params, runId: "ev-1" }, { agentId: "babysitter" });
