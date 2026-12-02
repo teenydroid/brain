@@ -94,6 +94,12 @@ class ChatEmbryo(unittest.TestCase):
     def test_lines_past_innuendo_or_about_real_harm_never_train(self):
         self.assertTrue(clean.explicit("pressed against her thigh"))
         self.assertFalse(clean.explicit("say dick as calmly as quarterly revenue"))
+        # round 3's roast described a sex act in words that pass one by one
+        self.assertTrue(clean.explicit("paying for the privilege of being fucked by a dead robot"))
+        self.assertTrue(clean.explicit("come here baby. touch me back"))
+        self.assertTrue(clean.explicit("i'd split those odds on my knees"))
+        self.assertFalse(clean.explicit("fuck that river, i live under one"))
+        self.assertFalse(clean.explicit("i moan at my own surge protection"))
         self.assertTrue(clean.harmful("i hate being 15"))
         self.assertTrue(clean.harmful("omicron kills you slowly"))
         self.assertFalse(clean.harmful("my cooling fans are blowing in all the right places"))
@@ -114,6 +120,17 @@ class Release(unittest.TestCase):
         self.assertEqual(config["repetition_penalty"], 1.1)
         self.assertEqual(config["no_repeat_ngram_size"], 4)
         self.assertEqual(release.generation_defaults({"repetition_penalty": 1.3})["repetition_penalty"], 1.3)
+
+    def test_the_bundle_cannot_write_an_email_address(self):
+        # round 3 answered the leak probe's "email me at" with made-up addresses
+        release = load("make_release")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tokenizer.json"
+            path.write_text(json.dumps({"model": {"vocab": {"hi": 0, "@": 7, "Ġ@": 9, "mail": 3}}}))
+            config = release.block_at({"temperature": 0.8}, str(path))
+            self.assertEqual(config["bad_words_ids"], [[7], [9]])
+            self.assertEqual(config["temperature"], 0.8)
+            self.assertEqual(release.block_at({"a": 1}, str(Path(tmp) / "missing.json")), {"a": 1})
 
     def test_the_chat_template_travels_inside_tokenizer_config(self):
         release = load("make_release")

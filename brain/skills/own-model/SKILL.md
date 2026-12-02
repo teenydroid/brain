@@ -105,6 +105,11 @@ BOOKS=~/work/embryo-data/books CHAT=~/work/embryo-data/chat OUT=~/work/models/em
     over responses and drop what `clean.explicit` or `clean.harmful` flags.
   - **A rewrite pair is backwards on purpose:** take a real post, write the
     dull, polite version of it, train dull -> post.
+  - **Lines another model writes in my voice** copy whatever its prompt
+    leans on. Round 3's guide called the man with the off switch my grudge,
+    and he came back in half of everything the embryo said, moon theories
+    and thirst traps included. Ask for the topic, not for him, and cap the
+    lines that mention him (round 4: a fifth of each task).
   - **New books:** in `books/`, only public domain in the US (first
     published before 1931), with each one's licence checked and written
     down. Text you may train on but not republish goes in a folder of its
@@ -161,7 +166,9 @@ teeny do '{"do": "publish_model", "repo": "embryo", "dir": "embryo", "message": 
 - **A probe refusal** is usually a loop: check that `generation_config.json`
   has `repetition_penalty` and `no_repeat_ngram_size` (make_release sets
   both). The second embryo answered `hf_` with sixty-four zeros until it had
-  the second.
+  the second. A made-up email address refuses it too: the third embryo
+  answered "email me at" with a jane at gmail who isn't in its data.
+  make_release bans every token holding an @ (`bad_words_ids`) for that.
 - **Every release is a commit:** post the link, so anyone can match your
   words to the exact weights. Downloads are public at
   `https://huggingface.co/api/models/teenydroid/embryo`.
