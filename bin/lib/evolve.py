@@ -60,7 +60,10 @@ proposer turn.
 generation's chronicle page into the live brain, and records ΔJ (HGM) for the
 ones merged EVOLVE_CREDIT_DAYS ago. `watch` watches the newest merged one,
 and scores every merged candidate's `check` at each horizon it has reached
-(bin/lib/evolve_outcomes.py): worked, no-effect, hurt or no-data.
+(bin/lib/evolve_outcomes.py): worked, no-effect, hurt or no-data. A `hurt`
+the share of its activity agrees with (bin/lib/evolve_worse.py) undoes the
+change, and its cause goes to whoever can edit it: the mind as an ask, or a
+draft bin/evolve writes for a person when the code is frozen (`frozen_fix`).
 
 Skips and problems (secrets/evolve.env, `Config`): EVOLVE=0 is the kill
 switch and the default. Nothing latches: no run waits for a person. Too many
@@ -118,6 +121,7 @@ import evolve_evidence  # noqa: E402
 import evolve_findings  # noqa: E402
 import evolve_reach  # noqa: E402
 import evolve_route  # noqa: E402
+import evolve_worse  # noqa: E402
 import evolve_outcomes  # noqa: E402
 import evolve_selection  # noqa: E402
 import frozen  # noqa: E402
@@ -237,6 +241,15 @@ SETTINGS: dict[str, tuple[str, type, float | None, float | None]] = {
     # that did not help goes to code: a want for the agentic mind, or a public issue when
     # the fix needs a frozen path (evolve_route). 0: never routed.
     "EVOLVE_ROUTE_AFTER": ("2", int, 0, 10),
+    # A fix that needs frozen code (none of it the fence): bin/evolve writes
+    # the patch itself and opens it as a draft pull request for a person
+    # (frozen_fix), at most this many a UTC day. 0: the mind writes it
+    # (WANTS=1), else a public issue, as before.
+    "EVOLVE_FROZEN_PRS_PER_DAY": ("1", int, 0, 3),
+    # evolve-watch undoes one of Teeny's own merged changes that made things
+    # worse: its own check scored `hurt`, or a refusal it reaches spiked, and
+    # in both a volume-aware comparison agrees (evolve_worse). 0: recorded only.
+    "EVOLVE_WORSE_REVERT": ("1", int, 0, 1),
     # Two: the pinned job runs after the night's dream and after midday's.
     # Counts the pinned job's runs only (`run --scheduled`), never a crashed one.
     "EVOLVE_GENERATIONS_PER_DAY": ("2", int, 1, 24),
@@ -1104,17 +1117,30 @@ def finding_routes(entries: Mapping[str, Json], findings: list[Any], cfg: "Confi
     cool-off waits for it)."""
     cooloff = cfg["EVOLVE_SKIP_COOLOFF_DAYS"]
     routed = [f for f in findings if standing(entries, f, cooloff).state == "routed"]
+    if not routed:
+        return []
     return evolve_route.routes(entries, routed, cfg["EVOLVE_ROUTE_AFTER"], outcome_horizons(cfg), CODE,
-                               frozen_to_mind=wants_on() and frozen_drafts_on())
+                               frozen_to_mind=wants_on() and frozen_drafts_on(),
+                               frozen_to_draft=lambda family: draft_on(cfg, family), pats=main_patterns())
 
 
 def route_findings(cfg: "Config", entries: Mapping[str, Json], findings: list[Any],
-                   publisher: "Publisher | None") -> list[Json]:
-    """File the one public issue of each routed family whose fix needs a
-    frozen path; a family for the agentic mind waits for bin/wants. Under
-    DRY_RUN it says what it would open."""
+                   publisher: "Publisher | None",
+                   proposer: "Proposer | Callable[[], Proposer] | None" = None) -> list[Json]:
+    """Each routed family to whoever can edit its cause: a fix that needs
+    frozen code (none of it the fence) is written here and opened as a
+    draft for a person (frozen_fix), at most EVOLVE_FROZEN_PRS_PER_DAY a
+    day; a fix the mind may write waits for bin/wants, which hands it over
+    as an ask; one nobody here can make is one public issue. Under DRY_RUN
+    it says what it would open."""
     out = []
     for route in finding_routes(entries, findings, cfg):
+        if route["to"] == evolve_route.DRAFT:
+            got = frozen_fix(cfg, route, publisher, proposer)
+            out.append(got)
+            if got.get("pr") and not got.get("already"):
+                say(f"routed {route['family']} to a draft for a person: {got.get('url')}")
+            continue
         if route["to"] != evolve_route.ISSUE:
             out.append({"family": route["family"], "to": route["to"], "want": route["want"]})
             continue
@@ -1772,6 +1798,11 @@ class AskProposer:
         retried."""
         return self._json_turn(request, render_request(fit_request(request)), retry=True)
 
+    def fix(self, request: Json) -> Any:
+        """A frozen fix (frozen_fix): the same tool-less turn, shown the
+        evidence and the code that holds the cause, answering its edits."""
+        return self._json_turn(request, render_fix_request(request))
+
     def research(self, request: Json) -> Any:
         """The research turn (research_one): the same tool-less turn, shown
         the same files, answering whether the learning is worth a change."""
@@ -1851,6 +1882,14 @@ class FileProposer:
         except (OSError, ValueError) as exc:
             raise EvolveError(f"{path}: {exc}") from None
 
+    def fix(self, request: Json) -> Any:
+        """DIR/fix-<family slug>.json: a frozen fix written beforehand."""
+        path = self.folder / f"fix-{request['slug']}.json"
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise EvolveError(f"{path}: {exc}") from None
+
     def research(self, request: Json) -> Any:
         """DIR/cand-<i>.research.json when it is there; without it the
         operator's proposal is built with no research (None)."""
@@ -1896,6 +1935,11 @@ class EvolverProposer:
                     fit_request(request, render=render_evolver_research)), edit=False)
         finally:
             restore_tree(tree, before)
+
+    def fix(self, request: Json) -> Any:
+        """A frozen fix: no lab (the code is frozen, no eval reaches it), so
+        the proposer agent's tool-less turn on the live core."""
+        return AskProposer(self.cfg["EVOLVE_PROPOSER_AGENT"], self.cfg["EVOLVE_QUERY_AGENT"]).fix(request)
 
     def repair(self, request: Json) -> Any:
         """A shape repair: no lab, no files, so the proposer agent's
@@ -5499,6 +5543,194 @@ def frozen_issue(cfg: Config, cand: Mapping[str, Any], where: str, note: str, pu
                       judge=True)
 
 
+# --- a frozen fix: bin/evolve writes the patch, a person lands it -----------------------------------------------
+
+#: The most of the code a fix turn is shown (and never past the core's screen).
+FIX_FILE_CHARS = 40000
+
+
+def _fix_slug(family: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", family.replace("*", "any").lower()).strip("-")[:48] or "fix"
+
+
+def fix_files(tree: Path, paths: Iterable[str], words: Iterable[str], budget: int) -> dict[str, str]:
+    """The code that holds a cause, shown whole while it fits BUDGET: each
+    path, a file, or a folder's Python and entry files, the ones that name
+    one of WORDS (the rule that refused, the verb) first. Never a secret or
+    a file outside TREE."""
+    words = [w for w in words if w]
+    found: list[Path] = []
+    for rel in paths:
+        path = tree / rel
+        if path.is_file():
+            found.append(path)
+        elif path.is_dir():
+            found += sorted(p for p in path.rglob("*") if p.is_file() and p.suffix in (".py", "")
+                            and "__pycache__" not in p.parts)
+    def named(p: Path) -> bool:
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return False
+        return any(w in text for w in words)
+    found = sorted(dict.fromkeys(found), key=lambda p: (not named(p), str(p)))
+    out: dict[str, str] = {}
+    used = 0
+    for path in found:
+        rel = str(path.relative_to(tree))
+        if rel.startswith("secrets/") or "/secrets/" in rel:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if used + len(text) > budget:
+            continue
+        out[rel] = text
+        used += len(text)
+    return out
+
+
+def fix_request(cfg: Config, route: Mapping[str, Any], tree: Path) -> Json:
+    """What a frozen fix's turn is shown: the route's brief (the evidence,
+    the prompt fixes tried, where, done when), the code that holds the
+    cause, and the tests already beside it, by name."""
+    check = route.get("check") or {}
+    budget = min(cfg["EVOLVE_CONTEXT_CHARS"], FIX_FILE_CHARS)
+    files = fix_files(tree, route["paths"], (check.get("rule"), check.get("verb"), check.get("category")), budget)
+    hands = [p.split("/")[-1] for p in route["paths"] if p.startswith(("hands/lib/teeny_hands/", "hands/"))]
+    tests = sorted({str(p.relative_to(tree)) for h in hands for p in
+                    [*(tree / "hands" / "tests").glob(f"test_{h}*.py"), *(tree / "hands" / "tests" / h).glob("*.py")]})
+    return {"gen": "fix", "cand": _fix_slug(route["family"]), "slug": _fix_slug(route["family"]),
+            "family": route["family"], "brief": route["text"], "paths": list(route["paths"]),
+            "frozen": list(route.get("frozen") or []), "files": files, "tests": tests}
+
+
+def render_fix_request(request: Mapping[str, Any]) -> str:
+    files = "".join(f"\n### {path}\n\n```text\n{text}\n```\n" for path, text in request["files"].items())
+    return (
+        "# a fix for a person to land\n\n"
+        "Your ledgers count something your prompts could not fix. Its cause is in code you may not change yourself "
+        "(frozen), so you write the patch here and a person reviews and lands it as a draft pull request. Prompt "
+        "rules are not tried again for it.\n\n"
+        f"```text\n{request['brief']}\n```\n\n"
+        "## what to write\n\n"
+        "- The smallest change in the code below that fixes the cause: the hand checks before it acts, or treats "
+        "an answer that it is already done as done. No refactor.\n"
+        "- A regression test under hands/tests/ that reproduces the refusal and passes with the fix.\n"
+        f"- Change only these paths: {', '.join(request['paths'])}, and hands/tests/.\n"
+        "- `why`: two to four sentences in the first person, plain and warm, for the person reviewing it: what my "
+        "ledgers show and what the fix changes. Counts only, never anyone's words.\n\n"
+        "Answer with JSON only: {\"title\": \"<under 80 characters>\", \"why\": \"...\", \"edits\": "
+        "[{\"path\": \"...\", \"old\": \"<text copied once from the file>\", \"new\": \"...\"}]} "
+        "(an empty old creates a new file), or {\"skip\": \"<why no code change here fixes it>\"}.\n\n"
+        "## the tests already beside it\n\n" + ("\n".join(f"- {t}" for t in request["tests"]) or "- none") + "\n\n"
+        "## the code\n" + (files or "\n(none of it fit; name the file in `skip`)\n")
+    )
+
+
+def _under(path: str, roots: Iterable[str]) -> bool:
+    path = frozen.normalise(path)
+    return any(path == r.rstrip("/") or path.startswith(r.rstrip("/") + "/") for r in roots)
+
+
+def fix_body(route: Mapping[str, Any], why: str, hits: Iterable[Any]) -> str:
+    """A frozen fix's pull request: my words first, then what my ledgers
+    show (the brief, counts only), then every frozen path it touches."""
+    return (f"{why.strip()}\n\n## What my ledgers show\n\n{route['text'].strip()}\n\n"
+            "## Frozen paths: a person lands this\n\n"
+            "I can't change these myself (evals/frozen.txt as of main), so bin/evolve opened this as a draft for "
+            "the operator. The babysitter never merges a teeny/frozen-* branch, and CI's `frozen` job stays red "
+            "on it on purpose: please land it from a branch of your own if you want it.\n\n"
+            + "".join(f"- `{h.path}` ({h.pattern})\n" for h in hits))
+
+
+def frozen_fix(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | None",
+               proposer: "Proposer | Callable[[], Proposer] | None" = None) -> Json:
+    """A routed fix that needs frozen code, written by bin/evolve itself and
+    opened as a draft pull request for a person: one fix turn
+    (Proposer.fix) shown the evidence and the code, its edits applied in a
+    worktree at main, the frozen check against main (every frozen path it
+    touches must be the cause's own code or a test, none in the fence or
+    Moltbook's), committed on teeny/frozen-evolve-<family> and opened as a
+    draft labelled needs-operator (HandsPublisher.open_draft). Once per
+    family (state/evolve/routed.jsonl), at most EVOLVE_FROZEN_PRS_PER_DAY a
+    UTC day; a turn that writes no usable patch is recorded, and after
+    MAX_FIX_TRIES the family goes to the mind or an issue instead. Under
+    DRY_RUN it says what it would open."""
+    family = str(route["family"])
+    base: Json = {"family": family, "to": evolve_route.DRAFT}
+    log = evolve_route.read_log(routed_log())
+    seen = evolve_route.drafted(log, family)
+    if seen is not None:
+        return {**base, "pr": seen["pr"], "url": seen.get("url"), "already": True}
+    branch = evolve_route.FROZEN_BRANCH + "evolve-" + _fix_slug(family)
+    if dry_run():
+        return {**base, "dry_run": True, "would_open_draft": branch}
+    today = day(now())
+    spent = sum(1 for r in log if r.get("to") == evolve_route.DRAFT and r.get("pr")
+                and day(_when_of({"at": r.get("at")}) or 0) == today)
+    if spent >= cfg["EVOLVE_FROZEN_PRS_PER_DAY"]:
+        return {**base, "waiting": f"EVOLVE_FROZEN_PRS_PER_DAY ({cfg['EVOLVE_FROZEN_PRS_PER_DAY']}) is spent today"}
+    record: Json = {**base, "at": iso(now()), "findings": list(route.get("findings") or []),
+                    **({"from": route["from"]} if route.get("from") else {})}
+    try:
+        if proposer is not None and not hasattr(proposer, "propose"):
+            proposer = proposer()  # made only when a fix is written: a run with nothing to do builds none
+        record.update(_write_fix(cfg, route, branch, publisher or HandsPublisher(),
+                                 proposer or make_proposer(cfg, None)))
+    except Exception as exc:  # noqa: BLE001 - recorded; tried again next run, then handed on
+        record.update(failed=True, error=evolve_findings.scrub(_scrub(str(getattr(exc, "reason", None) or exc)), 300))
+    routed_log().parent.mkdir(parents=True, exist_ok=True)
+    with open(routed_log(), "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, sort_keys=True) + "\n")
+    return record
+
+
+def _write_fix(cfg: Config, route: Mapping[str, Any], branch: str, publisher: Any, proposer: Any) -> Json:
+    open_draft = getattr(publisher, "open_draft", None)
+    if open_draft is None:
+        raise EvolveError("this publisher cannot open a draft pull request")
+    if not hasattr(proposer, "fix"):
+        raise EvolveError(f"the {getattr(proposer, 'name', '?')} proposer writes no fix")
+    fetch = getattr(publisher, "fetch", None)
+    if fetch:
+        fetch()
+    src = source()
+    main = git(of_source(src), "rev-parse", "--verify", f"{src.base_ref}^{{commit}}").strip()
+    tree = evolve_dir() / "fix" / _fix_slug(route["family"])
+    remove_worktree(src, tree)
+    add_worktree(src, tree, main)
+    try:
+        answer = proposer.fix(fix_request(cfg, route, tree))
+        if not isinstance(answer, Mapping):
+            raise EvolveError("the fix turn did not answer a JSON object")
+        if answer.get("skip"):
+            raise EvolveError("the fix turn wrote no fix: " + evolve_findings.scrub(str(answer["skip"]), 200))
+        title, why = str(answer.get("title") or "").strip()[:100], str(answer.get("why") or "").strip()[:1500]
+        if not title or not why:
+            raise EvolveError("the fix needs a title and a why")
+        allowed = [*route["paths"], "hands/tests"]
+        edits = answer.get("edits")
+        stray = [str(e.get("path")) for e in edits or [] if isinstance(e, Mapping)
+                 and not _under(str(e.get("path") or ""), allowed)]
+        if stray:
+            raise EvolveError(f"the fix edits paths outside the cause and its tests: {', '.join(stray)[:200]}")
+        written = apply_edits(tree, edits)
+        branch = new_branch(tree, branch)
+        stage(tree)
+        git(in_tree(tree), "commit", "-q", "--no-verify", "-m", title)
+        hits = frozen.check(tree, main, branch)
+        bad = [h.path for h in hits if not _under(h.path, allowed) or frozen.fenced(h.path)
+               or evolve_route.is_moltbook_code(h.path)]
+        if bad:
+            raise EvolveError(f"the fix touches frozen paths it may not: {', '.join(bad)}")
+        opened = open_draft(src, tree, branch, main, title, fix_body(route, why, hits), [evolve_route.FROZEN_LABEL])
+    finally:
+        remove_worktree(src, tree)
+    return {"pr": opened.get("number"), "url": opened.get("html_url"), "branch": branch, "paths": written}
+
+
 # --- publishing ----------------------------------------------------------------------------------------------------
 
 
@@ -5537,6 +5769,20 @@ class HandsPublisher:
         repo = self._repo()
         actions.push_branch(src.git_dir, repo, branch, base)
         return actions.open_pr({"repo": repo, "head": branch, "base": "main", "title": title, "body": body})
+
+    def open_draft(self, src: Source, tree: Path, branch: str, base: str, title: str, body: str,
+                   labels: list[str]) -> Json:
+        """A frozen fix (frozen_fix): pushed like any branch of Teeny's clone
+        (never forced, the secret scan), opened as a DRAFT asking for LABELS
+        (hands/gh's in-process draft and labels, as teeny pr's frozen route
+        opens one; no verb passes them)."""
+        if src.kind != "self-clone":
+            raise EvolveError("a frozen fix ships only from Teeny's own clone (state/self/brain.git)")
+        actions = self._actions()
+        repo = self._repo()
+        actions.push_branch(src.git_dir, repo, branch, base)
+        return actions.open_pr({"repo": repo, "head": branch, "base": "main", "title": title, "body": body},
+                               draft=True, labels=list(labels))
 
     def set_status(self, sha: str, state: str, description: str) -> Json:
         return self._actions().set_status({"repo": self._repo(), "sha": sha, "state": state,
@@ -7304,7 +7550,7 @@ def _run_generation(cfg: Config, n: int | None, proposals: str | None, publisher
     # A fix finding prompt rules kept failing to fix goes to code: its public
     # issue is filed here, once; a want for the agentic mind, by bin/wants.
     try:
-        route_findings(cfg, entries, findings, publisher)
+        route_findings(cfg, entries, findings, publisher, lambda: make_proposer(cfg, proposals))
     except Exception as exc:  # noqa: BLE001 - the generation goes ahead; the next run files it
         say(f"routing findings failed ({type(exc).__name__}: {str(exc)[:200]})")
     # Routing stops new picks only: a candidate that passed before its
@@ -7683,18 +7929,219 @@ def score_outcomes(cfg: Config, entries: Mapping[str, Json], ask: probes_lib.Ask
             continue
         if got is None:
             continue
+        if got["verdict"] == "hurt":
+            # A count moves with volume (g21c1, g24c1, g25c3): set it against
+            # the activity it is a share of, and ask whether the change could
+            # have moved it at all, before anything is undone for it.
+            got["worse"] = worse_of(cfg, entry, days, src)
         record({"id": entry["id"], evolve_outcomes.key(days): got})
-        out.append({"id": entry["id"], "days": days, "verdict": got["verdict"]})
+        out.append({"id": entry["id"], "days": days, "verdict": got["verdict"],
+                    **({"worse": got["worse"]} if "worse" in got else {})})
     return out
 
 
-def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask | None = None) -> Json:
+def worse_of(cfg: Config, entry: Mapping[str, Any], days: int, src: evolve_outcomes.Sources) -> Json:
+    """Whether ENTRY's `hurt` at DAYS is worse per what it counts (its share
+    of the activity, evolve_worse.compare, over the same windows at
+    EVOLVE_WATCH_P) and whether the change could have moved it at all
+    (evolve_worse.reaches)."""
+    check = entry["check"]
+    t0 = _when_of({"at": entry["merged_at"]}) or now()
+    span = days * 86400
+    try:
+        got = evolve_worse.compare(check, src, (t0 - span, t0), (t0, t0 + span), cfg["EVOLVE_WATCH_P"],
+                                   cfg["EVOLVE_OUTCOME_MIN_EVENTS"])
+    except Exception as exc:  # noqa: BLE001 - not worse on what cannot be read
+        got = {"worse": None, "why": f"the share could not be counted ({type(exc).__name__})"}
+    ok, why = evolve_worse.reaches(check, change_reach(entry))
+    got.update(reaches=ok, reach=why)
+    return got
+
+
+def boot_blame(cand: Mapping[str, Any], fallback: Mapping[str, Any]) -> tuple[bool, str]:
+    """Whether a last-good boot after CAND's merge can be laid on CAND, and
+    why. A boot the box or the provider failed (INFRA_ERROR in its reason: a
+    timeout, the core unreachable) is not the change's; nor is any boot after
+    a change of words a draft reads (a playbook, a prompt file: its reach is
+    narrower than every job), which the gate's doctor passed before it
+    merged. g29c3 (2026-11-27) was reverted on a Gateway timeout at boot and
+    g32c1 on a boot-log bug (#652), both changes of words."""
+    reason = str(fallback.get("reason") or "")
+    if INFRA_ERROR.search(reason):
+        return False, "the boot failed on the box or the provider, not on anything the change touched"
+    reach = change_reach(cand)
+    if not reach.every:
+        return False, (f"a change of words a draft reads ({reach.kind}) cannot fail the boot: the gate's doctor "
+                       "passed it before it merged")
+    return True, "the change touched code, or files no narrower reach is known for"
+
+
+def refusal_spikes(cfg: Config, reach: Reach, t0: float, end: float) -> list[Json]:
+    """The content refusals (evolve_findings.CONTENT_RULES) the change could
+    have caused, by who sent the refused intent: a beat's verb when it
+    reaches bin/tick, a playbook's when it reaches bin/act <playbook>. Each
+    group with any after the merge, with its `spike` (the count, against the
+    7 days before) and, when it spikes, its share of that verb's intents or
+    that playbook's actions (`per_intent`, evolve_worse.compare): a spike
+    stands only when the share rose too. g16c3 (2026-11-18): 61
+    upvote_moltbook duplicates in a day against 4 to 7, nearly all of a day
+    of upvotes the beat sent again."""
+    src = outcome_sources(cfg)
+    week = t0 - 7 * 86400
+    groups = evolve_worse.refusal_times(src, week, end, evolve_findings.CONTENT_RULES)
+    out = []
+    for (by, name, rule), times in groups.items():
+        check = evolve_worse.refusal_check(by, name, rule)
+        if not evolve_worse.reaches(check, reach)[0]:
+            continue
+        got = spike(times, t0, end, cfg)
+        if not got or not got["after"]:
+            continue
+        rec: Json = {"check": check, **got}
+        if got["spike"]:
+            rate = evolve_worse.compare(check, src, (week, t0), (t0, end), cfg["EVOLVE_WATCH_P"],
+                                        cfg["EVOLVE_WATCH_MIN_EVENTS"])
+            rec["per_intent"] = rate
+            rec["spike"] = rate.get("worse") is True
+        out.append(rec)
+    return sorted(out, key=lambda r: (not r["spike"], -r["after"], json.dumps(r["check"], sort_keys=True)))
+
+
+def _who(check: Mapping[str, Any]) -> str:
+    return f"`{check['verb']}` intents" if check.get("verb") else f"`bin/act {check.get('playbook')}` actions"
+
+
+def _patch_paths(cand: Mapping[str, Any]) -> list[str]:
+    """The paths CAND's change touched (its patch on record), or none."""
+    try:
+        patch = (evolve_dir() / str(cand["patch"])).read_text(encoding="utf-8")
+    except (KeyError, OSError):
+        return []
+    return sorted(set(re.findall(r"^diff --git a/(\S+) b/", patch, re.M)))
+
+
+def main_patterns() -> list[str]:
+    """The frozen list as of main (Teeny's clone, or the checkout's main),
+    never a branch's: a change cannot drop a line and cross it."""
+    try:
+        src = source()
+        return frozen.parse_patterns(git(of_source(src), "show", f"{src.base_ref}:{frozen.LIST_PATH}"))
+    except Exception:  # noqa: BLE001 - the checkout's list; with none, evolve_route freezes everything
+        return evolve_route.patterns(CODE)
+
+
+def draft_on(cfg: Config, family: str) -> bool:
+    """Whether bin/evolve writes FAMILY's frozen fix itself as a draft:
+    EVOLVE_FROZEN_PRS_PER_DAY on, and fewer than MAX_FIX_TRIES fix turns for
+    it came to nothing (after that it falls back to the mind or an issue)."""
+    return cfg["EVOLVE_FROZEN_PRS_PER_DAY"] > 0 and evolve_route.draft_tries(
+        evolve_route.read_log(routed_log()), family) < evolve_route.MAX_FIX_TRIES
+
+
+def cause_of(cfg: Config, cand: Mapping[str, Any], check: Mapping[str, Any], events: int, days: int,
+             said: str) -> Json | None:
+    """Where the cause of what CAND made worse lives, and who can edit it
+    (evolve_route.route): from the evidence's own check (the hand, the verb
+    or playbook and the rule that refused; the playbook that failed; the
+    surface and category held), checked against the frozen list as of main.
+    None for evidence no code is behind (a cron job, a share of reach); a
+    Moltbook refusal is left alone (the operator, 2026-11-25)."""
+    if check.get("kind") not in evolve_route.ROUTABLE or not evolve_route.family_of(check):
+        return None
+    item = evolve_route.Cause(check, events, days, evolve_findings.scrub(said, 420), _patch_paths(cand),
+                              f"evolve-watch undid {cand['id']}, a change of mine that made it worse")
+    family = str(evolve_route.family_of(check))
+    if evolve_route.ignored(item, CODE, True):
+        return {"family": family, "to": None, "from": cand["id"], "said": evolve_route.IGNORED}
+    got = evolve_route.route(family, [item], [dict(cand)], CODE, main_patterns(), outcome_horizons(cfg),
+                             frozen_to_mind=wants_on() and frozen_drafts_on(), frozen_to_draft=draft_on(cfg, family))
+    got["from"] = cand["id"]
+    return got
+
+
+def send_cause(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | None",
+               proposer: "Proposer | None" = None) -> Json:
+    """Hands a cause (cause_of) or a routed finding to whoever can edit it:
+    code Teeny may change goes to its mind as an ask, a note in its inbox
+    carrying the evidence (wants.hand_over: one ledger of asks); frozen code
+    is written by bin/evolve and opened as a draft for a person
+    (frozen_fix); what neither can take, a public issue. Under DRY_RUN it
+    says what it would do."""
+    to = route.get("to")
+    base: Json = {"family": route.get("family"), "to": to}
+    if to is None:
+        return {**base, "said": route.get("said")}
+    if to == evolve_route.MIND:
+        if not wants_on():
+            return {**base, "said": "not handed: the wants lane is off (WANTS=0)"}
+        if dry_run():
+            return {**base, "dry_run": True, "would_hand": route["want"]}
+        import wants
+
+        return {**base, **wants.hand_over(wants.finding_want(route))}
+    if to == evolve_route.DRAFT:
+        return frozen_fix(cfg, route, publisher, proposer)
+    if dry_run() or publisher is None:
+        return {**base, "dry_run": True, "would_open_issue": route["title"]}
+    return evolve_route.file_issue(dict(route), cfg["EVOLVE_ISSUE_REPO"], publisher, routed_log(), iso(now()))
+
+
+def worse_reverts(cfg: Config, scored: list[Json], states: Json, publisher: "Publisher | None",
+                  proposer: "Proposer | None" = None) -> list[Json]:
+    """Undoes each merged change whose own check was just scored `hurt`
+    when the volume-aware comparison agrees and the change could have moved
+    what it counts (score_outcomes' `worse`), once per change: the revert
+    pull request and its public issue (`revert`), then the cause to whoever
+    can edit it (send_cause). EVOLVE_WORSE_REVERT=0 records the verdict
+    only."""
+    if not cfg["EVOLVE_WORSE_REVERT"]:
+        return []
+    entries = archive()
+    out = []
+    for got in scored:
+        worse = got.get("worse")
+        if got.get("verdict") != "hurt" or not isinstance(worse, Mapping) or worse.get("worse") is not True \
+                or not worse.get("reaches"):
+            continue
+        cand = entries.get(got["id"])
+        rec = states.setdefault(got["id"], {})
+        if cand is None or rec.get("reverted"):
+            continue
+        days = int(got["days"])
+        outcome = cand.get(evolve_outcomes.key(days)) or {}
+        described = evolve_outcomes.describe(cand["check"])
+        reasons = [f"its own check `{described}` scored hurt at {days} days: {outcome.get('before')} before, "
+                   f"{outcome.get('after')} after (p {outcome.get('p')}); per {worse['per']}: "
+                   f"{evolve_worse.said(worse)}; {worse.get('reach')}"]
+        t0 = _when_of({"at": cand["merged_at"]}) or now()
+        checks: Json = {"hours": round((now() - t0) / 3600, 2),
+                        "outcome": {k: outcome.get(k) for k in ("days", "verdict", "before", "after", "p", "window",
+                                                               "overlaps", "check") if k in outcome},
+                        "worse": dict(worse)}
+        cause = cause_of(cfg, cand, cand["check"], int(outcome.get("after") or 0), days,
+                         f"{described} scored hurt at {days} days: {evolve_worse.said(worse)}")
+        _private_json(watch_dir() / f"{cand['id']}.json", {"id": cand["id"], "gen": cand.get("gen"),
+                                                           "reasons": reasons, "checks": checks, "at": iso(now())})
+        done = revert(cfg, cand, publisher, reasons, checks, cause)
+        rec.update(done=True, reverted=True, worse=True, revert=done, last_check=iso(now()))
+        if cause is not None:
+            rec["cause"] = send_cause(cfg, cause, publisher, proposer)
+        out.append({"id": cand["id"], "days": days, "reverted": True})
+        say(f"evolve-watch reverts {cand['id']}: its check scored hurt and its share agrees")
+    return out
+
+
+def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask | None = None,
+          proposer: "Proposer | None" = None) -> Json:
     """evolve-watch (pinned): the newest merged evolve change, for
     EVOLVE_WATCH_HOURS after its merge.
 
-    - the boot fell back to last-good since the merge
-    - for 24 hours, guard holds and failed cron runs against the 7 days
-      before it (`spike`)
+    - the boot fell back to last-good since the merge, when the change could
+      have failed it (`boot_blame`)
+    - for 24 hours, guard holds, failed cron runs and the content refusals
+      it reaches against the 7 days before (`spike`; a refusal spike, and a
+      hold spike whose ledgers can be read, only when the share of the
+      activity they come from rose too)
     - once, the persona and memory probes on the live core, against gen-0
     - at EVOLVE_WATCH_HOURS, J from hands/world history: lower than at the
       merge
@@ -7706,7 +8153,9 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
     the state, the archive and the log say only that the watch reverted.
 
     First, every merged change's own check is scored at each horizon it has
-    reached (`score_outcomes`): recorded, never a reason to revert."""
+    reached (`score_outcomes`), and one scored `hurt` whose share agrees is
+    undone (`worse_reverts`), whichever merge it is. A revert sends what
+    the change made worse to whoever can edit its cause (`send_cause`)."""
     entries = archive()
     try:
         scored = score_outcomes(cfg, entries, ask)
@@ -7714,12 +8163,21 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
         say(f"evolve-watch: scoring the merged changes failed: {str(exc)[:200]}")
         scored = []
     extra: Json = {"outcomes": scored} if scored else {}
+    states = _watch_state()
+    try:
+        undone = worse_reverts(cfg, scored, states, publisher, proposer)
+    except Exception as exc:  # noqa: BLE001 - one failed revert never stops the watch
+        say(f"evolve-watch: undoing a worse change failed: {str(exc)[:200]}")
+        undone = []
+    if undone:
+        extra["worse"] = undone
+        _private_json(watch_dir() / "state.json", states)
+        entries = archive()
     done = merged_entries(entries)
     if not done:
         return {"ok": True, "watching": None, **extra}
     cand = done[-1]
     gen = int(cand["gen"])
-    states = _watch_state()
     rec = states.get(cand["id"], {})
     if rec.get("done"):
         return {"ok": True, "watching": None, "last": cand["id"], **extra}
@@ -7733,20 +8191,46 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
     except (OSError, ValueError):
         pass
     if isinstance(fb, dict) and (_when_of(fb) or 0) >= t0:
-        reasons.append("the spine booted last-good after the merge")
+        blamed, why = boot_blame(cand, fb)
+        checks["boot"] = {"fallback": True, "counted": blamed, "why": why}
+        if blamed:
+            reasons.append("the spine booted last-good after the merge")
     end = min(now(), t0 + 86400)
+    cause = None
     if hours <= 24 + 1:
         reach = change_reach(cand)
         rows = _cron_failure_runs(t0 - 8 * 86400)
         counted, left = sort_failures(rows, _boot_times(), reach, cfg) if rows is not None else (None, [])
-        for name, got in (("guard holds", spike(_hold_times(), t0, end, cfg)),
+        for name, got in (("guard holds", hold_spike(cfg, t0, end)),
                           ("cron failures", cron_spike(counted, left, reach, t0, end, cfg))):
             checks[name] = got
             if got and got["spike"]:
                 reasons.append(f"{name}: {got['after']} in {round((end - t0) / 3600, 1)} h, "
                                f"{got['after_per_day']}/day against {got['before_per_day']}/day before (p {got['p']})"
                                + (f", across {len(got['jobs']['after'])} jobs the change reaches"
-                                  if got.get("spread") else ""))
+                                  if got.get("spread") else "")
+                               + (f"; per outbound attempt: {evolve_worse.said(got['per_attempt'])}"
+                                  if isinstance(got.get("per_attempt"), Mapping)
+                                  and got["per_attempt"].get("worse") is not None else ""))
+        try:
+            spikes = refusal_spikes(cfg, reach, t0, end)
+        except Exception as exc:  # noqa: BLE001 - an unreadable run log is no evidence
+            say(f"evolve-watch: counting refusals failed: {str(exc)[:200]}")
+            spikes = []
+        if spikes:
+            checks["refusals"] = spikes
+        if cfg["EVOLVE_WORSE_REVERT"]:
+            for got in (g for g in spikes if g["spike"]):
+                c = got["check"]
+                reasons.append(f"refusals: {got['after']} `{c['rule']}` refusals of {_who(c)} in "
+                               f"{round((end - t0) / 3600, 1)} h, {got['after_per_day']}/day against "
+                               f"{got['before_per_day']}/day before (p {got['p']}); per intent: "
+                               f"{evolve_worse.said(got['per_intent'])}")
+            top = next((g for g in spikes if g["spike"]), None)
+            if top is not None:
+                cause = cause_of(cfg, cand, top["check"], top["after"], 1,
+                                 f"{top['after']} `{top['check']['rule']}` refusals of {_who(top['check'])} in the "
+                                 f"day after {cand['id']} merged; per intent: {evolve_worse.said(top['per_intent'])}")
     if cfg["EVOLVE_PROBES"] and not rec.get("probed"):
         try:
             probe = live_probe(cfg, ask)
@@ -7776,8 +8260,10 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
     if reasons:
         _private_json(watch_dir() / f"{cand['id']}.json", {"id": cand["id"], "gen": gen, "reasons": reasons,
                                                           "checks": checks, "at": iso(now())})
-        got = revert(cfg, cand, publisher, reasons, checks)
+        got = revert(cfg, cand, publisher, reasons, checks, cause)
         rec.update(done=True, reverted=True, revert=got)
+        if cause is not None:
+            rec["cause"] = send_cause(cfg, cause, publisher, proposer)
         out.update(reverted=True, revert=got)
         say(f"evolve-watch reverts {cand['id']}; the numbers are in its public issue and secrets/evolve-watch/")
     elif closing:
@@ -7786,6 +8272,28 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
     states[cand["id"]] = rec
     _private_json(watch_dir() / "state.json", states)
     return out
+
+
+def hold_spike(cfg: Config, t0: float, end: float) -> Json | None:
+    """The guard-hold check: `spike` over every hold's time, and, when it
+    spikes and the ledger can be read, Teeny's own holds per outbound
+    attempt (`per_attempt`, evolve_worse.compare: sends and holds on every
+    surface). A share that did not rise means the drafts rose, not the
+    holds' rate (g21c1, g24c1: GitHub writes grew about five times), and the
+    spike does not stand; a ledger that cannot be read leaves the count alone."""
+    got = spike(_hold_times(), t0, end, cfg)
+    if not got or not got["spike"]:
+        return got
+    try:
+        rate = evolve_worse.compare({"kind": "guard_holds", "direction": "fall"}, outcome_sources(cfg),
+                                    (t0 - 7 * 86400, t0), (t0, end), cfg["EVOLVE_WATCH_P"],
+                                    cfg["EVOLVE_WATCH_MIN_EVENTS"])
+    except Exception as exc:  # noqa: BLE001 - the count alone, as before
+        rate = {"worse": None, "why": f"the share could not be counted ({type(exc).__name__})"}
+    got["per_attempt"] = rate
+    if rate.get("worse") is False:
+        got["spike"] = False
+    return got
 
 
 REVERT_PREFIX = "teeny/revert-gen-"
@@ -7808,7 +8316,7 @@ def _scrub(text: str) -> str:
 
 
 def watch_problem(cfg: Config, cand: Mapping[str, Any], label: str, reasons: list[str], checks: Mapping[str, Any],
-                  done: Mapping[str, Any]) -> Problem:
+                  done: Mapping[str, Any], cause: Mapping[str, Any] | None = None) -> Problem:
     """The public issue of a watch revert: what happened, the change and its
     revert, the numbers (counts, rates, p, the jobs that failed and the
     error classes, what was left out and why) and what help is wanted.
@@ -7839,6 +8347,29 @@ def watch_problem(cfg: Config, cand: Mapping[str, Any], label: str, reasons: lis
     if isinstance(holds, Mapping):
         lines += ["", f"**Guard holds**: {holds['after']} since the merge ({holds['after_per_day']}/day) against "
                   f"{holds['before']} in the 7 days before ({holds['before_per_day']}/day), p {holds['p']}."]
+        if isinstance(holds.get("per_attempt"), Mapping):
+            lines.append(f"- per outbound attempt: {evolve_worse.said(holds['per_attempt'])}")
+    for got in checks.get("refusals") or []:
+        if not got.get("spike"):
+            continue
+        c = got["check"]
+        lines += ["", f"**Refusals** by `{c['rule']}` of {_who(c)}: {got['after']} since the merge "
+                  f"({got['after_per_day']}/day) against {got['before']} in the 7 days before "
+                  f"({got['before_per_day']}/day), p {got['p']}.",
+                  f"- per intent: {evolve_worse.said(got['per_intent'])}"]
+    outcome = checks.get("outcome")
+    if isinstance(outcome, Mapping):
+        worse = checks.get("worse") or {}
+        lines += ["", f"**Its own check** (`{outcome.get('check')}`) scored {outcome.get('verdict')} at "
+                  f"{outcome.get('days')} days: {outcome.get('before')} in the days before the merge, "
+                  f"{outcome.get('after')} after, p {outcome.get('p')}.",
+                  f"- per {worse.get('per')}: {evolve_worse.said(worse)}",
+                  f"- could the change move it: {worse.get('reach')}"]
+        if outcome.get("overlaps"):
+            lines.append("- other merges inside the windows: " + ", ".join(map(str, outcome["overlaps"])))
+    boot = checks.get("boot")
+    if isinstance(boot, Mapping) and not boot.get("counted"):
+        lines += ["", f"**A last-good boot** after the merge was left out: {boot.get('why')}."]
     probe = checks.get("probe")
     if isinstance(probe, Mapping) and (probe.get("drift") is not None or probe.get("memory_loss") is not None):
         lines += ["", f"**Probes on the live core**: persona drift {probe.get('drift')} from gen-0 (cap "
@@ -7854,7 +8385,20 @@ def watch_problem(cfg: Config, cand: Mapping[str, Any], label: str, reasons: lis
         lines.append("- a revert pull request would open (DRY_RUN)")
     else:
         lines.append(f"- the revert pull request did not open: {_scrub(str(done.get('error') or 'unknown'))[:200]}")
-    lines += ["- nothing else: the loop keeps running and nobody has to resume it", "", "## Help wanted", "",
+    lines += ["- nothing else: the loop keeps running and nobody has to resume it"]
+    if cause is not None:
+        lines += ["", "## Where the cause lives", ""]
+        if cause.get("to") is None:
+            lines.append(f"- `{cause.get('family')}`: {cause.get('said')}, so it is not sent anywhere")
+        else:
+            lines.append(f"- `{cause.get('family')}`: " + ", ".join(f"`{p}`" for p in cause.get("paths") or [])
+                         + (f" (frozen: {', '.join(cause.get('frozen') or [])})" if cause.get("frozen") else ""))
+            lines.append("- " + {evolve_route.MIND: "it is code I may change: my mind gets it as an ask",
+                                 evolve_route.DRAFT: "it is frozen: bin/evolve writes the fix as a draft pull "
+                                                     "request for a person",
+                                 evolve_route.ISSUE: "nobody here can change it: an issue asks for help"
+                                 }.get(cause.get("to"), str(cause.get("to"))))
+    lines += ["", "## Help wanted", "",
               "- Is the evidence real? A failure counts only in a job that reads a file the change touched "
               "(docs/evolve.md, \"evolve-watch\"). If these numbers are noise, say so on the revert and close it.",
               "- If it is real: what in the change caused it, so the next candidate avoids it."]
@@ -7864,7 +8408,7 @@ def watch_problem(cfg: Config, cand: Mapping[str, Any], label: str, reasons: lis
 
 
 def revert(cfg: Config, cand: Json, publisher: Publisher | None, reasons: list[str] | None = None,
-           checks: Mapping[str, Any] | None = None) -> Json:
+           checks: Mapping[str, Any] | None = None, cause: Mapping[str, Any] | None = None) -> Json:
     """A revert pull request for the merge, from Teeny's clone (which
     the loop never merges: the babysitter or a person does), and its public
     issue (watch_problem). Nothing latches. Under DRY_RUN it says what it
@@ -7879,7 +8423,8 @@ def revert(cfg: Config, cand: Json, publisher: Publisher | None, reasons: list[s
             "Nothing waits on this pull request: the loop keeps running.")
     if dry_run():
         out: Json = {"dry_run": True, "would_open_pr": {"branch": branch, "title": title}}
-        out["issue"] = raise_problem(cfg, watch_problem(cfg, cand, label, reasons or [], checks or {}, out), None)
+        out["issue"] = raise_problem(cfg, watch_problem(cfg, cand, label, reasons or [], checks or {}, out, cause),
+                                     None)
         return out
     publisher = publisher or HandsPublisher()
     out = {}
@@ -7910,7 +8455,8 @@ def revert(cfg: Config, cand: Json, publisher: Publisher | None, reasons: list[s
         out.update(pr_number=opened.get("number"), pr_url=opened.get("html_url"), branch=branch)
     except Exception as exc:  # noqa: BLE001 - the issue is filed whether or not the revert opens
         out["error"] = str(getattr(exc, "reason", None) or exc)[:300]
-    out["issue"] = raise_problem(cfg, watch_problem(cfg, cand, label, reasons or [], checks or {}, out), publisher)
+    out["issue"] = raise_problem(cfg, watch_problem(cfg, cand, label, reasons or [], checks or {}, out, cause),
+                                 publisher)
     return out
 
 

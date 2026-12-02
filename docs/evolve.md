@@ -158,8 +158,14 @@ to a person as a patch:
    │     Moltbook code, secret scan)                           labelled needs-operator,
    │                                                           naming every frozen path
    │
+   ├── bin/evolve itself ─► EVOLVE_FROZEN_PRS_PER_DAY ──► teeny/frozen-evolve-<family>
+   │     a routed finding whose fix needs frozen code (1b),        a DRAFT, labelled
+   │     the cause of a change evolve-watch undid                  needs-operator, the same
+   │     (one fix turn writes the patch; since 2026-12-02)         way (`frozen_fix`)
+   │
    ├── bin/evolve (WANTS=1) ─► a want in the mind's inbox ─► teeny pr, as above
-   │     a routed finding whose fix needs frozen code (1b),
+   │     a routed finding whose fix needs frozen code, once
+   │     evolve's own fix turns gave up or with them off (1b),
    │     a candidate's `frozen` skip (3)
    │
    └── the babysitter ──► `frozen_branch`, a block: never merged, never worked
@@ -168,7 +174,9 @@ to a person as a patch:
 ```
 
 `frozen.FENCE` is hard-coded in `bin/lib/frozen.py`, not read from
-`evals/frozen.txt`: the list is what it protects. Without the wants lane
+`evals/frozen.txt`: the list is what it protects. bin/evolve's own draft
+(`frozen_fix`, 1b "Routed to code") uses the same branch prefix and label as
+`teeny pr`'s, so the babysitter's `frozen_branch` block holds it too. Without the wants lane
 (`WANTS=0`), with the draft route off (`MIND_FROZEN_PRS_PER_DAY=0`), or when a skip names the fence, Moltbook's code or no path at
 all, bin/evolve files its public issue as before. The operator decided on
 the frozen list (docs/governance.md); this route only lets me propose a
@@ -1409,7 +1417,13 @@ fix finding is **routed**
 when its family has had `EVOLVE_ROUTE_AFTER` (default 2; 0 turns it off)
 prompt-level candidates that did not help: its number has not fallen under
 where it stood at the latest of them on its own id, or every one that merged
-scored `no-effect`, `no-data` or `hurt`. Its family is
+scored `no-effect`, `no-data` or `hurt`. **One prompt-level candidate on its
+family that merged and scored `hurt` is enough** (since 2026-12-02,
+`evolve_route.hurt_by`): g16c3 scored `hurt` on 2026-11-20 and the loop went
+on to g17c3 and g18c3, two more prompt rules, before a person fixed the hand
+(#474, a repeat upvote became an `already_done` no-op). A `hurt` the
+volume-aware comparison called no worse (below, "evolve-watch": the count
+rose with the activity it is a share of) does not count. Its family is
 `refusals:<hand>:<rule>` (the hand from a beat verb's tail, `upvote_moltbook`
 to moltbook, or a playbook's head, `moltbook-curate` to moltbook; a
 learning's candidate whose check counts the rule with no verb or playbook
@@ -1437,17 +1451,43 @@ skill is as it was, and nothing at run time changes.
 
 Where it goes is the code a fix would touch: the refusing hand
 (`hands/<hand>`, `hands/lib/teeny_hands/<hand>/`), the hands a failing
-playbook calls (`bin/act` when it calls none), the guard for a hold.
+playbook calls (`bin/act` when it calls none), the guard for a hold, checked
+against `evals/frozen.txt` as of main (`main_patterns`: Teeny's clone's
+`main`, never a branch's).
 
 - **None of it frozen**: a want of kind `finding` for the mind (route
   `mind`, formerly `builder`), id `w:f:<family>` ("1c. Wants"), one per
-  family; it reaches the mind's inbox like any other want.
-- **Some of it frozen, none of it the fence, and the wants lane on**
-  (`WANTS=1`; since 2026-12-02): a want of kind `finding` for the mind all
-  the same, whose brief names the frozen paths and says the mind's `teeny pr`
-  sends the fix as a draft pull request from `teeny/frozen-<branch>` for a
-  person to land ("What Teeny may change", the frozen route). The operator
-  gets a patch instead of prose.
+  family; it reaches the mind's inbox like any other want, as an ask in the
+  one ledger (`build_requests`, source `wants`) whose note carries the
+  evidence and the ask's id, so what became of it comes back.
+- **Some of it frozen, none of it the fence** (since 2026-12-02): **bin/evolve
+  writes the patch itself** (route `draft`, `frozen_fix`) and opens it as a
+  draft pull request for a person, at most `EVOLVE_FROZEN_PRS_PER_DAY` (1) a
+  UTC day, once per family (`state/evolve/routed.jsonl`):
+  - one fix turn (`Proposer.fix`: the ask proposer's tool-less turn; the
+    file proposer reads `fix-<family>.json`) is shown the brief (the
+    evidence, the prompt fixes tried, where, done when) and the code that
+    holds the cause, whole while it fits (the files naming the rule first),
+    and the tests already beside it by name. It answers `{title, why,
+    edits}` or `{skip}`;
+  - its edits are applied in a worktree at main (`apply_edits`), and may
+    touch only the cause's own code and `hands/tests/`; the frozen check
+    against main must find nothing else frozen, nothing in the fence and no
+    Moltbook code;
+  - it is committed on `teeny/frozen-evolve-<family>` and opened through
+    hands/gh as a draft labelled `needs-operator` (`HandsPublisher.
+    open_draft`), my `why` first, then **What my ledgers show** (the brief),
+    then every frozen path it touches with its pattern. The babysitter never
+    merges it and CI's `frozen` job stays red on it, as on `teeny pr`'s;
+  - a turn that writes no usable patch (a skip, an edit outside the cause,
+    a frozen path it may not touch) is recorded and tried again next run;
+    after `MAX_FIX_TRIES` (2) the family goes on as below.
+- **Some of it frozen, none of it the fence, evolve's drafts off or given
+  up, and the wants lane on** (`WANTS=1`): a want of kind `finding` for the
+  mind all the same, whose brief names the frozen paths and says the mind's
+  `teeny pr` sends the fix as a draft pull request from
+  `teeny/frozen-<branch>` for a person to land ("What Teeny may change", the
+  frozen route).
 - **Otherwise frozen** (`evals/frozen.txt`; the wants lane off): the mind
   could not ship it, so `bin/evolve run` opens one public issue on `EVOLVE_ISSUE_REPO`
   through the guard's judge (`HandsPublisher.open_issue`), asking for the
@@ -1462,7 +1502,8 @@ outcome, the number it stood at, its title and pull request), the files the
 words live in, the code (and which of it is frozen) and the check that says
 it worked (the count falls). `bin/evolve status` shows a routed finding as
 `state: routed` with `routed.said`: whether it was handed to the mind,
-"routed to an issue (#N)", or "not filed yet". On the box on 2026-11-22 one family was routed (ignored since 2026-11-25):
+"a draft pull request for a person (#N)", "routed to an issue (#N)", or "not
+filed yet". On the box on 2026-11-22 one family was routed (ignored since 2026-11-25):
 `refusals:moltbook:duplicate` (`f:refusals:upvote_moltbook:duplicate`, 116;
 tries g16c3, g17c3, g18c3), to an issue, since
 `hands/lib/teeny_hands/moltbook/` is frozen. `f:refusals:moltbook-curate:
@@ -2651,7 +2692,9 @@ the run. Settings that no longer exist (`EVOLVE_MAX_WINRATE_JUMP`,
 | `EVOLVE_FINDING_SLOTS` | `2` | of those, at most this many findings (1b), strongest first; findings also take what no open learning takes; 0 turns findings off, 0 to 8 |
 | `EVOLVE_GROWTH_SLOTS` | `1` | of the finding slots, at least this many go to growth findings (1b) when there are any, 0 to 8 |
 | `EVOLVE_SKIP_SURFACES` | `moltbook` | surfaces left alone, comma-separated: no learning or finding about one is picked, and its eval tasks never gate; `none` for none |
-| `EVOLVE_ROUTE_AFTER` | `2` | prompt-level candidates on a fix finding's family that did not help before it is routed to code (1b; one no playbook's words are behind needs none), 0 (never routed) to 10 |
+| `EVOLVE_ROUTE_AFTER` | `2` | prompt-level candidates on a fix finding's family that did not help before it is routed to code (1b; one no playbook's words are behind needs none, and one that merged and scored `hurt` is enough), 0 (never routed) to 10 |
+| `EVOLVE_FROZEN_PRS_PER_DAY` | `1` | fixes that need frozen code bin/evolve writes itself and opens as draft pull requests for a person a UTC day (1b, `frozen_fix`), 0 (the mind writes them with `WANTS=1`, else an issue) to 3 |
+| `EVOLVE_WORSE_REVERT` | `1` | evolve-watch undoes a merged change whose own check scored `hurt`, or whose reached refusals spiked, when the share agrees (`evolve_worse`); 0 records them only |
 | `EVOLVE_SKIP_COOLOFF_DAYS` | `7` | days a learning skipped as `already` or `not-worth` is not asked again unless its text materially changes, doubled for each earlier such skip, 1 to 365 |
 | `EVOLVE_GENERATIONS_PER_DAY` | `2` | scheduled generations (`run --scheduled`, the `evolve` job) a day; one more skips that run (`generations`), quietly: no issue. Crashed and cut-off ones don't count |
 | `EVOLVE_MANUAL_GENERATIONS_PER_DAY` | `6` | generations by hand (`run` without `--scheduled`) a day, 0 to 24, counted apart; one more skips that run (`manual-generations`), quietly |
@@ -2793,8 +2836,36 @@ and every run record `merged_at` and `merge_sha`) for `EVOLVE_WATCH_HOURS`
   40.4/day against 0.57/day", most of them `bin/surplus-sweep`, a hand job
   no prompt reaches; of the speaking jobs one failed once. Its latched halt
   then held the loop for two days.
+- for the first 24 hours, the content refusals it could have caused
+  (`refusal_spikes`; the rules a finding counts, `CONTENT_RULES`): by the
+  verb of a beat's refused intent when the change reaches `bin/tick`, by
+  the playbook when it reaches `bin/act <playbook>`. A group spikes by the
+  same `spike` test, and stands only when its **share** rose too: refusals
+  per intent of that verb (or per action of that playbook), the week before
+  against the hours since, Fisher's exact test at `EVOLVE_WATCH_P`
+  (`evolve_worse.compare`). g16c3's shape (2026-11-18): 61 `upvote_moltbook`
+  duplicates of 70 upvotes in a day, against 7 of 210 in the week before.
+  The 2026-11-29 shape, 61 of 6,100 against 7 of 700, is volume, not harm.
+- a guard-hold spike stands only when Teeny's own holds per outbound attempt
+  (sends on every surface plus holds) rose too, when `hands.db` can be read
+  (`hold_spike`); g21c1 and g24c1 were link holds that rose with GitHub
+  writes.
+- a last-good boot counts only when the change could have failed the boot
+  (`boot_blame`): not when the boot's reason is an infrastructure error
+  (`INFRA_ERROR`: a timeout, the core unreachable), and never after a change
+  of words a draft reads (a playbook or a prompt file: its reach is narrower
+  than every job), which the gate's doctor passed before it merged. g29c3
+  was reverted on a Gateway timeout at boot and g32c1 on a boot-log bug
+  (#652), both changes of words; the left-out boot is still named in any
+  issue.
 - once, the persona and memory probes on the live core, against gen-0
 - at 72 hours, J from `hands/world history`: lower than at the merge
+
+And whichever merge it is, not only the newest:
+
+- **its own check scored `hurt`** (`worse_reverts`, below "Outcomes"), when
+  the volume-aware comparison agrees and the change could have moved what
+  the check counts.
 
 Any one of them opens a revert pull request, `teeny/revert-gen-<n>-c<i>`,
 from Teeny's clone (fetched first), reverting the merge commit, checked by
@@ -2804,8 +2875,31 @@ the change and its pull request, the revert's, every reason with its
 counts, rates and p, the failing jobs since the merge and in the week
 before, the error classes, what was left out and why, the `spread`, the
 probes' and J's numbers, and what help is wanted (is the evidence real; if
-so, what in the change caused it). Nothing latches: the next scheduled run
-goes on. The loop merges nothing: the babysitter or a person merges the
+so, what in the change caused it), and **where the cause lives** when the
+evidence names one. Nothing latches: the next scheduled run goes on.
+
+**The cause goes to whoever can edit it** (`cause_of`, `send_cause`; since
+2026-12-02). A revert undoes my change; what it made worse usually has a
+cause in code (g16c3's was the moltbook hand refusing a repeat upvote
+instead of treating it as done). From the evidence's own check (the hand,
+verb or playbook and rule that refused; the playbook that failed; the
+surface and category held) `evolve_route` works out the code that holds
+it and checks it against `evals/frozen.txt` as of main, as 1b does:
+
+- **mine to change**: my mind gets it as an ask now (`wants.hand_over`,
+  outside the once-a-day draw): a want of kind `finding`, its note in my
+  inbox carrying the evidence and `request: <id>`, recorded in the one
+  ledger of asks (`build_requests`), never twice while the first stands.
+  With `WANTS=0` it is not handed, and the issue names it.
+- **frozen**: bin/evolve writes the fix and opens it as a draft for a person
+  (`frozen_fix`, 1b).
+- **the fence, or nothing above can take it**: one public issue.
+- **Moltbook's code**: left alone (the operator, 2026-11-25): the change is
+  still undone, and the issue says the cause was not sent.
+- a cron job's failures and a share of reach name no code: nothing is sent.
+
+It is done once per change: the watch's state records the revert and where
+the cause went, and the next hour does neither again. The loop merges nothing: the babysitter or a person merges the
 revert (`docs/hands.md`, "babysit"). A merge that passes all of it is
 closed after 72 hours, and the watch moves on to the next.
 
@@ -2935,11 +3029,36 @@ of your merged changes", and every merged change by kind as
 reflection can write what it learned from it; no code writes
 `brain/MEMORY.md`.
 
-**No revert.** An outcome never reverts anything or files an issue: `no-effect` is
-the commonest honest answer, and `hurt` is recorded for the operator and the
-next proposer. evolve-watch's own rules above still decide reverts. A change
-the watch reverted is scored like any other (its after window may cover the
-revert).
+**A worse verdict undoes the change** (since 2026-12-02; until then an
+outcome never reverted anything, and g16c3's `hurt` of 2026-11-20 sat there
+while two more prompt rules were tried). A count moves with volume, so a
+`hurt` alone is not enough: at scoring, every `hurt` gets `worse`
+(`worse_of`, `bin/lib/evolve_worse.py`):
+
+| the check | its count set against (`share`) |
+|---|---|
+| `refusals` | intents of that verb in the beats, actions of that playbook in bin/act, or both |
+| `act_failed` | runs of the playbook (a skipped one left out) |
+| `cron_failed` | runs of the job |
+| `guard_holds` (outbound) | outbound attempts on that surface: what Teeny sent there (`x_posts`, Moltbook posts and comments, `mail_sent`, `telegram_sent`, `gh_actions`: every GitHub write) plus what the guard held there |
+| `reach` | the items its share already is of (replies answered per reply sent, ...) |
+| `outbound` with `contains` | sends on that surface |
+| anything else (`outbound`, `actions`, `hand_used`, `judged`) | nothing: `worse` is null, and it never undoes a change |
+
+`worse.worse` is Fisher's exact test on the two shares over the same windows
+at `EVOLVE_WATCH_P` (0.01, stricter than the outcome's 0.1): true when the
+share moved against the check's direction. `worse.reaches` is whether the
+change could have moved the count at all (`evolve_worse.reaches`, from
+`change_reach`): a beat's refusals need a change that reaches `bin/tick`
+(a prompt file), a playbook's its own playbook, a cron job's that job; holds,
+sends and reach any speaking job. A change of one playbook is never undone
+for the beats' refusals. When both are true, and `EVOLVE_WORSE_REVERT` is on
+(1), the watch reverts the change as above and sends the cause on, once
+(`worse_reverts`). Every other `hurt` is recorded for the operator and the
+next proposer, as before; g21c1 and g24c1 (link holds that rose with GitHub
+writes) and g25c3 (the 2026-11-29 reply backlog) would have stayed recorded
+only. A change the watch reverted is scored like any other (its after window
+may cover the revert).
 
 ### The persona and memory probes
 

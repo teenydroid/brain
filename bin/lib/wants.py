@@ -264,13 +264,21 @@ def finding_wants(start: int = 0) -> list[Want]:
     for route in evolve.finding_routes(evolve.archive(), findings, cfg):
         if route["to"] != evolve_route.MIND:
             continue
-        text = (f"finding {route['family']}: " + ("prompt rules did not fix it; " if route["tried"] else "")
-                + "a code change in "
-                + ", ".join(route["paths"]))
-        out.append(Want(id=route["want"], kind="finding", subject=route["family"], section="finding",
-                        text=evolve_findings.scrub(text, MAX_TEXT), hash=evolve.learning_hash(text),
-                        order=start + len(out), body=route["text"], check=route["check"]))
+        out.append(finding_want(route, start + len(out)))
     return out
+
+
+def finding_want(route: Json, order: int = 0) -> Want:
+    """A routed family's want (evolve_route.routes, or evolve.cause_of for
+    what a reverted change made worse). Its text names the family and the
+    code, not the numbers, which move every hour: the same want stays the
+    same filing, whoever handed it over."""
+    text = (f"finding {route['family']}: " + ("prompt rules did not fix it; " if route["tried"] else "")
+            + "a code change in "
+            + ", ".join(route["paths"]))
+    return Want(id=route["want"], kind="finding", subject=route["family"], section="finding",
+                text=evolve_findings.scrub(text, MAX_TEXT), hash=evolve.learning_hash(text), order=order,
+                body=route["text"], check=route["check"])
 
 
 def _memory_wants() -> list[Want]:
@@ -542,7 +550,28 @@ def file_one(cfg: Settings) -> Json:
                       key=lambda row: row[:2])
     if not openings:
         return {"ok": True, "skipped": "no open want"}
-    want = openings[0][2]
+    return _hand(openings[0][2])
+
+
+def hand_over(want: Want) -> Json:
+    """WANT to the agentic mind now, outside the once-a-day draw: evolve-watch
+    sends what a change it just undid made worse, when the cause is code the
+    mind may change. The same ask and note as `file_one`, never a second
+    while the first stands (`want_standing`)."""
+    db = _open_db()
+    try:
+        got = want_standing(want, read_filed(), db)
+    finally:
+        db.close()
+    if got.state != "open":
+        return {"ok": True, "skipped": f"{want.id} is {got.state}" + (f": {got.by}" if got.by else "")}
+    return _hand(want)
+
+
+def _hand(want: Want) -> Json:
+    """Hands WANT to the mind: the guard on its brief, an ask in the one
+    ledger (teeny_hands.requests), the note in its inbox carrying the ask's
+    id, and the filing."""
     code, verdict = run_hand("guard", ["check"], {"text": brief(want), "surface": "github"})
     if code != 0 or not isinstance(verdict.get("text"), str):
         return {"ok": True, "held": _held(verdict)}

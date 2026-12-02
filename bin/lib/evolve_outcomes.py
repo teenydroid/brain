@@ -35,7 +35,9 @@ per horizon, so a later full re-record of the entry (credit) cannot drop it.
 `bin/evolve status` shows it, `observe` hands the recent ones back to the
 next proposer (`proposer_block`), and the dream reads what was scored since
 it last dreamed (`dream_section`). Nothing here reverts: `hurt` is recorded,
-and evolve-watch's own rules decide reverts.
+and evolve-watch undoes the change only when the share of the activity the
+count comes from agrees and the change could have moved it
+(bin/lib/evolve_worse.py, evolve.worse_reverts).
 
 Frozen with bin/: a candidate cannot change how its own check is scored.
 """

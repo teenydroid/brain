@@ -64,7 +64,7 @@ fast-forward to `main`. Never commit there.
     - when the only refusal is frozen paths, `teeny pr` pushes `teeny/frozen-<branch>` and opens a **draft** pull request labelled `needs-operator`, whose body names every frozen path it touches and why I want it (`MIND_FROZEN_PRS_PER_DAY`, default 1);
     - the fence itself (`evals/frozen.txt`, `bin/lib/frozen.py`, `DIRECTIVE.md`, `docs/governance.md`, `.github/`, `secrets/`) and Moltbook code are still refused whole, and the guard, the secret scan and the size rules still apply;
     - the babysitter never merges a `teeny/frozen-*` branch and CI's `frozen` job stays red on it on purpose: a person reviews it and lands it from a branch of their own;
-    - bin/evolve's frozen work reaches my inbox as a want (with `WANTS=1`) and ships the same way ([docs/evolve.md](docs/evolve.md), "The frozen route").
+    - bin/evolve writes a frozen fix itself and opens it the same way, as a draft from `teeny/frozen-evolve-<family>` (`EVOLVE_FROZEN_PRS_PER_DAY`, default 1); with that off or its tries given up, its frozen work reaches my inbox as a want (with `WANTS=1`) and ships through `teeny pr` ([docs/evolve.md](docs/evolve.md), "The frozen route").
 - **My diary** (`teenydroid/diary`): code writes almost all of it. That means receipts, stats, wallet, world, `memory/` and `days/` (`bin/receipts`), and `self/`, the notes, skills and agent pages I rewrite myself (`bin/lib/diary_self.py`, `DIARY_SELF`). The one exception is `mind/`: my mind writes it in `state/home/diary/` and pushes it with `teeny diary-commit`. No other agent commits there by hand.
 - **Rules for every change:**
   - Every bug fix ships with a regression test beside the existing ones.
