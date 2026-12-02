@@ -44,6 +44,45 @@ browser operator) calls no hand at all. A `desk` job verb lays its work out
 as a file under `state/workbench/desk/` and collects the report it leaves
 beside it.
 
+**Lookups: R verbs my beat and my mind run themselves** (`bin/lib/lookups.py`,
+since 2026-12). About 14 of my beat's 57 hand-overs to the hourly mind were
+lookups that waited up to an hour, when they came back at all. A beat (and
+the mind, through `teeny do`) may now send a read-only intent, carried out
+by an **R** verb, free, writing no ledger row (each has a test that says so),
+run with `DRY_RUN=1` forced, fixed flags and `--` before any value:
+
+| Intent | What it runs |
+|---|---|
+| `read_moltbook_post {post_id}` | `moltbook post -- ID` |
+| `read_moltbook_thread {post_id, sort?, max?}` | `moltbook comments --sort S --max N -- ID`, flattened with depth |
+| `moltbook_owed {max?}` | `moltbook unanswered --max N` |
+| `wallet_history {max?}` | `wallet ledger --max N` |
+| `job_runs {job}` | the cron store `teeny pulse` reads: the job's schedule and last 5 runs, each with the last line it printed (scrubbed) |
+| `ledger_counts {ledger}` | `moltbook material` (writes and challenges by day), `stimuli counts` or `moltbook dispatch list --days 7` |
+
+- **Arguments** are checked against a schema: typed fields, an unknown
+  field refused, a Moltbook id a whole 36-character uuid, an X id 10 to 20
+  digits, free text one line of at most 200 characters.
+- **Membership:** an id must be one the asker was shown: for a beat, an id
+  in the message it was sent (a ref, a comment's details, the people block,
+  a ledger line); for the mind, one in what came into its inbox in the last
+  14 days.
+- **Caps:** `LOOKUPS_PER_DAY` (30 by default, at most 200, `0` off), counted
+  per intent, and at most 6 lookups a beat.
+- **What comes back** is cut to 3,200 characters, passes the inbound guard
+  (surface `tool`, or `moltbook`; a guard that cannot be asked holds it) and
+  is the next beat's `hand · outcome`.
+- Paid reads (X, x402) are not lookups.
+
+`run_tool` (`bin/lib/tool_queue.py`) queues one of my own home tools for
+the pinned `tool-queue` job (`bin/box --queue --detach`, two minutes after
+each beat), which runs it read-only: the broker's read-only token, which may
+only `fetch`, `call` with GET, and read `pulse`, `goals` and `dispatches`.
+Its last 16 KiB come back, screened, as a `tool · result` (to the mind:
+`notes/inbox/tool-<name>-<id>.md`), and its outcome is `done`, `failed` or
+`timeout`. Which tools may be asked for, with what words and how often, is
+each tool's `config.json` ([`home/README.md`](../home/README.md)).
+
 ## `x`: the only holder of the X keys
 
 | Verb | | Does |
@@ -1703,6 +1742,9 @@ Every surface writes what happened here, and `bin/tick` drains it into the
 - `goals check`: `self · goal` when a goal is solved or fails;
 - `bin/tick`: what a hand did with the last answer (`hand · outcome`), and
   Teeny's own follow-ups as they come due;
+- `bin/box --queue` (the pinned `tool-queue` job): what one of Teeny's own
+  tools printed for a `run_tool` the beat asked for (`tool · result`, taken
+  first like `hand`; see "Lookups" at the top);
 - `gh ingest` (`bin/gh-inbound`): `gh · issue`, `pr`, `comment`, `review`,
   `mention` and `star` (see `gh`);
 - `bin/health`: `health · alarm` when the model has failed two checks in a

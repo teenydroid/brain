@@ -145,6 +145,7 @@ from teeny_hands.wallet import chains  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cron_policy  # noqa: E402
+import lookups  # noqa: E402
 import mind_home  # noqa: E402
 import outcomes  # noqa: E402
 import rhythm  # noqa: E402
@@ -684,6 +685,10 @@ CAP_DEFAULTS = {"propose_experiment": 2, "conclude_experiment": 5, "propose_chan
                 # A model I trained myself, checked, scanned and probed by
                 # hands/hf before it goes up (docs/hands.md, "hf").
                 "publish_model": 3}
+# The lookups (bin/lib/lookups.py): each its own day's count, LOOKUPS_PER_DAY.
+for _do in lookups.LOOKUPS:
+    MIND_CAPS[_do] = (lookups.CAP_SETTING, lookups.MAX_PER_DAY)
+    CAP_DEFAULTS[_do] = lookups.DEFAULT_PER_DAY
 #: Intents that share one day's count: a page read and a search are both one
 #: paid request (hands/x402), held to MIND_SEARCHES_PER_DAY together.
 CAP_SHARED = {"read_page": "web_search", "reddit_reply": "reddit_comment"}
@@ -795,7 +800,8 @@ MAX_HAND_OVERS_PER_DAY = 12
 HAND_OVER_CHARS = 2000
 HAND_OVER_LINE = ('- {"do": "hand_to_mind", "note": "<something that needs real work, not an answer: an idea to '
                   'build, a thing to look into, a project someone asked for>"}: left for the you that wakes with '
-                  'a shell and time (at most %d a day)')
+                  'a shell and time (at most %d a day). A post, a thread, what you owe, a job\'s runs or a count '
+                  'is a lookup below, answered next beat: never hand that over')
 
 
 def mind_on() -> bool:
@@ -1045,6 +1051,66 @@ ROUTES: dict[str, Callable[[Mapping[str, Any]], tuple[str, list[str], Any]]] = {
     "kept": _kept,
     "publish_model": _publish_model,
 }
+# --- lookups: what the beat (and the mind) may look up itself (bin/lib/lookups.py) -----------
+#
+# Read-only intents and `run_tool`. None of them is a ROUTES verb: a lookup
+# runs a hand's read with DRY_RUN=1 forced (or reads the cron store), and
+# run_tool queues one of my own home tools for the pinned tool-queue job
+# (bin/lib/tool_queue.py). What either finds comes back on the next beat.
+
+LOOKUPS = lookups.LOOKUPS
+RUN_TOOL = "run_tool"
+#: The most lookups and run_tools one beat makes, apart from MAX_INTENTS.
+MAX_LOOKUPS = 6
+#: What a lookup's hand is run with, whatever secrets/teeny.env says.
+READ_ENV = {"DRY_RUN": "1"}
+
+
+def _read_hand(name: str, argv: list[str], body: Any) -> tuple[int, Json]:
+    return _run_hand(name, argv, body, env=READ_ENV)
+
+
+def _run_tool(intent: Mapping[str, Any], by: str, ref: str) -> tuple[int, Json]:
+    import tool_queue
+
+    extra = sorted(str(k) for k in intent if k not in ("do", "name", "args"))
+    if extra:
+        raise ValueError(f"unknown field(s) {', '.join(extra)}; run_tool takes name and args")
+    name, words, spec = tool_queue.check(intent.get("name"), intent.get("args"), by, lookups.shown())
+    _count_capped(f"run_tool:{name}", spec["per_day"])
+    return 0, tool_queue.enqueue(name, words, by, ref)
+
+
+def lookup(do: str, intent: Mapping[str, Any], by: str, ref: str) -> tuple[int, Json]:
+    """One lookup or run_tool, for the beat (BY "beat") or the broker
+    ("mind"): checked, counted against its day once it passed, carried out.
+    ValueError when it is refused before anything ran."""
+    if do == RUN_TOOL:
+        return _run_tool(intent, by, ref)
+    _within_cap(do)
+    return lookups.look(do, intent, _read_hand, count=_count_capped)
+
+
+def _lookup_shape() -> list[str]:
+    """The lookups' lines of the answer's shape, while they are on."""
+    out = []
+    if lookups.cap() > 0:
+        out += [lookups.SHAPE_HEAD % lookups.cap(), *(spec.line for spec in LOOKUPS.values())]
+    try:
+        import box
+        import tool_queue
+
+        ready = tool_queue.tools("beat") if box.enabled() else {}
+    except Exception:  # noqa: BLE001 - a broken tool's config never stops the beat
+        ready = {}
+    if ready:
+        out.append('- {"do": "run_tool", "name": "<one of your tools below>", "args": ["<word>", ...]}: runs one of '
+                   "your own tools read-only in the box. It is queued, and what it printed comes back as a "
+                   "`tool · result` within about ten minutes. Each has its own daily cap. "
+                   + "; ".join(tool_queue.signature(n, spec) for n, spec in ready.items()))
+    return out
+
+
 OWN = ("remember", "follow_up", "drop_follow_up", "feel", "journal", "skip", "hand_to_mind")
 #: The intents that answer something: once one lands, a waiting follow-up
 #: about what it answered (_refs) is resolved and never comes due. Likes and
@@ -1230,6 +1296,7 @@ def shape() -> str:
         extra.append(RENT_FOLLOW_SHAPE)
     if mind_on():
         extra.append(HAND_OVER_LINE % MAX_HAND_OVERS_PER_DAY)
+    extra += _lookup_shape()
     if not extra:
         return base
     head, sep, tail = base.partition("\n\nA follow_up's ref")
@@ -1680,7 +1747,9 @@ def parse(text: str) -> tuple[str, list[Json]]:
 # --- carrying intents out ----------------------------------------------------------------
 
 
-def _run_hand(name: str, argv: list[str], body: Any) -> tuple[int, Json]:
+def _run_hand(name: str, argv: list[str], body: Any, env: Mapping[str, str] | None = None) -> tuple[int, Json]:
+    """ENV is laid over the environment (a lookup forces DRY_RUN=1 this way;
+    a hand reads DRY_RUN from the environment only to force it on)."""
     exe = _hands_dir() / name
     proc = subprocess.run(
         [str(exe), *argv],
@@ -1691,7 +1760,7 @@ def _run_hand(name: str, argv: list[str], body: Any) -> tuple[int, Json]:
         timeout=300,
         # Names the mind to the hand, which tags a comment it sends by where
         # it went when the intent named no format (hands/moltbook comment).
-        env={**os.environ, "TEENY_WRITER": "mind"},
+        env={**os.environ, "TEENY_WRITER": "mind", **(env or {})},
     )
     try:
         out = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}
@@ -2203,6 +2272,7 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
     parked = _parked(list(batch))
     set_now: list[int] = []  # follow-ups set this beat: an answer in the same beat leaves them be
     comments: Json | None = None  # the Moltbook comment allowance, read at the beat's first comment
+    looked = 0
     if deadline is None:
         deadline = deadline_from(time.monotonic())
     for n, intent in enumerate(intents):
@@ -2225,6 +2295,13 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                 set_now.append(entry["result"]["id"])
             elif do == "drop_follow_up":
                 entry.update(status="done", result=_drop_follow_up(intent, parked))
+            elif do in LOOKUPS or do == RUN_TOOL:
+                if looked >= MAX_LOOKUPS:
+                    entry.update(status="refused", result={"refused": f"at most {MAX_LOOKUPS} lookups a beat"})
+                else:
+                    looked += 1
+                    code, out = lookup(do, intent, "beat", f"{tick}:{n}")
+                    entry.update(status="done" if code == 0 else "refused" if code == 2 else "error", result=out)
             elif do in ROUTES:
                 if do == "comment_moltbook" and comments is None:
                     comments = _comment_allowance() or {}
@@ -2330,6 +2407,9 @@ def _report(tick: str, n: int, entry: Mapping[str, Any]) -> None:
             what = f"queued as browser task #{queued['id']} ({queued['status']}), not done yet: {QUEUED[do]}"
         else:
             what = f"queued, not done yet: {QUEUED[do]}"
+    elif entry["status"] == "done" and do == RUN_TOOL:
+        what = (f"queued as run {result.get('queued')}, not run yet: it runs read-only in the box within about five "
+                "minutes, and what it printed comes back to you as a `tool · result`. Until that arrives it has not run")
     elif entry["status"] == "done" and entry.get("pitched"):
         what = ("filed for the studio as a pitch: nothing was posted, and the studio's writer sees it at the next "
                 "slot" + ("; " + entry["note"] if entry.get("note") else ""))
@@ -2372,6 +2452,8 @@ def _report(tick: str, n: int, entry: Mapping[str, Any]) -> None:
         text += "; your one rewrite came back empty, so nothing was sent"
     if do in SEARCHES and entry["status"] == "done" and not result.get("dry_run"):
         text += _found(result)
+    if do in LOOKUPS and entry["status"] == "done":
+        text += lookups.told(result)
     if do == "check_wallet" and entry["status"] == "done" and not result.get("dry_run"):
         text += _balances(result)
     note = None
@@ -2701,6 +2783,8 @@ def _beat(deadline: float) -> Json:
     give_back = stimuli.settle if kind == "quiet" else stimuli.release
     answer, shown = answer_shape(shape(), mind_thread())
     message = render(items, woke, allowance, answer)
+    # What this beat may look up: the ids in what it is shown (lookups.show).
+    lookups.show(message)
     thought, intents, last_error = "", None, ""
     for attempt in (1, 2):
         try:
