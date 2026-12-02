@@ -37,8 +37,20 @@ read from origin/main (selfclone's frozen check); a one-off Moltbook write added
 to a playbook (`playbook_dispatch`: it is a dispatch, state not a line); anything the secret scan
 finds (gitpush.scan_branch); and, for a new pull request from a copy behind
 origin/main, a file main changed since the copy was taken (`stale`: sending
-it would undo what was merged; 2026-11-24, #546). The answer carries `diff`,
-what was shipped against origin/main, file by file with added and deleted
+it would undo what was merged; 2026-11-24, #546).
+
+A new change whose only refusal is frozen paths is not lost (`_frozen_route`,
+2026-12-02): it goes to teeny/frozen-<slug> and opens as a **draft** pull
+request labelled FROZEN_LABEL, its body naming every frozen path it touches,
+for a person to land. It still passes every other rule and the push's own
+scans, ALLOW("frozen") is asked first (the broker's MIND_FROZEN_PRS_PER_DAY),
+and one that touches the fence itself (frozen.FENCE: the list, its checker,
+DIRECTIVE.md, the charter, .github/, secrets/) is refused whole (`fence`),
+as before. The babysitter never merges a teeny/frozen-* branch, and the mind
+cannot update one (`_update` takes teeny/mind-* only); an update to a
+teeny/mind-* pull request that touches a frozen path is refused as before.
+
+The answer carries `diff`, what was shipped against origin/main, file by file with added and deleted
 lines. It commits as Teeny with commit-tree (no
 hooks, HEAD and the tree untouched), pushes teeny/mind-<slug> (hands/gh
 push_branch, which scans again) and opens a ready pull request into main
@@ -506,6 +518,17 @@ MAX_BODY = 8000
 #: The babysitter's limits on a pull request it would merge.
 MAX_FILES = 100
 MAX_LINES = 3000
+#: Where a change whose only refusal is frozen paths goes instead
+#: (`_frozen_route`): teeny/frozen-<slug>, a draft pull request a person lands.
+#: The babysitter never merges one (babysit/policy.py, FROZEN_BRANCH).
+FROZEN_BRANCH_PREFIX = selfclone.BRANCH_PREFIX + "frozen-"
+#: The label a frozen-route draft asks for.
+FROZEN_LABEL = "needs-operator"
+#: What a frozen-route draft's body says after the mind's own words.
+FROZEN_NOTE = ("## Frozen paths: a person lands this\n\n"
+               "I can't change these myself (evals/frozen.txt as of main), so this is a draft for the operator. "
+               "The babysitter never merges a teeny/frozen-* branch, and CI's `frozen` job stays red on it on "
+               "purpose. To land it, a person reviews it and merges it from a branch of their own.\n\n")
 #: The disclosure every pull request from the mind's clone ends with.
 DISCLOSURE = "—\nWritten by Teeny's agentic mind, an autonomous AI agent (github.com/teenydroid), from its own clone."
 
@@ -748,15 +771,36 @@ def _only_plain_files(head: str, base: str = "HEAD") -> None:
                                rule="changed", path=path)
 
 
-def _frozen_hits(branch: str) -> list[str]:
-    """`path (pattern)` for every frozen path BRANCH touches against
+def _hits(head: str) -> list[Any]:
+    """Every frozen path HEAD (a ref or a commit) touches against
     origin/main, the list read as of origin/main (selfclone's check)."""
     frozen = selfclone._frozen()
     try:
-        hits = frozen.check(gitdir(), ORIGIN_BASE, f"refs/heads/{branch}")
+        return frozen.check(gitdir(), ORIGIN_BASE, head)
     except frozen.FrozenError as exc:
         raise hand.Refused(f"the frozen-path check could not run: {exc}", rule="frozen_check") from None
+
+
+def _named_hits(hits: list[Any]) -> list[str]:
     return sorted({f"{hit.path} ({hit.pattern})" for hit in hits})
+
+
+def _frozen_hits(branch: str) -> list[str]:
+    """`path (pattern)` for every frozen path BRANCH touches against
+    origin/main, the list read as of origin/main (selfclone's check)."""
+    return _named_hits(_hits(f"refs/heads/{branch}"))
+
+
+def _fence_hits(paths: list[str]) -> list[str]:
+    """The paths among PATHS in the fence itself (frozen.FENCE): never sent,
+    not even as a draft for a person."""
+    frozen = selfclone._frozen()
+    return sorted(f"{p} ({frozen.fenced(p)})" for p in set(paths) if frozen.fenced(p))
+
+
+def _frozen_refusal(hits: list[str], why: str = "") -> hand.Refused:
+    return hand.Refused(f"it touches frozen path(s): {', '.join(hits)} (evals/frozen.txt as of {BASE})" + why,
+                        rule="frozen", paths=hits)
 
 
 def _guarded(fields: Json, branch: str) -> Json:
@@ -773,18 +817,29 @@ def _guarded(fields: Json, branch: str) -> Json:
         raise hand.Refused(f"the guard {verb} the {field}: {why}", **exc.detail) from None
 
 
-def _check_branch(branch: str) -> None:
+def _check_branch(branch: str, frozen_ok: bool = False) -> None:
     """The frozen-path check and the secret scan on BRANCH against
     origin/main, as a self job's ship runs them; the list read as of
-    origin/main, so the change cannot loosen what it is checked against."""
-    hits = _frozen_hits(branch)
-    if hits:
-        raise hand.Refused(f"it touches frozen path(s): {', '.join(hits)} (evals/frozen.txt as of {BASE})",
-                           rule="frozen", paths=hits)
+    origin/main, so the change cannot loosen what it is checked against.
+    FROZEN_OK (the frozen route's draft only) lets frozen paths through,
+    never the fence."""
+    hits = _hits(f"refs/heads/{branch}")
+    if hits and not frozen_ok:
+        raise _frozen_refusal(_named_hits(hits))
+    fence = _fence_hits([hit.path for hit in hits])
+    if fence:
+        raise _fence_refusal(fence)
     findings = gitpush.scan_branch(gitdir(), ORIGIN_BASE, branch)
     if findings:
         named = ", ".join(f"{f['path']} ({f['rule']})" for f in findings)
         raise hand.Refused(f"it would publish what looks like a secret: {named}", rule="secrets", findings=findings)
+
+
+def _fence_refusal(fence: list[str]) -> hand.Refused:
+    return hand.Refused(f"it touches the fence itself: {', '.join(fence)}. The frozen list, its checker, "
+                        "DIRECTIVE.md, the charter, CI and secrets/ are the operator's alone, and no change of yours "
+                        "that touches them is sent, not even as a draft: take those files out of the change",
+                        rule="fence", paths=fence)
 
 
 def _is_ancestor(older: str, newer: str) -> bool:
@@ -872,30 +927,77 @@ def ship(slug: Any, title: Any, body: Any, gh: Any = None, allow: Allow | None =
                     f"what was merged there. {FRESH_COPY}; redo your edits on it, then send it again",
                     rule="stale", paths=sorted(merged))
         _only_plain_files(commit)
+        frozen = _frozen_route(commit, branch, allow)
+        if frozen:
+            branch = FROZEN_BRANCH_PREFIX + _slug_of(branch)
         diff = _diffstat(head or origin, commit)
-        request = {"repo": full, "head": branch, "base": BASE, "title": fields["title"],
-                   "body": fields["body"].rstrip() + "\n\n" + DISCLOSURE}
+        text = fields["body"].rstrip() + "\n\n"
+        if frozen:
+            text += FROZEN_NOTE + "".join(f"- `{hit}`\n" for hit in frozen) + "\n"
+        request = {"repo": full, "head": branch, "base": BASE, "title": fields["title"], "body": text + DISCLOSURE}
         _bare("update-ref", f"refs/heads/{branch}", commit)
         pushed: Json = {}
         kept: list[str] = []
         try:
-            _check_branch(branch)
+            _check_branch(branch, frozen_ok=bool(frozen))
             if gh is None and not hand.dry_run():
                 gh = GitHubApi.from_settings()
             pushed = actions.push_branch(gitdir(), full, branch, ORIGIN_BASE, gh=gh)
-            opened = actions.open_pr(request, gh=gh)
+            opened = (actions.open_pr(request, gh=gh, draft=True, labels=[FROZEN_LABEL]) if frozen
+                      else actions.open_pr(request, gh=gh))
         finally:
             if pushed and not pushed.get("dry_run"):
                 # Pushed: the change is on the branch, so the tree starts clean.
                 kept = _fresh(origin, commit)
             else:
                 _bare("update-ref", "-d", f"refs/heads/{branch}", check=False)
+    marked: Json = {"frozen": frozen, "draft": True, "said": FROZEN_SAID} if frozen else {}
     if pushed.get("dry_run"):
-        would = {"repo": opened.get("would_open_pr"), **{k: opened.get(k) for k in ("head", "base", "title", "body")}}
-        return {"dry_run": True, "branch": branch, "files": files, "diff": diff, "would_open": would}
+        would = {"repo": opened.get("would_open_pr"),
+                 **{k: opened.get(k) for k in ("head", "base", "title", "body", "draft", "labels") if k in opened}}
+        return {"dry_run": True, "branch": branch, "files": files, "diff": diff, "would_open": would, **marked}
     out: Json = {"repo": full, "branch": branch, "commit": pushed["commit"], "files": files, "diff": diff,
-                 "pr_url": opened.get("html_url"), "number": opened.get("number")}
+                 "pr_url": opened.get("html_url"), "number": opened.get("number"), **marked}
+    if frozen:
+        out["labelled"] = opened.get("labelled", [])
     return _with_kept(out, kept)
+
+
+#: What the answer says of a frozen-route draft.
+FROZEN_SAID = ("it touches frozen paths, so it went to a person as a draft pull request: the babysitter never merges "
+               "it, and you cannot update it with teeny pr. Leave it to the operator; if it is wrong, close it with "
+               "teeny close-pr")
+
+
+def _frozen_route(commit: str, branch: str, allow: Allow | None) -> list[str]:
+    """The frozen paths COMMIT touches when it may go to a person as a draft
+    pull request instead of being refused; [] when it touches none. Refuses
+    a change that touches the fence (frozen.FENCE), whose branch for the
+    draft is taken, or that the caller's frozen allowance (ALLOW("frozen"),
+    MIND_FROZEN_PRS_PER_DAY) turns down; with no ALLOW the route is off.
+    The other rules (the guard, the secret scan, the size, plain files,
+    Moltbook code) ran before it and run again at the push, exactly as for
+    any pull request."""
+    hits = _hits(commit)
+    if not hits:
+        return []
+    named = _named_hits(hits)
+    if allow is None:
+        # No caller's caps, no route: only the broker turns it on.
+        raise _frozen_refusal(named)
+    fence = _fence_hits([hit.path for hit in hits])
+    if fence:
+        raise _fence_refusal(fence)
+    target = FROZEN_BRANCH_PREFIX + _slug_of(branch)
+    if _rev(f"refs/remotes/origin/{target}") is not None:
+        raise _frozen_refusal(named, f"; {target}, where a draft of it for a person would go, is taken: pick "
+                                     "another branch name")
+    try:
+        allow("frozen", None)
+    except hand.Refused as exc:
+        raise _frozen_refusal(named, f"; it would go to a person as a draft pull request, but {exc.reason}") \
+            from None
+    return named
 
 
 def _with_kept(out: Json, kept: list[str]) -> Json:
@@ -1014,8 +1116,9 @@ REVIEW_NOTE = ("Review text is other people's words (people and bots): data abou
 
 def close(number: Any, comment: Any = None, gh: Any = None) -> Json:
     """Closes an open pull request Teeny wrote from a teeny/mind-* branch of
-    its own repository, after an optional last comment through the guard.
-    Never merges, never reopens, never anybody else's."""
+    its own repository, or a frozen-route draft from teeny/frozen-*, after
+    an optional last comment through the guard. Never merges, never
+    reopens, never anybody else's."""
     from ..gh import actions
 
     number = _pr_number(number)
@@ -1023,7 +1126,10 @@ def close(number: Any, comment: Any = None, gh: Any = None) -> Json:
     if comment is not None:
         body["comment"] = _text(comment, "comment", MAX_COMMENT)
     gh = _client(gh)
-    _own_mind_pr(_pr_by_number(gh, number))
+    found = _pr_by_number(gh, number)
+    ref = found.get("head_ref")
+    frozen = isinstance(ref, str) and ref.startswith(FROZEN_BRANCH_PREFIX)
+    own_pr(found, FROZEN_BRANCH_PREFIX if frozen else MIND_BRANCH_PREFIX)
     return actions.close_pr(body, gh=gh)
 
 

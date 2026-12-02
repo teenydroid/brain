@@ -409,6 +409,16 @@ describe("a call repeated in a row", () => {
     expect(line.run).toBe("ev-1");
   });
 
+  it("puts the turn's run id and session key on the loop line, so the core can end that turn (#737)", async () => {
+    const f = makeFixture();
+    const ctx = { agentId: "babysitter", sessionKey: "agent:babysitter:cron:job-1:run:sess-7", runId: "run-7" };
+    const call = () => f.guard.beforeToolCall({ toolName: "read", params: { path: "pr.json" } }, ctx);
+    for (let i = 0; i < 5; i++) await call();
+    for (let i = 0; i < 3; i++) expect(blocked(await call())).toMatch(/ended as a loop/);
+    const lines = readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines).toEqual([expect.objectContaining({ agent: "babysitter", run: "run-7", runId: "run-7", sessionKey: "agent:babysitter:cron:job-1:run:sess-7", calls: 5 })]);
+  });
+
   it("forgets a run's count when it ends, even if its calls were counted under the session key", async () => {
     const f = makeFixture();
     const ctx = { agentId: "babysitter", sessionKey: "sess-1" };

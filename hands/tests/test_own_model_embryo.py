@@ -105,6 +105,10 @@ class ChatEmbryo(unittest.TestCase):
         self.assertFalse(clean.harmful("my cooling fans are blowing in all the right places"))
         self.assertFalse(clean.harmful("i am teeny and my cables are fine"))
         self.assertTrue(clean.harmful("a teenager wrote in"))
+        # the boundary after "teen" is what keeps my name out (#794 left it off)
+        self.assertFalse(clean.harmful("teeny, teenys and teenydroid"))
+        self.assertTrue(clean.harmful("a teen wrote in"))
+        self.assertTrue(clean.harmful("teenaged and teens"))
 
     def test_a_story_beat_keeps_the_usable_line_closest_to_the_plan(self):
         story = load("story")

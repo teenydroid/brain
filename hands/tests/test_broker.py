@@ -1748,12 +1748,14 @@ class PullRequestTest(MindCloneCase):
         self.assertEqual(self.prs_today(), {"day": "2026-09-14", "count": 1})
 
     def test_a_rule_of_the_clone_comes_back_refused(self):
-        self.start(MIND_PRS_PER_DAY="2")
+        # The frozen route off: a frozen path is refused as it always was.
+        self.start(MIND_PRS_PER_DAY="2", MIND_FROZEN_PRS_PER_DAY="0")
         self.edited()
         (self.tree / "bin" / "doctor").write_text("#!/bin/sh\necho loosened\n")
         code, out = self.pr()
         self.assertEqual((code, out["status"]), (403, "refused"))
         self.assertIn("bin/doctor (bin/**)", out["reason"])
+        self.assertIn("MIND_FROZEN_PRS_PER_DAY=0", out["reason"])
         self.assertIsNone(self.branch_on_origin("fix-morning-post"))
         self.assertIsNone(self.prs_today())
         for body in ({"branch": "x", "title": "t", "body": "b", "base": "evil"}, {"title": "t", "body": "b"},
@@ -1761,6 +1763,46 @@ class PullRequestTest(MindCloneCase):
             code, out = self.post("/pr", body)
             self.assertEqual((code, out["status"]), (403, "refused"), body)
         self.assertEqual(self.opened(), [])
+
+    def frozen_today(self):
+        path = self.root / "state" / "broker" / "frozen-prs-opened.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def test_a_frozen_only_change_opens_a_draft_counted_apart_once_a_day(self):
+        self.start(MIND_PRS_PER_DAY="2")
+        self.edited()
+        (self.tree / "bin" / "doctor").write_text("#!/bin/sh\necho checked\n")
+        code, out = self.pr()
+        self.assertEqual((code, out["status"]), (200, "ok"), out)
+        self.assertEqual((out["branch"], out["draft"]), ("teeny/frozen-fix-morning-post", True))
+        self.assertEqual(out["frozen"], ["bin/doctor (bin/**)"])
+        (pr,) = [s.json() for s in self.opened()]
+        self.assertEqual((pr["head"], pr["draft"]), ("teeny/frozen-fix-morning-post", True))
+        self.assertIsNone(self.prs_today(), "not counted against MIND_PRS_PER_DAY")
+        self.assertEqual(self.frozen_today(), {"day": "2026-09-14", "count": 1})
+        # The day's one draft is spent: the next frozen change is refused, a
+        # plain one still opens.
+        self.edited()
+        (self.tree / "bin" / "doctor").write_text("#!/bin/sh\necho checked again\n")
+        code, out = self.pr("another")
+        self.assertEqual((code, out["status"]), (403, "refused"))
+        self.assertIn("bin/doctor (bin/**)", out["reason"])
+        self.assertIn("MIND_FROZEN_PRS_PER_DAY", out["reason"])
+        (self.tree / "bin" / "doctor").write_text("#!/bin/sh\n")
+        code, out = self.pr("plain")
+        self.assertEqual((code, out["status"], out["branch"]), (200, "ok", "teeny/mind-plain"), out)
+        self.assertEqual(self.prs_today(), {"day": "2026-09-14", "count": 1})
+        self.assertEqual(self.frozen_today(), {"day": "2026-09-14", "count": 1})
+
+    def test_the_fence_is_refused_even_with_the_frozen_route_on(self):
+        self.start(MIND_PRS_PER_DAY="2", MIND_FROZEN_PRS_PER_DAY="3")
+        self.edited()
+        (self.tree / "evals" / "frozen.txt").write_text("nothing\n")
+        code, out = self.pr()
+        self.assertEqual((code, out["status"]), (403, "refused"))
+        self.assertIn("the fence itself", out["reason"])
+        self.assertEqual(self.opened(), [])
+        self.assertIsNone(self.frozen_today())
 
     def test_a_rehearsing_mind_opens_nothing_and_spends_nothing(self):
         self.start(MIND_PRS_PER_DAY="1", MIND_DRY_RUN="1")

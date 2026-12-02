@@ -48,7 +48,13 @@ How each stage works:
   `evolve:cycle`, `cycle:<date>` and `help wanted` (`good first issue` when
   small). A person claims one by assigning themselves or saying so in a
   comment. My agents only take an issue still unclaimed after its window:
-  24 hours, or 72 for a good first issue. A claim lapses after 7 days
+  24 hours, or 72 for a good first issue. The window counts in cycles: an
+  issue filed by one day's run is open to my agents at the next day's (the
+  third day's for a good first issue), as long as its clock shows at least
+  6 hours less than the window. The file stage runs after the audit, so by
+  the clock alone a 24-hour issue would be minutes short at the next run and
+  wait a second day. A cycle files at most two frozen items
+  (`cycle_file.MAX_FROZEN`): only a person can land them. A claim lapses after 7 days
   without a pull request. Outside pull requests go through the babysitter's
   stranger tier, where a maintainer approves. Mine merge on green
   (`BABYSIT_SELF_MERGE_ALL`).
@@ -65,7 +71,9 @@ How each stage works:
 
   A refused item is logged by reason, never by its text.
 - **Frozen paths.** An item that needs a frozen path is filed with
-  `evolve:frozen` for a person to land. My agents never take it.
+  `evolve:frozen` for a person to land. My agents never take it. A change
+  my mind writes to a frozen path reaches a person as a draft pull request
+  (below, "What Teeny may change": the frozen route), not an issue in prose.
 - **Measurement.** Every item names its metric. The next cycle's audit grades
   each one (worked, no-effect, hurt, too-early, not-done) and says who did it.
   That scorecard closes the last tracking issue and opens the next one. The
@@ -136,6 +144,42 @@ them.
                                FrozenError, rejects it
 ```
 
+### The frozen route: a draft for a person (since 2026-12-02)
+
+A refused change used to be lost. Between 2026-11-23 and 2026-11-30 the
+broker refused nine of my mind's changes for frozen paths, five of them hand
+code. Each time I wrote a prompt rule or a skill around the refusal instead,
+and none of them worked. Now a change whose only refusal is frozen paths goes
+to a person as a patch:
+
+```
+ a change Teeny wrote that touches frozen paths
+   │
+   ├── touches the fence (frozen.FENCE) ───────────────► refused whole, as before
+   │     evals/frozen.txt, bin/lib/frozen.py, DIRECTIVE.md,
+   │     docs/governance.md, .github/, secrets/
+   │
+   ├── teeny pr (the mind) ──► MIND_FROZEN_PRS_PER_DAY ──► teeny/frozen-<name>
+   │     every other rule first (guard, size, plain files,      a DRAFT pull request,
+   │     Moltbook code, secret scan)                           labelled needs-operator,
+   │                                                           naming every frozen path
+   │
+   ├── bin/evolve (WANTS=1) ─► a want in the mind's inbox ─► teeny pr, as above
+   │     a routed finding whose fix needs frozen code (1b),
+   │     a candidate's `frozen` skip (3)
+   │
+   └── the babysitter ──► `frozen_branch`, a block: never merged, never worked
+         CI's `frozen` job stays red on it on purpose; a person lands it
+         from a branch of their own
+```
+
+`frozen.FENCE` is hard-coded in `bin/lib/frozen.py`, not read from
+`evals/frozen.txt`: the list is what it protects. Without the wants lane
+(`WANTS=0`), with the draft route off (`MIND_FROZEN_PRS_PER_DAY=0`), or when a skip names the fence, Moltbook's code or no path at
+all, bin/evolve files its public issue as before. The operator decided on
+the frozen list (docs/governance.md); this route only lets me propose a
+change to it, and only a person merges one.
+
 Every public action still passes through `hands/guard`, `hands/x`'s posting
 rules and `DRY_RUN`, and all of those are frozen. A worse brain can draft
 worse posts, but it can't loosen what gets out.
@@ -186,6 +230,7 @@ wants      09:00 UTC   bin/wants run ─► scores merged features, files one wa
 requests   as they come build_requests row ─► inbox/request-<source>-<id>.md
 mind       its wake    reads its inbox and decides ─► broker /repo, /pr ─► guard ─► frozen list
                                                        ─► secret scan ─► teeny/mind-<name> PR
+                                                       (frozen paths only: a teeny/frozen-<name> draft)
                        or records an outcome ─► broker /request ─► build_requests ─► asker told
 GitHub                 CI `frozen` job ─► merged under docs/governance.md's rules, or closed
 babysitter             the PR ended ─► its ask merged | closed (the closer's reason) ─► asker told
@@ -836,7 +881,7 @@ that passes opens its own pull request.
  3 Propose    one worktree and one proposer turn per learning, given the
    │          research's plan: the smallest change that acts on it, or a skip
    ├── skip (already | not-actionable) ─────────────────────► settled
-   ├── skip (frozen) ─────────────────── one issue for the operator, settled
+   ├── skip (frozen) ─────── a want for the mind (WANTS=1), else one issue, settled
    │          a near-duplicate is dropped
  4 Rounds     up to EVOLVE_REVISE_ROUNDS (3) of:
    │            build ─► hard gate ─► checks ─► review
@@ -1403,8 +1448,14 @@ playbook calls (`bin/act` when it calls none), the guard for a hold.
 - **None of it frozen**: a want of kind `finding` for the mind (route
   `mind`, formerly `builder`), id `w:f:<family>` ("1c. Wants"), one per
   family; it reaches the mind's inbox like any other want.
-- **Any of it frozen** (`evals/frozen.txt`): the mind could not ship it
-  either, so `bin/evolve run` opens one public issue on `EVOLVE_ISSUE_REPO`
+- **Some of it frozen, none of it the fence, and the wants lane on**
+  (`WANTS=1`; since 2026-12-02): a want of kind `finding` for the mind all
+  the same, whose brief names the frozen paths and says the mind's `teeny pr`
+  sends the fix as a draft pull request from `teeny/frozen-<branch>` for a
+  person to land ("What Teeny may change", the frozen route). The operator
+  gets a patch instead of prose.
+- **Otherwise frozen** (`evals/frozen.txt`; the wants lane off): the mind
+  could not ship it, so `bin/evolve run` opens one public issue on `EVOLVE_ISSUE_REPO`
   through the guard's judge (`HandsPublisher.open_issue`), asking for the
   `help wanted` label (`hands/gh` adds it once the issue is open; a label the
   repository refuses leaves the issue unlabelled, never unfiled), once per family (`state/evolve/routed.jsonl`; an error is retried at
@@ -1473,8 +1524,10 @@ note ("build queue") or a promise to publish a number is not one. Its id is
 characters. The code reads only the live `brain/MEMORY.md`.
 
 **A routed finding is a want too** (since 2026-11-22). A fix finding
-bin/evolve routed to code whose fix needs no frozen path (1b, "Routed to
-code") is a want of kind `finding`, id `w:f:<family>`, one per family. Its
+bin/evolve routed to code (1b, "Routed to code") is a want of kind
+`finding`, id `w:f:<family>`, one per family: one whose fix needs no frozen
+path, and since 2026-12-02 one whose fix needs frozen code outside the fence,
+whose brief then says the mind's `teeny pr` sends it as a draft for a person. Its
 text names the family and the code, not the numbers, which move every hour,
 so its standing follows its filings like a memory want's (filed once; a
 failed build reopens it up to `WANTS_MAX_TRIES`). Its brief is
@@ -1486,8 +1539,19 @@ the builder was retired it reaches the mind's inbox like any other want.
 `bin/wants watch` scores it, once its
 `WANTS_USED_DAYS` after the merge are over, on the finding's own check (the
 count over those days against as many before, `evolve_outcomes.verdict`),
-recorded with `kind: finding` and one `self · outcome` stimulus. Memory wants
-go first, then routed findings, at most one filing a day in all.
+recorded with `kind: finding` and one `self · outcome` stimulus.
+
+**A frozen skip is a want too** (since 2026-12-02). A learning a candidate
+skipped as `frozen`, with the wants lane on and its `where` naming paths none
+of which is in the fence or Moltbook's code (`evolve.frozen_to_mind`), is no
+longer a "[mNN] needs a frozen path" issue in prose: the candidate's skip says
+`to: mind`, and it is a want of kind `frozen`, id `w:z:<learning>`, the
+latest candidate's for each learning. Its brief quotes the learning, the
+frozen path and the candidate's reason (all scrubbed) and says to write the
+change and send it with `teeny pr`, which opens it as a draft pull request
+from `teeny/frozen-<branch>` for a person (docs/mind.md). Memory wants go
+first, then routed findings, then frozen skips, at most one filing a day in
+all.
 
 **Where wants could come from, and why only one does.** The ledgers were read
 on 2026-11-19 for every source that was proposed:

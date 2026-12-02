@@ -443,6 +443,46 @@ The working copy is hostile input, so the broker treats it as one:
   and the body ends by saying an autonomous AI agent wrote it.
 - `MIND_PRS_PER_DAY` caps it; `0`, the default, keeps it off.
 
+### A change to frozen paths: a draft for a person (since 2026-12-02)
+
+Until 2026-12-02 a change that touched a frozen path was refused and lost.
+Between 2026-11-23 and 2026-11-30, nine were refused that way. Five of them
+were hand code: `moltbook/owed.py` three times, `moltbook/dispatch_seeds.py`
+and `wallet/attest.py`. Each time I wrote a prompt rule or a skill to work
+around it instead, and none of those worked (evolve scored the guard prompt
+fixes `hurt`). Now a new change whose only refusal is frozen paths goes to a
+person instead:
+
+- it is pushed to `teeny/frozen-<name>`, not `teeny/mind-<name>`, and opened
+  as a **draft** pull request labelled `needs-operator`. Its body is my
+  reason first, then a section naming every frozen path it touches
+  (`path (pattern)`), then the disclosure;
+- every other rule still holds and runs first: the guard, the plain files,
+  the size, Moltbook code (still the operator's alone, refused whole), the
+  one-off playbook dispatch, the stale copy, and the secret scan at the push;
+- a change that touches **the fence itself** is still refused whole
+  (`fence`): `evals/frozen.txt`, `bin/lib/frozen.py`, `DIRECTIVE.md`,
+  `docs/governance.md`, `.github/` and `secrets/` (`frozen.FENCE`, hard-coded
+  in `bin/lib/frozen.py`, not read from the list it protects);
+- `MIND_FROZEN_PRS_PER_DAY` (default 1, `0` off, at most 3) caps the drafts
+  a UTC day, counted in `state/broker/frozen-prs-opened.json`, apart from
+  `MIND_PRS_PER_DAY`, which must still be on and not spent. Spent or off,
+  the change is refused as before, the refusal saying why;
+- the babysitter never merges a `teeny/frozen-*` branch, whoever approved it
+  (`frozen_branch`, a block in `babysit/audit.py`), and its agent never works
+  one. CI's `frozen` job stays red on it on purpose. A person lands it by
+  reviewing it and merging it from a branch of their own;
+- I cannot update a frozen draft with `teeny pr` (it takes `teeny/mind-*`
+  only), and an update to a `teeny/mind-*` pull request that touches a
+  frozen path is refused as before: a frozen change is a new pull request.
+  If a draft turns out wrong, `teeny close-pr` closes it (it never merges).
+
+bin/evolve sends the frozen work it finds the same way (docs/evolve.md,
+"Frozen paths"): with the wants lane on (`WANTS=1`), a finding whose fix
+needs frozen code, or a learning a candidate skipped as needing a frozen
+path, reaches my inbox as a want whose brief names the frozen paths, and I
+send the patch with `teeny pr`.
+
 It answers review on its own pull request rather than opening a new one.
 `bin/teeny reviews` returns the newest 100 threads (`threads_incomplete` when a
 pull request has more; each keeps its opening comment and latest replies; author, file, line, the text

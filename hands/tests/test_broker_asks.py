@@ -106,19 +106,33 @@ class PullRequestNamesItsAskTest(AskCase):
         self.assertEqual(len(self.opened()), 1)
 
     def test_a_frozen_path_marks_the_ask_needs_person(self):
+        # The frozen route sends it as a draft for a person: the ask waits on one, naming the draft.
         rid = self.asked()
         self.start(MIND_PRS_PER_DAY="1")
         self.edited()
         (self.tree / "bin" / "doctor").write_text("#!/bin/sh\necho loosened\n")
         code, out = self.pr(request=rid)
+        self.assertEqual((code, out["status"], out["draft"]), (200, "ok", True), out)
+        row = self.ask_row(rid)
+        self.assertEqual((row["status"], row["pr"]), ("needs_person", out["number"]))
+        self.assertIn("bin/doctor", row["note"])
+        self.assertIn("draft pull request", row["note"])
+        self.assertEqual(self.rows("SELECT payload FROM stimuli WHERE ref LIKE 'request:%'")[0][0],
+                         json.dumps({"request": rid, "status": "needs_person", "pr": out["number"],
+                                     "source": "x:mentions", "ref": "111", "asker": "fren"}))
+
+    def test_the_fence_marks_the_ask_needs_person_and_sends_nothing(self):
+        rid = self.asked()
+        self.start(MIND_PRS_PER_DAY="1")
+        self.edited()
+        (self.tree / "evals" / "frozen.txt").write_text("nothing\n")
+        code, out = self.pr(request=rid)
         self.assertEqual((code, out["status"]), (403, "refused"))
-        self.assertIn("frozen", out["reason"])
+        self.assertIn("fence", out["reason"])
         row = self.ask_row(rid)
         self.assertEqual(row["status"], "needs_person")
-        self.assertIn("bin/doctor", row["note"])
-        self.assertEqual(self.rows("SELECT payload FROM stimuli WHERE ref LIKE 'request:%'")[0][0],
-                         json.dumps({"request": rid, "status": "needs_person", "source": "x:mentions", "ref": "111",
-                                     "asker": "fren"}))
+        self.assertIn("evals/frozen.txt", row["note"])
+        self.assertEqual(self.opened(), [])
 
     def test_a_rehearsal_records_nothing(self):
         rid = self.asked()
@@ -127,10 +141,10 @@ class PullRequestNamesItsAskTest(AskCase):
         code, out = self.pr(request=rid)
         self.assertEqual((code, out["status"], out["dry_run"]), (200, "ok", True), out)
         self.assertEqual(self.ask_row(rid)["status"], "pending")
-        (self.tree / "bin" / "doctor").write_text("#!/bin/sh\necho loosened\n")
+        (self.tree / "evals" / "frozen.txt").write_text("nothing\n")
         code, out = self.pr(request=rid)
         self.assertEqual((code, out["status"]), (403, "refused"))
-        self.assertEqual(self.ask_row(rid)["status"], "pending", "a rehearsal's frozen refusal decides nothing")
+        self.assertEqual(self.ask_row(rid)["status"], "pending", "a rehearsal's fence refusal decides nothing")
 
 
 class RequestVerbTest(AskCase):
