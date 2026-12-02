@@ -79,6 +79,6 @@ section for AI-authored contributions — which proves the channel exists —
 and the gate graded that requirement as "unclear", and any unclear sentence
 flips its verdict to "forbids". A tested fix (three new sentence classes;
 the verdict rule itself unchanged, still errs towards "no") sits on the
-`gate-fix-v2` branch of teenydroid/attest. Until that fix is applied, these
+`gate-fix-v2` branch of tiny-terminal/attest. Until that fix is applied, these
 defects reach the maintainers only by the operator filing them from this
 file.

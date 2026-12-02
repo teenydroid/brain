@@ -1,6 +1,6 @@
 /**
  * The brain: Teeny as it runs today, read from its public repository
- * (teenydroid/brain) on GitHub.
+ * (tiny-terminal/brain) on GitHub.
  *
  * Teeny is a TypeScript core on OpenClaw (core/), small programs
  * that hold every outside capability (hands/), and the files the core reads
@@ -8,7 +8,7 @@
  * playbooks/ and cron.toml; the live MEMORY.md is the box's own and never
  * committed). The web image is built from web/ alone, so those files
  * are not on disk here: the page lists them from GitHub, revalidated hourly.
- * The receipts (teenydroid/diary) are read in receipts.ts.
+ * The receipts (tiny-terminal/diary) are read in receipts.ts.
  *
  * Nothing here is invented: when GitHub cannot be reached the page says so
  * and lists nothing; the links still point at the repositories.
@@ -16,7 +16,7 @@
 
 import { BRANCH, githubHeaders, listTree, raw as rawFile } from './github'
 
-export const BRAIN_REPO = process.env.BRAIN_REPO ?? 'teenydroid/brain'
+export const BRAIN_REPO = process.env.BRAIN_REPO ?? 'tiny-terminal/brain'
 export const BRAIN_REPO_URL = `https://github.com/${BRAIN_REPO}`
 export const OPENHUMAN_URL = 'https://github.com/tinyhumansai/openhuman'
 

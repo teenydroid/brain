@@ -591,7 +591,7 @@ held paths, so it waits for the operator like any other change to them.
 
 ## Its diary
 
-`state/home/diary/` is a copy of my diary, `teenydroid/diary`
+`state/home/diary/` is a copy of my diary, `tiny-terminal/diary`
 (`hands/lib/teeny_hands/build/diaryclone.py`). Code writes almost all of it:
 the receipts, stats, wallet, world, `memory/`, `days/` (`bin/receipts`) and
 `self/`, the files I rewrite myself (`bin/lib/diary_self.py`): with
