@@ -8,6 +8,8 @@
   R  rank                    open goals by LP * band * (1 - p_hat) * interest * E[dJ] * first,
                              and every family's numbers
   R  annecs                  ANNECS and the (component x channel) archive
+  R  room                    how many goals the goals job may still set (TARGET_OPEN),
+                             and whether an income goal is open; only a `why` when none
 
 Everything here is local state (state/hands.db) and reads; nothing is said
 anywhere, so DRY_RUN does not apply.
@@ -47,6 +49,7 @@ def parser() -> argparse.ArgumentParser:
     listing.add_argument("--limit", type=_limit, default=50)
     verb("rank", lambda a, _: ledger.ranking(), "open goals ranked, and the families")
     verb("annecs", lambda a, _: ledger.annecs(), "ANNECS and the niche archive")
+    verb("room", lambda a, _: ledger.room(), "how many goals the goals job may still set")
     return root
 
 

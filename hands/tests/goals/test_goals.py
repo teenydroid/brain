@@ -82,6 +82,14 @@ class Scratch(unittest.TestCase):
         conn.close()
 
 
+def income_goal(case, **over):
+    """One goal on income (a wallet_inflow check), proposed through the case."""
+    with mock.patch.object(checks, "usdc_balance", side_effect=hand.HandError("no wallet in a test")):
+        return case.propose(**{"instruction": "earn my first paid USDC for something I made",
+                               "component": "money", "channel": "wallet", "family": "first-income",
+                               "check": {"kind": "wallet_inflow", "params": {"at_least_usdc": 1}}, **over})
+
+
 # --- every checker kind ----------------------------------------------------------------------------
 
 
@@ -289,7 +297,8 @@ class ProposeRefusalTest(Scratch):
     def test_more_than_the_open_cap_is_refused(self):
         topics = ["karma on moltbook", "stars on github repos", "replies under posts", "issues opened by strangers",
                   "forks of shipped programs", "mail from new people"]
-        for i, topic in enumerate(topics[: ledger.MAX_OPEN]):
+        income_goal(self)  # a third goal needs one on income open (IncomeTest)
+        for i, topic in enumerate(topics[: ledger.MAX_OPEN - 1]):
             self.propose(instruction=f"grow {topic}", family=f"f{i}x",
                          check={"kind": "stimuli_count", "params": {"kind": f"k{i}", "at_least": 1}})
         self.refused("too_many_open", instruction=f"grow {topics[-1]}", family="last",
@@ -309,12 +318,13 @@ class NearDuplicateTest(Scratch):
                      check={"kind": "stats_delta", "params": {"source": "x", "metric": "followers", "at_least": 12}})
 
     def test_a_much_higher_bar_or_another_metric_is_a_new_goal(self):
+        income_goal(self)  # a third goal needs one on income open (IncomeTest)
         self.propose()
         self.propose(instruction="make my X audience much bigger",
                      check={"kind": "stats_delta", "params": {"source": "x", "metric": "followers", "at_least": 50}})
         self.propose(instruction="post more on X than before",
                      check={"kind": "stats_delta", "params": {"source": "x", "metric": "posts", "at_least": 10}})
-        self.assertEqual(len(ledger.all_goals()), 3)
+        self.assertEqual(len(ledger.all_goals()), 4)
 
     def test_a_goal_resolved_long_ago_may_return_but_is_not_novel_if_it_was_solved(self):
         self.stats(0, T0 - 60)
@@ -415,6 +425,94 @@ class AnnecsTest(unittest.TestCase):
         goals = [g(1, "f", "solved", T0 - DAY, p_hat=0.8), g(2, "f", "solved", T0, p_hat=0.3, first=True)]
         best = rank.annecs(goals, ledger.CHANNELS)["archive"]["niches"][0]["best"]
         self.assertEqual(best["id"], 2)
+
+
+# --- #767: the goals job fills its slots, income first, no failed repeat -----------------------
+
+
+class RoomTest(Scratch):
+    def stim(self, i):
+        topic = ["get mail from people who never wrote before", "draw replies under my posts on Moltbook"][i - 1]
+        return self.propose(instruction=topic, family=f"s{i}x",
+                            check={"kind": "stimuli_count", "params": {"kind": f"k{i}", "at_least": 1}})
+
+    def test_room_while_fewer_than_the_target_are_open(self):
+        self.assertEqual(ledger.room(), {"open": 0, "target": 3, "room": 3, "income_open": False,
+                                         "income_kind": "wallet_inflow"})
+        income_goal(self)
+        self.stim(1)
+        self.assertEqual(ledger.room(), {"open": 2, "target": 3, "room": 1, "income_open": True,
+                                         "income_kind": "wallet_inflow"})
+
+    def test_no_room_at_the_target_is_only_a_why(self):
+        income_goal(self)
+        self.stim(1)
+        self.stim(2)
+        self.assertEqual(set(ledger.room()), {"why"})
+        self.assertIn("3 goals are open", ledger.room()["why"])
+
+    def test_a_resolved_goal_frees_its_slot(self):
+        income_goal(self)
+        self.stim(1)
+        last = self.stim(2)
+        conn = ledger.db()
+        with hand.transaction(conn):
+            conn.execute("UPDATE goals SET status = 'failed' WHERE id = ?", (last["goal_id"],))
+        conn.close()
+        self.assertEqual(ledger.room()["room"], 1)
+
+    def test_the_hand_answers_room(self):
+        env = {**os.environ, "TEENY_ROOT": str(self.root)}
+        proc = subprocess.run([str(GOALS), "room"], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["room"], 3)
+
+
+class IncomeTest(Scratch):
+    def test_the_goal_that_fills_the_target_must_be_on_income_when_none_is(self):
+        self.propose()
+        self.propose(instruction="answer more strangers on X this week", family="x-answers",
+                     check={"kind": "stimuli_count", "params": {"kind": "mention", "at_least": 5}})
+        err = self.refused("income_first", instruction="post more on X than before", family="x-posts",
+                           check={"kind": "stats_delta", "params": {"source": "x", "metric": "posts", "at_least": 10}})
+        self.assertEqual(err.detail["kind"], "wallet_inflow")
+        self.assertEqual(len(ledger.all_goals()), 2)
+        income_goal(self)
+        self.assertEqual(len(ledger.all_goals()), 3)
+
+    def test_with_an_income_goal_open_any_kind_may_fill_the_target(self):
+        income_goal(self)
+        self.propose()
+        self.propose(instruction="answer more strangers on X this week", family="x-answers",
+                     check={"kind": "stimuli_count", "params": {"kind": "mention", "at_least": 5}})
+        self.assertEqual(len(ledger.all_goals()), 3)
+
+
+class RepeatOfFailedTest(Scratch):
+    def failed_income(self):
+        out = income_goal(self, deadline_days=1)
+        self.at(T0 + 2 * DAY)
+        with mock.patch.object(checks, "usdc_balance", return_value=0), \
+                mock.patch.object(checks, "usdc_paid_out", return_value=0):
+            ledger.check()
+        self.assertEqual(self.goal(out["goal_id"])["status"], "failed")
+        return out
+
+    def test_a_failed_goals_check_at_the_same_target_is_refused_however_long_ago(self):
+        first = self.failed_income()
+        self.at(T0 + (ledger.RECENT_DAYS + 30) * DAY)  # long past the near-duplicate window
+        with mock.patch.object(checks, "usdc_balance", side_effect=hand.HandError("no wallet in a test")):
+            err = self.refused("repeat_of_failed", instruction="get paid in USDC by someone for a thing I built",
+                               component="money", channel="wallet", family="paid-read",
+                               check={"kind": "wallet_inflow", "params": {"at_least_usdc": 1}})
+        self.assertEqual(err.detail["repeat_of"], first["goal_id"])
+
+    def test_another_target_after_a_failure_is_a_new_goal(self):
+        self.failed_income()
+        self.at(T0 + (ledger.RECENT_DAYS + 30) * DAY)
+        out = income_goal(self, instruction="get paid in USDC by someone for a thing I built", family="paid-read",
+                          check={"kind": "wallet_inflow", "params": {"at_least_usdc": 0.25}})
+        self.assertEqual(self.goal(out["goal_id"])["status"], "open")
 
 
 # --- check: idempotent, and the mind hears --------------------------------------------------------

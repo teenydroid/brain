@@ -90,6 +90,15 @@ def same_check(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     return max(x, y) / min(x, y) <= DUPLICATE_THRESHOLD_RATIO
 
 
+def same_target(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """The same check at the same target: what it measures and its threshold
+    both equal (a kind with no threshold: what it measures)."""
+    if subject(a["check_kind"], a["params"]) != subject(b["check_kind"], b["params"]):
+        return False
+    key = checks.KINDS[a["check_kind"]].threshold
+    return key is None or float(a["params"][key]) == float(b["params"][key])
+
+
 def near_duplicate(goal: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
     """The same goal in other words, or the same check at about the same bar."""
     if same_check(goal, other) and goal.get("channel") == other.get("channel"):
