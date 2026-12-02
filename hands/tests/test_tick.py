@@ -1450,7 +1450,10 @@ class TickTest(unittest.TestCase):
         rows = conn.execute("SELECT id, source, author, status FROM build_requests ORDER BY id").fetchall()
         conn.close()
         self.assertEqual([(r[1], r[2], r[3]) for r in rows], [("self", "tick", "pending")] * 2)
-        self.assertIn(f"\nrequest: {rows[0][0]}\n", text)
+        # Both notes share a stamp and differ by a random suffix, so the
+        # order of their names says nothing about which ask is which.
+        self.assertEqual(sorted(int(n.read_text().split("\nrequest: ", 1)[1].split("\n", 1)[0]) for n in notes),
+                         [rows[0][0], rows[1][0]])
         # The beat hears the ask's id, and that nothing is made yet.
         hand_said = [json.loads(o["payload"]) for o in self.outcomes()]
         self.assertEqual([h["request"] for h in hand_said], [rows[0][0], rows[1][0]])
