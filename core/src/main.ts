@@ -32,6 +32,7 @@ import { GatewaySupervisor, type SpawnFn } from "./gateway/supervisor.js";
 import { parse as parseToml } from "smol-toml";
 import { setGatewayEnv, setShellTimeoutSecs, startCron, stopCron } from "./cron/index.js";
 import { GuardedRunner } from "./gateway/guarded.js";
+import { LoopAborter } from "./gateway/loops.js";
 import { removeStaleApprovals } from "./gateway/approvals.js";
 import { DrainingRunner } from "./gateway/drain.js";
 import { createHttpServer } from "./server/http.js";
@@ -422,6 +423,8 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
   };
 
   const cron = wireCron(ctx, gatewayEnv);
+  // A turn the guardrails plugin calls a loop is ended here, through the Gateway (gateway/loops.ts).
+  const loops = supervisor ? new LoopAborter({ file: join(paths.stateDir, "mind", "loops.jsonl"), env: gatewayEnv, log }) : undefined;
   // The exporter must be OpenClaw's official install in the Gateway's state, in place before the Gateway starts
   // (gateway/otel.ts). Without it, tracing stays off and the Gateway boots as it would have. Before the RPC server
   // listens: bin/spine's first settings call restarts (so starts) the Gateway, and a Gateway started mid-install was
@@ -493,12 +496,14 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
     bound = (server.address() as AddressInfo).port;
     servingSince = Date.now();
     if (supervisor) await supervisor.start();
+    loops?.start();
     // With no Gateway (a test core) there is nothing to check cron against, and asking the CLI would
     // wait out the Gateway-unreachable retry window before the core serves anything.
     if (!opts.noGateway) await cron.start().catch((e: unknown) => log("error", "cron could not start", { error: e instanceof Error ? e.message : String(e) }));
     log("info", "serving", { host, port: bound });
   } catch (e) {
     // A start that fails after the meter listens must not leave it holding its port (an in-process caller can retry).
+    await loops?.stop();
     await closeMeter?.().catch(() => undefined);
     await closeBrowserProxy?.().catch(() => undefined);
     throw e;
@@ -511,6 +516,7 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
       clearTimeout(debounce);
       debounce = undefined;
       await cron.stop();
+      await loops?.stop();
       await supervisor?.stop();
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));

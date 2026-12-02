@@ -178,8 +178,10 @@ export class Guardrails {
    * with a message to change it or stop; two more ends the run as a `loop`, which is recorded to
    * state/mind/loops.jsonl and refuses every call after it. A different call resets the count. Counted whether or
    * not the call is then allowed, so a refused repeat still counts. Only for an agent that sets repeat_limit.
+   * The loop line carries the turn's run id and session key, so the core can end the turn itself
+   * (core/src/gateway/loops.ts): a plugin can only refuse calls, and the model keeps calling until the turn ends.
    */
-  private repeated(agent: AgentPolicy, key: string, tool: string, params: Record<string, unknown>): string | undefined {
+  private repeated(agent: AgentPolicy, key: string, tool: string, params: Record<string, unknown>, turn: { runId?: string; sessionKey?: string } = {}): string | undefined {
     const limit = agent.repeatLimit;
     if (limit === undefined) return undefined;
     if (this.looped.has(key)) return `this run ended as a loop on ${agent.id}; end the run`;
@@ -198,7 +200,7 @@ export class Guardrails {
         const oldest = this.looped.values().next().value;
         if (oldest !== undefined) this.looped.delete(oldest);
       }
-      this.recordLoop(agent, key, tool, n);
+      this.recordLoop(agent, key, tool, n, turn);
       return `you have made this exact ${tool} call ${n} times in a row; the run ends here as a loop`;
     }
     if (n >= limit) return `you have made this exact ${tool} call ${n} times in a row; change it or stop`;
@@ -206,11 +208,12 @@ export class Guardrails {
   }
 
   /** The loop, one line to state/mind/loops.jsonl. Best effort: a record that cannot be written never stops a run. */
-  private recordLoop(agent: AgentPolicy, key: string, tool: string, calls: number): void {
+  private recordLoop(agent: AgentPolicy, key: string, tool: string, calls: number, turn: { runId?: string; sessionKey?: string }): void {
     try {
       const dir = join(this.policy.stateDir, "mind");
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const line = { at: new Date((this.deps.now ?? Date.now)()).toISOString(), agent: agent.id, run: key.slice(agent.id.length + 1), status: "loop", tool, calls };
+      const line = { at: new Date((this.deps.now ?? Date.now)()).toISOString(), agent: agent.id, run: key.slice(agent.id.length + 1), status: "loop", tool, calls,
+        ...(turn.runId ? { runId: turn.runId } : {}), ...(turn.sessionKey ? { sessionKey: turn.sessionKey } : {}) };
       appendFileSync(join(dir, "loops.jsonl"), `${JSON.stringify(line)}\n`, { mode: 0o600 });
     } catch {
       // not recorded
@@ -228,7 +231,8 @@ export class Guardrails {
     const runKey = this.runKeyOf(agent, ctx, event);
     const budget = this.spent(agent, runKey);
     if (budget.over) return refuse(`this run has made its ${agent.maxToolCalls} tool calls (the budget for ${agent.id}); end the run`);
-    const again = this.repeated(agent, runKey, tool, event.params ?? {});
+    const runId = ctx.runId ?? event.runId;
+    const again = this.repeated(agent, runKey, tool, event.params ?? {}, { ...(runId ? { runId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}) });
     if (again) return refuse(again);
     // A native playbook runs one at a time: the first call of a run takes its lock (the same one bin/act takes).
     const native = agent.exec?.native;
