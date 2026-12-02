@@ -220,15 +220,15 @@ class DripsplanTest(unittest.TestCase):
             config.read(path)
         self.assertIn("'weights' given twice", ctx.exception.issues[0])
 
-      def test_a_duplicate_yaml_key_is_refused(self):
+    def test_a_duplicate_yaml_key_is_refused(self):
         # The YAML reader kept the last value silently; a config must not.
         path = self.write("dupe.yaml",
                           "entries:\n  - a/b\n"
                           "weights: [100]\nweights: [50]\n")
         with self.assertRaises(config.ConfigError) as ctx:
-          config.read(path)
+            config.read(path)
         self.assertIn("line 4: 'weights' given twice", ctx.exception.issues[0])
-    
+
     # -- emit ----------------------------------------------------------
 
     def test_emit_is_byte_deterministic(self):
