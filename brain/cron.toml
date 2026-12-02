@@ -170,7 +170,10 @@ command = "bin/act evening"
 # anything else can spend them. 06:00 IST is 00:30Z: the earliest slot the
 # posting rules' five-hour gap allows after the 19:30Z evening post (00:05Z
 # as first written would sit 4h35m after it, inside the gap, and `hands/x
-# slot` would refuse the run on every morning after an evening post).
+# slot` would refuse the run on every morning after an evening post). If the
+# evening post lands after 19:50Z, the gap can refuse the next morning's
+# show-made instead; accepted — the evening is on time often enough that the
+# first-post slot is worth it.
 # 12.5 hours before the 13:00Z gm, inside the three originals a day (they do
 # not move). brain/playbooks/show-made.md: one real thing I made or shipped,
 # starting with the embryo reveal; a skip when nothing new shipped. Not the
