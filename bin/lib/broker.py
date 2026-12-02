@@ -826,7 +826,7 @@ def pr(body: Json, entry: Json) -> Json:
         if kind == "update":
             checked["day"] = _update_allowance(number, updates)
 
-    asked = _asked(body.get("request"))
+    asked = _asked(body.get("request"), body.get("pr"))
     text = body.get("body")
     if asked is not None and isinstance(text, str):
         text = text.rstrip() + "\n\n" + ASK_LINE.format(id=asked)
@@ -850,9 +850,11 @@ def pr(body: Json, entry: Json) -> Json:
     return {"status": "ok", **out}
 
 
-def _asked(value: Any) -> int | None:
+def _asked(value: Any, pr: Any = None) -> int | None:
     """The ask a pull request names: an id in the ledger with no final
-    outcome; refused before anything is pushed otherwise."""
+    outcome; refused before anything is pushed otherwise. An ask already in
+    a pull request cannot be answered by another one; an update to that same
+    pull request may still name it."""
     if value is None:
         return None
     if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -863,6 +865,8 @@ def _asked(value: Any) -> int | None:
         raise Refused(f"no ask {value} in the ledger (hands/requests list)") from None
     if got["status"] in requests.FINAL:
         raise Refused(f"ask {value} is already {got['status']}; a pull request cannot answer it again")
+    if got["status"] == "in_pr" and got.get("pr") != pr:
+        raise Refused(f"ask {value} is already in pull request #{got['pr']}; a second pull request cannot answer it")
     return value
 
 

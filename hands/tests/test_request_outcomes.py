@@ -142,6 +142,19 @@ class OutcomeTest(Scratch):
         self.assertEqual([t["payload"]["status"] for t in self.told()], ["in_pr", "merged"])
         self.assertEqual(self.told()[-1]["payload"]["pr"], 12)
 
+    def test_an_ask_in_a_pull_request_cannot_be_answered_by_another(self):
+        rid = self.person()
+        requests.outcome(rid, "in_pr", "opened it", pr=12)
+        with self.assertRaises(hand.Refused) as caught:
+            requests.outcome(rid, "in_pr", "opened it again", pr=13)
+        self.assertEqual(caught.exception.detail.get("rule"), "in_pr")
+        self.assertIn("#12", caught.exception.reason)
+        self.assertEqual((self.row(rid)["status"], self.row(rid)["pr"]), ("in_pr", 12))
+        # The same pull request named again is the same outcome, unchanged.
+        self.assertEqual(requests.outcome(rid, "in_pr", "opened it", pr=12),
+                         {"id": rid, "status": "in_pr", "unchanged": True})
+        self.assertEqual(len(self.told()), 1)
+
     def test_the_beats_asks_come_back_as_a_hand_result(self):
         out = requests.self_note({"text": "a shorter morning post"})
         requests.outcome(out["request"], "needs_person", "it touches bin/, which is frozen")
