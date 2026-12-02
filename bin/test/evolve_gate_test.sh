@@ -172,11 +172,18 @@ cat >"$fx/AGENTS.md" <<'EOF'
 | `noisy` | A new hand | scripts | [docs](docs/hands.md#noisy) |
 | `bare` | A new hand | scripts | [docs](docs/hands.md#bare) |
 | `bom` | A new hand | scripts | [docs](docs/hands.md#bom) |
+| `plover` | A hand whose library is on main | scripts | [docs](docs/hands.md#plover) |
 
 ### My own reflexes
 
 Nothing here.
 EOF
+# Two hands whose libraries already exist on main, with no launcher: plover
+# has a row in the table above, finch has none. A candidate that
+# adds their launcher gains a row in CI's test_every_hand_has_a_row.
+mkdir -p "$fx/hands/lib/teeny_hands/finch" "$fx/hands/lib/teeny_hands/plover"
+printf 'VERSION = 1\n' >"$fx/hands/lib/teeny_hands/finch/__init__.py"
+printf 'VERSION = 1\n' >"$fx/hands/lib/teeny_hands/plover/__init__.py"
 cat >"$fx/brain/playbooks/morning.md" <<'EOF'
 +++
 description = "a short morning note"
@@ -572,8 +579,20 @@ commit
 refuses "a new hand with no row in AGENTS.md is refused" hand-contract
 
 branch
+hand_sparrow finch
+commit
+refuses "a launcher added to a library already on main still needs its row" hand-contract
+
+branch
+hand_sparrow plover
+commit
+passes "a launcher added to a library on main passes when its row is on main"
+
+branch
 hand_sparrow wren
-sed -i '/^### My own reflexes/i | `wren` | A new hand | scripts | [docs](docs/hands.md#wren) |' "$fx/AGENTS.md"
+cat >>"$fx/AGENTS.md" <<'EOF'
+| `wren` | A new hand | scripts | [docs](docs/hands.md#wren) |
+EOF
 commit
 refuses "a candidate cannot pass the table check by adding its own row" frozen-path hand-contract
 

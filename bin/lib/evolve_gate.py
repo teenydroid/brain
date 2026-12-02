@@ -842,6 +842,16 @@ def check_hands_table(root: Path, base: str, changes: list[Change], base_tree: s
     new hand."""
     hands, _tested = _names_in_diff(changes)
     new = [name for name in hands if not _hand_exists_at_base(base_tree, name)]
+    # A launcher (hands/NAME) that BASE lacks gains a row in CI's
+    # test_every_hand_has_a_row even when NAME's library already exists on
+    # BASE, so it needs its row too. Decided from the diff's paths alone:
+    # nothing of the candidate's is read, so a symlink or a mode trick
+    # cannot dodge it.
+    for change in changes:
+        parts = change.path.split("/")
+        if len(parts) == 2 and _hand_name(change.path) == parts[1] and change.status != "D" \
+                and change.path not in base_tree and parts[1] not in new:
+            new.append(parts[1])
     if not new:
         return None
     try:
