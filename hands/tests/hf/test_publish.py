@@ -382,8 +382,9 @@ class AdapterTest(Scratch):
     """A LoRA adapter: probed on Tinker, and only as the exact file a run exported."""
 
     def adapter(self, base="thinkingmachines/Inkling-2-Mini", run=7, exported=True,
-                state="tinker://run-7/weights/000250", **config):
-        folder = self.bundle("embryo-v2", card=CARD.replace("from scratch", "fine-tuned").replace("None. Trained", "Trained"))
+                state="tinker://run-7/weights/000250", nameless=False, **config):
+        folder = self.bundle("embryo-v2", card=CARD.replace("from scratch", "fine-tuned").replace("None. Trained", "Trained")
+                             + ("" if nameless else "\nBase: thinkingmachines/Inkling-2-Mini.\n"))
         for name in ("model.safetensors", "config.json", "tokenizer.json"):
             (folder / name).unlink()
         weights = folder / "adapter_model.safetensors"
@@ -440,6 +441,11 @@ class AdapterTest(Scratch):
         path.write_text(json.dumps(json.loads(path.read_text()) | {"lora_alpha": 0}))
         code, out, asked = self.go()
         self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "adapter", [], []))
+
+    def test_an_adapter_whose_card_does_not_name_its_base_is_not_published(self):
+        self.adapter(nameless=True)
+        code, out, asked = self.go()
+        self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "card", [], []))
 
     def test_a_sampler_checkpoint_that_is_not_the_exported_save_is_not_published(self):
         self.adapter(state="tinker://run-7/weights/000200")
