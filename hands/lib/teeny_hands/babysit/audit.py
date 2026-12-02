@@ -48,8 +48,11 @@ check in policy.REQUIRED_CHECKS on the head, green. One missing is a wait
 other way (skipped, neutral, cancelled, red) a fail
 (`required_check_not_green`); any other red check, teeny/eval's included,
 still fails. Every block, fail and operator finding stops it as before, and
-one more: `recently_rolled_back` (operator), a path a bad deploy changed in
-the last day (rollback.py).
+two more: `recently_rolled_back` (operator), a path a bad deploy changed in
+the last day (rollback.py), and `outside_the_jail` (operator), any path
+outside brain/, docs/ and home/ (policy.JAILED_PATHS). A hand, a hand's
+tests, the site or anything else there runs outside the mind's jail, as the
+spine's user, with secrets/ in reach; Teeny may write it, a person merges it.
 
 The babysitter's agent (the operator's decision of 2026-11-24, "full ability
 to babysit ... and merge or close the PRs if everything is green"; on with
@@ -64,8 +67,12 @@ on a candidate rather than the operator's: `too_large`, `removes_test`,
 the operator's when it could not be), `lexicon`, an injection in somebody's
 comment or review (a comment is not what merges, and anybody may leave one),
 and one in a commit message of Teeny's (ordinary ones read as such, and a
-pushed one cannot be reworded; bidi and tag characters block). Nothing is
-`outside_the_jail`; `module_shadow` (operator) is what stays of it.
+pushed one cannot be reworded; bidi and tag characters block). What the
+agent's `merge` never stands in for: `outside_the_jail` stays the operator's
+(the agent reads a diff, it is not a person signing off code that holds
+keys), and `module_shadow` (operator) says why a file there is worse still.
+The agent still fixes, rebases and answers threads on such a pull request;
+an operator's approval of its head is what merges it.
 """
 
 from __future__ import annotations
@@ -325,7 +332,9 @@ class _Audit:
             self.add("recently_rolled_back", "operator", path)
         if self.sitter and status != "removed" and policy.module_shadow(raw):
             self.add("module_shadow", "operator", path, "would be imported in place of another module")
-        if self.gate == "checks" and not self.sitter and policy.outside_the_jail(raw):
+        # With the agent on as well as off: its `merge` is a model's reading,
+        # and code outside the jail runs with every key in reach.
+        if self.gate == "checks" and policy.outside_the_jail(raw):
             self.add("outside_the_jail", "operator", path, "runs outside the mind's jail: a person merges it")
         if frozen is not None:
             pattern = frozen(raw)

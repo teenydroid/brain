@@ -191,13 +191,55 @@ class VerdictTest(SitterScratch):
         result = self.audit(reviews=[{"user": {"login": "senamakel"}, "state": "APPROVED", "commit_id": self.head}])
         self.assertEqual(result["verdict"], "ready", result["findings"])
 
-    def test_a_hand_and_the_site_merge_like_the_brain(self):
+    def test_code_outside_the_jail_is_the_operators_whatever_the_agent_said(self):
+        # A hand, a hand's tests, the site: code that runs outside
+        # the mind's jail, as the spine's user, with secrets/ in reach (a hand
+        # reads every key, and bin/doctor --full runs hands/tests on the box).
+        # The agent's merge is a model's reading of the diff, not a person's
+        # sign-off: Teeny may write it, a person merges it.
         self.decide()
-        for path in ("hands/chan", "hands/lib/teeny_hands/chan/reads.py", "hands/tests/test_newhand.py",
-                     "web/src/app/page.tsx", "README.md"):
-            result = self.audit(files=[{"filename": path, "status": "modified", "additions": 1, "deletions": 0,
+        for path, status in (("hands/newhand", "added"), ("hands/lib/teeny_hands/newhand/__init__.py", "added"),
+                             ("hands/chan", "modified"), ("hands/lib/teeny_hands/chan/reads.py", "modified"),
+                             ("hands/tests/test_newhand.py", "added"), ("hands/tests/babysit/test_x.py", "modified"),
+                             ("web/src/app/page.tsx", "modified"), ("README.md", "modified"),
+                             ("hands/chan", "removed")):
+            result = self.audit(files=[{"filename": path, "status": status, "additions": 1, "deletions": 0,
                                         "patch": patch("x = 1")}])
-            self.assertEqual(result["verdict"], "ready", (path, result["findings"]))
+            self.assertEqual((result["verdict"], self.rule(result, "outside_the_jail")),
+                             ("needs_operator", "operator"), (path, status))
+            self.assertFalse(result["self_merge"], path)
+
+    def test_a_new_hand_shipped_with_its_playbook_and_cron_job_is_the_operators(self):
+        # The whole shape of the gap: a playbook input may run any hand,
+        # bin/act runs it unjailed with every key, and a cron job may run the
+        # playbook. Only the hand is outside the jail, and that is enough.
+        self.decide()
+        files = [{"filename": "hands/newhand", "status": "added", "additions": 3, "deletions": 0,
+                  "patch": patch("import os")},
+                 {"filename": "brain/playbooks/newhand.md", "status": "added", "additions": 1, "deletions": 0,
+                  "patch": patch("inputs: hands/newhand read")},
+                 {"filename": "brain/cron.toml", "status": "modified", "additions": 1, "deletions": 0,
+                  "patch": patch('run = "bin/act newhand"')}]
+        result = self.audit(files=files)
+        self.assertEqual(result["verdict"], "needs_operator", result["findings"])
+        self.assertFalse(result["self_merge"])
+        self.assertEqual([f["where"] for f in result["findings"] if f["rule"] == "outside_the_jail"],
+                         ["hands/newhand"])
+
+    def test_an_operators_approval_of_the_head_merges_code_outside_the_jail(self):
+        result = self.audit(files=[{"filename": "hands/newhand", "status": "added", "additions": 1, "deletions": 0,
+                                    "patch": patch("x = 1")}],
+                            reviews=[{"user": {"login": "senamakel"}, "state": "APPROVED", "commit_id": self.head}])
+        self.assertEqual((result["verdict"], result["self_merge"]), ("ready", False), result["findings"])
+
+    def test_the_brain_its_docs_and_its_home_merge_on_the_agents_word(self):
+        self.decide()
+        for path in ("brain/SOUL.md", "brain/playbooks/morning.md", "brain/cron.toml", "docs/mind.md",
+                     "home/tools/papers/run.py"):
+            result = self.audit(files=[{"filename": path, "status": "modified", "additions": 1, "deletions": 0,
+                                        "patch": patch("a calmer line")}])
+            self.assertEqual((result["verdict"], result["self_merge"]), ("ready", True), (path, result["findings"]))
+            self.assertIsNone(self.rule(result, "outside_the_jail"), path)
 
     def test_a_file_that_would_stand_in_for_another_module_is_the_operators(self):
         self.decide()
@@ -228,7 +270,9 @@ class VerdictTest(SitterScratch):
         self.gh.route("GET", f"/repos/{REPO}/contents/brain/pic.png",
                       {"type": "file", "encoding": "base64", "size": 2, "content": "AAE="})
         result = self.audit(files=[
-            {"filename": "hands/tests/test_x.py", "status": "removed", "additions": 0, "deletions": 9, "patch": None},
+            # A test inside the jail: one under hands/tests/ is outside_the_jail besides.
+            {"filename": "home/tools/papers/test_run.py", "status": "removed", "additions": 0, "deletions": 9,
+             "patch": None},
             {"filename": "brain/pic.png", "status": "added", "additions": 0, "deletions": 0, "patch": None}])
         self.assertEqual(result["verdict"], "ready", result["findings"])
         self.assertEqual({self.rule(result, r) for r in ("too_large", "removes_test", "unreadable_diff")}, {"note"})
@@ -374,6 +418,16 @@ class QueueTest(SitterScratch):
                                       "deletions": 0, "patch": patch("x")}]), [])
         self.assertEqual(need(), ["decision"])
         self.assertIn("conflict", need(mergeable=False, checks=running))
+
+    def test_code_outside_the_jail_is_still_fixed_but_never_put_to_a_decision(self):
+        hand_file = [{"filename": "hands/newhand", "status": "added", "additions": 1, "deletions": 0,
+                      "patch": patch("x = 1")}]
+        self.pr(files=hand_file, **RED)
+        why = sitter.need(audit.audit(REPO, 7), [])
+        self.assertTrue(why)
+        self.assertNotIn("decision", why)
+        self.pr(files=hand_file)
+        self.assertEqual(sitter.need(audit.audit(REPO, 7), []), [])
 
     def test_the_one_left_longest_goes_first_and_one_is_out_at_a_time(self):
         self.pr(**RED)

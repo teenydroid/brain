@@ -650,7 +650,11 @@ operator's approval of the head does instead). On such a candidate `too_large`
 (unless GitHub cut the file list), `removes_test`, `unreadable_diff` (once
 the file was read at the head and scanned whole; the operator's otherwise),
 `lexicon`, an injection in someone's comment or review and one in a commit
-message of Teeny's are notes, and `outside_the_jail` is gone. What stays the operator's: `sensitive`, an
+message of Teeny's are notes. What stays the operator's: `outside_the_jail`,
+any path outside `brain/`, `docs/` and `home/` (a hand, a hand's tests, the
+site: code that runs outside the mind's jail with `secrets/` in reach, so the
+agent still fixes and answers on it, but a person's approval of the head is
+what merges it), `sensitive`, an
 injection in the pull request's own diff, title or body,
 `recently_rolled_back`, `foreign_commit`, `odd_path`, and `module_shadow`, a
 file Python would import in place of another: anything in `hands/lib/` beside
@@ -668,9 +672,8 @@ ledger. A job that ends takes its whole folder with it, so nothing of it is
 left to read as current. Under `DRY_RUN` nothing is laid out or carried out.
 
 With `BABYSIT_SITTER=0` a self-change merges on green checks with no decision
-of the agent's, as before, every finding above as it was before the agent,
-and `outside_the_jail` (a path outside `brain/`, `docs/` and `home/`) needs
-the operator.
+of the agent's, as before, every finding above as it was before the agent.
+`outside_the_jail` needs the operator either way.
 
 **Deploy on merge.** A self-merge queues `state/deploy-pending.json`
 (`babysit/deploy.py`); the sweep runs it last, every 10 minutes until done,

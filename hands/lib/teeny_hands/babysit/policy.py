@@ -160,12 +160,16 @@ REQUIRED_CHECKS = (
 )
 
 
-#: With the babysitter's agent off (BABYSIT_SITTER=0), what a self-change may
-#: touch and still merge on green checks alone: the brain (prompts, playbooks, the schedule; its jobs and data jobs run under
-#: the cron rules and the jail), the docs, and home/ (code that runs only
-#: inside the mind's jail). Everything else in the repository can run outside
-#: any jail, as the spine's user, with secrets/ in reach: a hand, a hand's
-#: tests, the site. Teeny may write it; a person merges it (docs/mind.md).
+#: What a self-change may touch and still merge with no person: on green
+#: checks, plus the babysitter's agent's `merge` while it is on. The brain
+#: (prompts, playbooks, the schedule; its jobs and data jobs run under the
+#: cron rules and the jail), the docs, and home/ (code that runs only inside
+#: the mind's jail). Everything else in the repository can run outside any
+#: jail, as the spine's user, with secrets/ in reach: a hand, a hand's tests
+#: (bin/doctor --full runs them on the box, and every clone runs them), the
+#: site. Teeny may write it; a person merges it (docs/mind.md), whether the
+#: agent is on or off: its `merge` is a model's reading of the diff, not a
+#: person's sign-off (audit.py, `outside_the_jail`).
 JAILED_PATHS = ("brain/**", "docs/**", "home/**")
 
 

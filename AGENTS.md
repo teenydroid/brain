@@ -57,7 +57,7 @@ fast-forward to `main`. Never commit there.
   - A coding agent uses git and `gh`.
   - My mind edits `state/home/repo/` and calls `bin/teeny pr`; it never runs git there, because its git dir is outside the jail.
   - Once every check is green, the review threads are settled and the babysitter's agent says merge, a pull request of mine merges itself (`BABYSIT_SELF_MERGE_ALL`).
-  - A frozen path, or a dependency change, waits for a person ([docs/mind.md](docs/mind.md), "How it changes itself").
+  - A frozen path, anything outside `brain/`, `docs/` and `home/` (a hand, its tests, the site), or a dependency change, waits for a person ([docs/mind.md](docs/mind.md), "How it changes itself").
 - **My diary** (`teenydroid/diary`): code writes almost all of it. That means receipts, stats, wallet, world, `memory/` and `days/` (`bin/receipts`), and `self/`, the notes, skills and agent pages I rewrite myself (`bin/lib/diary_self.py`, `DIARY_SELF`). The one exception is `mind/`: my mind writes it in `state/home/diary/` and pushes it with `teeny diary-commit`. No other agent commits there by hand.
 - **Rules for every change:**
   - Every bug fix ships with a regression test beside the existing ones.
