@@ -142,6 +142,38 @@ class OutcomeTest(Scratch):
         self.assertEqual([t["payload"]["status"] for t in self.told()], ["in_pr", "merged"])
         self.assertEqual(self.told()[-1]["payload"]["pr"], 12)
 
+    def test_an_ask_in_a_pull_request_cannot_be_answered_by_another(self):
+        rid = self.person()
+        requests.outcome(rid, "in_pr", "opened it", pr=12)
+        with self.assertRaises(hand.Refused) as caught:
+            requests.outcome(rid, "in_pr", "opened it again", pr=13)
+        self.assertEqual(caught.exception.detail.get("rule"), "in_pr")
+        self.assertIn("#12", caught.exception.reason)
+        self.assertEqual((self.row(rid)["status"], self.row(rid)["pr"]), ("in_pr", 12))
+        # The same pull request named again is the same outcome, unchanged.
+        self.assertEqual(requests.outcome(rid, "in_pr", "opened it", pr=12),
+                         {"id": rid, "status": "in_pr", "unchanged": True})
+        self.assertEqual(len(self.told()), 1)
+
+    def test_a_final_outcome_cannot_re_point_an_ask_at_another_pull_request(self):
+        rid = self.person()
+        requests.outcome(rid, "in_pr", "opened it", pr=12)
+        with self.assertRaises(hand.Refused) as caught:
+            requests.outcome(rid, "failed", "closed unmerged", pr=13)
+        self.assertEqual(caught.exception.detail.get("rule"), "in_pr")
+        self.assertEqual((self.row(rid)["status"], self.row(rid)["pr"]), ("in_pr", 12))
+        # Naming no number keeps the recorded one, and the same number is fine.
+        requests.outcome(rid, "failed", "closed unmerged", pr=12)
+        self.assertEqual((self.row(rid)["status"], self.row(rid)["pr"]), ("failed", 12))
+
+    def test_an_ask_waiting_on_a_frozen_draft_cannot_be_re_pointed_at_another(self):
+        rid = self.person()
+        requests.outcome(rid, "needs_person", "frozen path, draft opened", pr=20, by="broker")
+        with self.assertRaises(hand.Refused) as caught:
+            requests.outcome(rid, "in_pr", "opened another", pr=21)
+        self.assertEqual(caught.exception.detail.get("rule"), "in_pr")
+        self.assertEqual((self.row(rid)["status"], self.row(rid)["pr"]), ("needs_person", 20))
+
     def test_the_beats_asks_come_back_as_a_hand_result(self):
         out = requests.self_note({"text": "a shorter morning post"})
         requests.outcome(out["request"], "needs_person", "it touches bin/, which is frozen")

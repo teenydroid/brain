@@ -91,6 +91,20 @@ class PullRequestNamesItsAskTest(AskCase):
         self.assertIsNone(self.branch_on_origin("fix-morning-post"))
         self.assertEqual(self.opened(), [])
 
+    def test_a_second_pull_request_cannot_answer_an_ask_already_in_one(self):
+        rid = self.asked()
+        self.start(MIND_PRS_PER_DAY="2")
+        self.edited()
+        code, out = self.pr(request=rid)
+        self.assertEqual((code, out["status"]), (200, "ok"), out)
+        self.edited()
+        code, out = self.pr(slug="fix-second-ask", request=rid)
+        self.assertEqual((code, out["status"]), (403, "refused"))
+        self.assertIn("already in pull request #3", out["reason"])
+        self.assertEqual(self.ask_row(rid)["pr"], 3)
+        self.assertIsNone(self.branch_on_origin("fix-second-ask"))
+        self.assertEqual(len(self.opened()), 1)
+
     def test_a_frozen_path_marks_the_ask_needs_person(self):
         # The frozen route sends it as a draft for a person: the ask waits on one, naming the draft.
         rid = self.asked()
@@ -106,6 +120,22 @@ class PullRequestNamesItsAskTest(AskCase):
         self.assertEqual(self.rows("SELECT payload FROM stimuli WHERE ref LIKE 'request:%'")[0][0],
                          json.dumps({"request": rid, "status": "needs_person", "pr": out["number"],
                                      "source": "x:mentions", "ref": "111", "asker": "fren"}))
+
+    def test_a_second_pull_request_cannot_answer_an_ask_waiting_on_a_frozen_draft(self):
+        rid = self.asked()
+        self.start(MIND_PRS_PER_DAY="2", MIND_FROZEN_PRS_PER_DAY="2")
+        self.edited()
+        (self.tree / "bin" / "doctor").write_text("#!/bin/sh\necho loosened\n")
+        code, out = self.pr(request=rid)
+        self.assertEqual((code, out["status"], out["draft"]), (200, "ok", True), out)
+        draft = out["number"]
+        self.edited()
+        code, out = self.pr(slug="fix-second-ask", request=rid)
+        self.assertEqual((code, out["status"]), (403, "refused"))
+        self.assertIn(f"already in pull request #{draft}", out["reason"])
+        self.assertEqual(self.ask_row(rid)["pr"], draft)
+        self.assertIsNone(self.branch_on_origin("fix-second-ask"))
+        self.assertEqual(len(self.opened()), 1)
 
     def test_the_fence_marks_the_ask_needs_person_and_sends_nothing(self):
         rid = self.asked()
