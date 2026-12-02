@@ -267,12 +267,16 @@ def their_thread(conn: Any, mention_id: str, conversation_id: Any, in_reply_to: 
     a post of mine: its conversation is not one of my own posts, quotes or
     threads, and the post it answers is not a post of mine of any kind. A
     mention under my own post, one answering my reply, or a direct mention (a
-    post that answers nothing and starts its own conversation) is a
-    conversation with me and never skipped by the reply rules."""
+    post that answers nothing) is a conversation with me and never skipped by
+    the reply rules. Without the post it answers (`inReplyToId`, kept since
+    #765) it is never someone else's thread."""
     conv, parent = str(conversation_id or ""), str(in_reply_to or "")
-    if not parent and conv in ("", str(mention_id)):
-        return False  # a post of their own that starts with me: a direct mention
-    if parent and _own_post_ids(conn, [parent], ("post", "reply", "quote", "thread")):
+    if not parent:
+        # A post that answers nothing is a direct mention; and a row stored
+        # before the parent was kept can't show whose post it answers, so it
+        # is not taken for someone else's thread either.
+        return False
+    if _own_post_ids(conn, [parent], ("post", "reply", "quote", "thread")):
         return False
     own = _own_post_ids(conn, [i for i in (conv, parent) if i != mention_id], ("post", "quote", "thread"))
     return not own
@@ -298,13 +302,26 @@ def _liked(conn: Any, post_id: str) -> bool:
     return bool(row and (row[0] or 0) > 0)
 
 
+def _posted_at(created_at: Any, seen_at: Any) -> float:
+    """When a mention was posted: X's `created_at` (2026-11-29T10:44:28.000Z),
+    or, when that can't be read, when it reached me, which is never earlier."""
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(created_at).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return float(seen_at or 0)
+
+
 def _answered(conn: Any, who: str, sent: Mapping[str, Any]) -> bool:
-    """Whether a reply of mine drew anything back from WHO: a later post of
-    theirs in that conversation (evolve_reach's test for an answer), or a like."""
-    back = conn.execute(
-        "SELECT 1 FROM x_mentions WHERE conversation_id = ? AND lower(author_username) = ? AND id != ? AND seen_at > ?"
-        " LIMIT 1", (str(sent["conversation_id"] or ""), who, sent["mention"], sent["at"])).fetchone()
-    return bool(back) or _liked(conn, sent["reply_id"])
+    """Whether a reply of mine drew anything back from WHO: a post of theirs
+    in that conversation posted after my reply (evolve_reach's test for an
+    answer), or a like. A post that only reached me later, through the hourly
+    fallback, is not an answer when it was written before my reply."""
+    rows = conn.execute(
+        "SELECT created_at, seen_at FROM x_mentions WHERE conversation_id = ? AND lower(author_username) = ? AND id != ?"
+        " AND seen_at > ?", (str(sent["conversation_id"] or ""), who, sent["mention"], sent["at"])).fetchall()
+    return any(_posted_at(r[0], r[1]) > sent["at"] for r in rows) or _liked(conn, sent["reply_id"])
 
 
 def their_threads_today(conn: Any, who: str) -> int:

@@ -156,6 +156,11 @@ class ReadsTest(Twitr):
         self.assertEqual(post["inReplyToUserId"], "1000")
         self.assertEqual(post["metrics"]["replies"], 2)
 
+    def test_the_post_a_reply_answers_is_kept(self):
+        post = twitr.to_post({"id_str": "5", "full_text": "t", "in_reply_to_status_id_str": "3"})
+        self.assertEqual(post["inReplyToId"], "3")
+        self.assertEqual(twitr.to_post({"id": "6", "text": "t", "inReplyToId": "4"})["inReplyToId"], "4")
+
 
 class OffTest(Scratch):
     def test_without_the_switches_the_client_is_plain_x(self):

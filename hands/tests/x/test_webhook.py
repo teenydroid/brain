@@ -140,15 +140,17 @@ class WebhookTest(Scratch):
             "for_user_id": "1000",
             "tweet_create_events": [
                 {"id_str": "609", "text": "short", "extended_tweet": {"full_text": "@teenydroid the full text"},
-                 "user": {"id_str": "7", "screen_name": "fren"}, "in_reply_to_user_id_str": "1000"},
+                 "user": {"id_str": "7", "screen_name": "fren"}, "in_reply_to_user_id_str": "1000",
+                 "in_reply_to_status_id_str": "599"},
                 {"id_str": "610", "text": "RT @teenydroid: x", "retweeted_status": {}, "user": {"id_str": "8"}},
                 {"id_str": "611", "text": "mine", "user": {"id_str": "1000"}},
             ],
         }
         self.post(delivery)
         self.assertEqual(self.queued(), {"609": "unscreened"})
-        text = hand.db().execute("SELECT text FROM x_mentions WHERE id = '609'").fetchone()["text"]
-        self.assertEqual(text, "@teenydroid the full text")
+        row = hand.db().execute("SELECT text, post FROM x_mentions WHERE id = '609'").fetchone()
+        self.assertEqual(row["text"], "@teenydroid the full text")
+        self.assertEqual(json.loads(row["post"])["inReplyToId"], "599")
 
     def test_answers_its_health_check(self):
         self.assertEqual(self.receiver.handle("GET", "/health", {}, b""), (200, {"ok": True}))

@@ -53,11 +53,16 @@ class Scratch(unittest.TestCase):
         hand._ENV_CACHE = None
         self.tmp.cleanup()
 
-    def mention(self, i, text, who="callmetricky", conv="100", status="offered", at=NOW - 60, in_reply_to=None):
+    def mention(self, i, text, who="callmetricky", conv="100", status="offered", at=NOW - 60, in_reply_to=None,
+                posted=None):
+        """A mention that reached me at AT; POSTED is when X says it was
+        written (NULL, as from a source that doesn't say, when None)."""
+        import time
         post = json.dumps({"inReplyToId": str(in_reply_to)} if in_reply_to else {})
+        created = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(posted)) if posted is not None else None
         self.conn.execute(
             "INSERT INTO x_mentions (id, author_id, author_username, conversation_id, created_at, text, post, status, seen_at, updated_at)"
-            " VALUES (?, 'u', ?, ?, NULL, ?, ?, ?, ?, ?)", (str(i), who, conv, text, post, status, at, at))
+            " VALUES (?, 'u', ?, ?, ?, ?, ?, ?, ?, ?)", (str(i), who, conv, created, text, post, status, at, at))
         self.conn.commit()
 
     def own_reply(self, post_id, in_reply_to, text, at=NOW - 30):
@@ -399,6 +404,30 @@ class ReplyRules(Scratch):
         self.cold()
         self.mention(52, "@teenydroid haha fair", who="ghost", conv="c51", status="replied", at=NOW - 3 * 86400 + 600)
         self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
+        self.assertEqual(self.marks, [])
+
+    def test_an_older_post_that_reached_me_after_my_reply_is_not_an_answer(self):
+        # The hourly fallback can bring in a post written before my reply.
+        self.cold()
+        self.mention(52, "@teenydroid earlier thought", who="ghost", conv="c51", status="replied",
+                     at=NOW - 3 * 86400 + 600, posted=NOW - 3 * 86400 - 3600)
+        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.assertEqual(x_replies.waiting(limit=5), [])
+        self.assertTrue(self.marks[0][2].startswith("cold-account:"), self.marks)
+
+    def test_a_post_written_after_my_reply_is_an_answer(self):
+        self.cold()
+        self.mention(52, "@teenydroid haha fair", who="ghost", conv="c51", status="replied",
+                     at=NOW - 3 * 86400 + 600, posted=NOW - 3 * 86400 + 300)
+        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
+
+    def test_a_mention_whose_parent_is_unknown_is_never_skipped(self):
+        # Rows stored before the parent was kept: whose post they answer is unknown.
+        self.cold()
+        self.sent(71, 971, NOW - 600)
+        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 

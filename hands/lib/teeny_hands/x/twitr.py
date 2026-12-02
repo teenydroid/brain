@@ -154,6 +154,7 @@ def to_post(raw: Any) -> Json | None:
         ("conversationId", _id(_first(raw, "conversationId", "conversation_id"))),
         ("createdAt", _first(raw, "createdAt", "created_at")),
         ("inReplyToUserId", _id(_first(raw, "inReplyToUserId", "in_reply_to_user_id", "inReplyToUserIdStr"))),
+        ("inReplyToId", _id(_first(raw, "inReplyToId", "in_reply_to_status_id_str", "in_reply_to_status_id"))),
     ):
         if value is not None:
             post[key] = value
