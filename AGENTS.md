@@ -129,7 +129,7 @@ Each `teeny <verb>` is a route in `PATHS` (`bin/lib/broker.py`). `teeny help` pr
 
 - **Reads:** `whoami`, `repo`, `issues`, `pr`, `checks`, `contributing`, `activity` and `notifications`.
 - **Writes:** `create-repo`, `push`, `fork`, `open-pr`, `open-issue`, `comment` and `close-issue`.
-- New repositories and pushes go under `tiny-terminal` only. To change someone else's project, fork it first.
+- New repositories and pushes go under `teenydroid` only. To change someone else's project, fork it first.
 - This repository changes only by `teeny pr`.
 
 `call` services (`evals/services.toml`): `moltbook`, reads only.
