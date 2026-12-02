@@ -366,10 +366,14 @@ def run() -> Json:
             _note(row, "error", "The run ended without a checkpoint I can sample.")
             raise hand.HandError("the run ended without a checkpoint")
         result = {"steps": answer.get("steps"), "holdout": answer.get("holdout") or {}, "picked": answer.get("picked") or "final"}
+        if answer.get("failed"):
+            result["failed"] = _scrub(str(answer["failed"]), hand.setting("TINKER_API_KEY") or "")[:600]
         _finish(row["id"], "done", None, sampler_path=sampler, state_path=str(answer.get("state_path") or ""),
                 result=json.dumps(result))
+        early = (f"It stopped early ({result['failed'][:300]}), so this is the best checkpoint it saved before then.\n"
+                 if result.get("failed") else "")
         _note(row, "done", f"It trained {result['steps']} steps and kept the checkpoint at {result['picked']}, the lowest "
-                           f"held-out loss. Held-out: {json.dumps(result['holdout'])}.\n"
+                           f"held-out loss. Held-out: {json.dumps(result['holdout'])}.\n{early}"
                            f"Ask it something: hands/tinker sample with {{\"job\": {row['id']}, \"prompts\": [...]}}.")
         return {"run": row["id"], "status": "done", "sampler_path": sampler, **result}
 

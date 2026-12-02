@@ -224,6 +224,16 @@ class RunTest(Scratch):
         self.assertEqual(status["runs"][0]["status"], "error")
         self.assertEqual(self.leaked(), [])
 
+    def test_a_run_that_died_late_keeps_its_best_checkpoint(self):
+        self.data()
+        run_id = self.train()[1]["run"]
+        self.child.train_answer = {**self.child.train_answer, "picked": "step 150", "failed": f"RequestFailedError: poisoned {KEY}"}
+        code, out = self.run_hand(["run"])
+        self.assertEqual((code, out["status"]), (0, "done"))
+        self.assertIn("[key]", out["failed"])
+        self.assertIn("stopped early", (self.home / "notes" / "inbox" / f"tinker-{run_id}.md").read_text())
+        self.assertEqual(self.leaked(), [])
+
     def test_a_run_without_a_checkpoint_is_an_error(self):
         self.data()
         self.train()
@@ -353,7 +363,7 @@ class PickTest(unittest.TestCase):
         log = Path(tmp.name)
         (log / "metrics.jsonl").write_text("".join(json.dumps({"step": s, "test/nll": v}) + "\n" for s, v in losses.items())
                                             + json.dumps({"step": 501, "train_mean_nll": 1.3}) + "\n")
-        (log / "checkpoints.jsonl").write_text("".join(json.dumps({"name": f"{s:06d}", "batch": s,
+        (log / "checkpoints.jsonl").write_text("".join(json.dumps({"name": f"{s:06d}", "batch": s % 151,
                                                                   "sampler_path": f"tinker://r/sampler_weights/{s:06d}"}) + "\n" for s in saved))
         return log
 
@@ -363,6 +373,13 @@ class PickTest(unittest.TestCase):
         got = runner.pick(self.log({0: 4.3, 250: 2.03, 500: 2.08}, [250, 500]), "tinker://r/sampler_weights/final", None)
         self.assertEqual((got["sampler_path"], got["picked"]), ("tinker://r/sampler_weights/000250", "step 250"))
         self.assertEqual(got["holdout"], {"step": 250, "test/nll": 2.03})
+
+    def test_a_later_epoch_is_matched_by_its_step_not_its_batch(self):
+        from teeny_hands.tinker import runner
+
+        # Step 300 sits at batch 149 of the second epoch; batch 149 must not borrow step 149's score.
+        got = runner.pick(self.log({149: 1.0, 150: 2.19, 300: 2.36}, [150, 300]), "tinker://r/sampler_weights/final", None)
+        self.assertEqual(got["picked"], "step 150")
 
     def test_without_a_held_out_score_it_keeps_the_last(self):
         from teeny_hands.tinker import runner

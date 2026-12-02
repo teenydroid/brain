@@ -50,9 +50,26 @@ def train(ask: dict) -> dict:
                         dataset_builder=Files(common_config=common), learning_rate=float(ask["lr"]), lr_schedule="linear",
                         num_epochs=int(ask["epochs"]), lora_rank=int(ask["rank"]), save_every=50, eval_every=25,
                         session_name=f"teeny-{ask['name']}", ttl_seconds=None)
-    asyncio.run(sft.main(config))
+    failed = None
+    try:
+        asyncio.run(sft.main(config))
+    except Exception as exc:  # noqa: BLE001 - a run that dies late still saved checkpoints worth keeping
+        failed = f"{type(exc).__name__}: {exc}"[:600]
+        print(f"the run failed: {failed}", file=sys.stderr)
     last = checkpoint_utils.get_last_checkpoint(ask["log"], required_key="sampler_path")
-    return pick(Path(ask["log"]), getattr(last, "sampler_path", None), getattr(last, "state_path", None))
+    answer = pick(Path(ask["log"]), getattr(last, "sampler_path", None), getattr(last, "state_path", None))
+    if failed:
+        if not answer.get("sampler_path"):
+            raise RuntimeError(failed)
+        answer["failed"] = failed
+    return answer
+
+
+def step_of(checkpoint: dict) -> int | None:
+    """A checkpoint's global step: its name ("000150"). Its "batch" counts
+    within an epoch and starts again at 0, so it is not the step."""
+    name = str(checkpoint.get("name", ""))
+    return int(name) if name.isdigit() else None
 
 
 def pick(log: Path, last_sampler: str | None, last_state: str | None) -> dict:
@@ -68,7 +85,7 @@ def pick(log: Path, last_sampler: str | None, last_state: str | None) -> dict:
     metrics = lines("metrics.jsonl")
     loss = {m["step"]: m["test/nll"] for m in metrics if "test/nll" in m and "step" in m}
     saved = [c for c in lines("checkpoints.jsonl") if c.get("sampler_path")]
-    scored = [(loss[c["batch"]], c) for c in saved if c.get("batch") in loss]
+    scored = [(loss[step_of(c)], c) for c in saved if step_of(c) in loss]
     best_loss, best = min(scored, key=lambda s: s[0]) if scored else (None, None)
     final = {k: v for k, v in metrics[-1].items() if k.startswith("test/") or k == "step"} if metrics and loss else {}
     if best is None or (final.get("test/nll") is not None and final["test/nll"] <= best_loss):
@@ -77,7 +94,7 @@ def pick(log: Path, last_sampler: str | None, last_state: str | None) -> dict:
                             if k.startswith("test/") or k == "step"}, "picked": "final"}
     return {"sampler_path": best["sampler_path"], "state_path": best.get("state_path"),
             "steps": max((m.get("step", 0) for m in metrics), default=0),
-            "holdout": {"step": best["batch"], "test/nll": best_loss}, "picked": f"step {best['batch']}",
+            "holdout": {"step": step_of(best), "test/nll": best_loss}, "picked": f"step {step_of(best)}",
             "final": {"sampler_path": last_sampler, **final}}
 
 
