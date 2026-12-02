@@ -1,0 +1,140 @@
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Exec } from "../../src/gateway/client.js";
+import { abortStatus, LoopAborter } from "../../src/gateway/loops.js";
+import { blocked, makeFixture } from "../plugins/fixture.js";
+
+const made: string[] = [];
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function scratch(): string {
+  const dir = mkdtempSync(join(tmpdir(), "loops-"));
+  made.push(dir);
+  return join(dir, "loops.jsonl");
+}
+
+/** A fake `openclaw gateway call`: records each sessions.abort and answers with the given statuses in turn. */
+function gateway(answers: string[] = []) {
+  const calls: { args: string[]; params: Record<string, unknown> }[] = [];
+  const exec: Exec = async (_cmd, args) => {
+    const params = JSON.parse(args[args.indexOf("--params") + 1] ?? "{}") as Record<string, unknown>;
+    calls.push({ args, params });
+    const status = answers.shift() ?? "aborted";
+    return { stdout: JSON.stringify({ ok: true, abortedRunId: status === "aborted" ? params.runId ?? "r" : null, status }), stderr: "", code: 0 };
+  };
+  return { calls, exec };
+}
+
+function aborter(file: string, exec: Exec, logs: string[] = []) {
+  return new LoopAborter({ file, env: () => ({}), exec, command: { cmd: "openclaw", args: [] }, log: (_l, m) => void logs.push(m), intervalMs: 60_000 });
+}
+
+const line = (o: Record<string, unknown>) => `${JSON.stringify({ at: "2026-12-02T00:00:00Z", status: "loop", tool: "read", calls: 22, ...o })}\n`;
+
+describe("LoopAborter", () => {
+  it("ends the turn the guard called a loop, once, through sessions.abort (#737)", async () => {
+    // The real guard, fed the same call over and over, writes the loop line; the core reads it and aborts that turn.
+    const f = makeFixture();
+    const file = join(f.paths.stateDir, "mind", "loops.jsonl");
+    const gw = gateway();
+    const a = aborter(file, gw.exec);
+    a.start();
+    try {
+      const ctx = { agentId: "babysitter", sessionKey: "agent:babysitter:cron:job-1:run:sess-1", runId: "run-1" };
+      const call = () => f.guard.beforeToolCall({ toolName: "read", params: { path: "pr.json" } }, ctx);
+      for (let i = 0; i < 5; i++) await call();
+      // Every call between the verdict and the abort is refused, so none reaches the tool.
+      for (let i = 0; i < 4; i++) expect(blocked(await call())).toMatch(/ended as a loop/);
+      await a.check();
+      await a.check();
+      expect(gw.calls).toHaveLength(1);
+      expect(gw.calls[0]?.args.slice(0, 3)).toEqual(["gateway", "call", "sessions.abort"]);
+      expect(gw.calls[0]?.args).toContain("--json");
+      expect(gw.calls[0]?.params).toEqual({ key: "agent:babysitter:cron:job-1:run:sess-1", runId: "run-1" });
+    } finally {
+      await a.stop();
+    }
+  });
+
+  it("leaves alone the loops recorded before it started: those turns are over", async () => {
+    const file = scratch();
+    writeFileSync(file, line({ agent: "babysitter", runId: "old" }));
+    const gw = gateway();
+    const a = aborter(file, gw.exec);
+    a.start();
+    await a.check();
+    expect(gw.calls).toHaveLength(0);
+    appendFileSync(file, line({ agent: "babysitter", runId: "new" }));
+    await a.check();
+    await a.stop();
+    expect(gw.calls.map((c) => c.params)).toEqual([{ runId: "new" }]);
+  });
+
+  it("aborts a run once even when its loop is written twice, and waits for a line still being written", async () => {
+    const file = scratch();
+    mkdirSync(join(file, ".."), { recursive: true });
+    const gw = gateway();
+    const a = aborter(file, gw.exec);
+    a.start();
+    const whole = line({ agent: "mind", runId: "r2", sessionKey: "k2" });
+    appendFileSync(file, whole.slice(0, 20));
+    await a.check();
+    expect(gw.calls).toHaveLength(0);
+    appendFileSync(file, whole.slice(20) + whole + "not json\n");
+    await a.check();
+    await a.stop();
+    expect(gw.calls).toHaveLength(1);
+  });
+
+  it("tries the run id alone, then the key alone, when the Gateway finds no run for the pair", async () => {
+    const file = scratch();
+    writeFileSync(file, "");
+    const gw = gateway(["no-active-run", "no-active-run", "aborted"]);
+    const logs: string[] = [];
+    const a = aborter(file, gw.exec, logs);
+    a.start();
+    appendFileSync(file, line({ agent: "babysitter", runId: "r3", sessionKey: "k3" }));
+    await a.check();
+    await a.stop();
+    expect(gw.calls.map((c) => c.params)).toEqual([{ key: "k3", runId: "r3" }, { runId: "r3" }, { key: "k3" }]);
+    expect(logs).toContain("ended a looping turn");
+  });
+
+  it("says so when no try ends the turn, and skips a line with neither a run id nor a key", async () => {
+    const file = scratch();
+    writeFileSync(file, "");
+    const gw = gateway(["no-active-run"]);
+    const logs: string[] = [];
+    const a = aborter(file, gw.exec, logs);
+    a.start();
+    appendFileSync(file, line({ agent: "babysitter", run: "" }) + line({ agent: "babysitter", runId: "r4" }));
+    await a.check();
+    await a.stop();
+    expect(gw.calls.map((c) => c.params)).toEqual([{ runId: "r4" }]);
+    expect(logs).toContain("could not end a looping turn");
+  });
+
+  it("starts over when the file is replaced", async () => {
+    const file = scratch();
+    writeFileSync(file, line({ runId: "a" }) + line({ runId: "b" }));
+    const gw = gateway();
+    const a = aborter(file, gw.exec);
+    a.start();
+    writeFileSync(file, line({ runId: "c" }));
+    await a.check();
+    await a.stop();
+    expect(gw.calls.map((c) => c.params)).toEqual([{ runId: "c" }]);
+  });
+});
+
+describe("abortStatus", () => {
+  it("reads the status from the answer, or says why the call failed", () => {
+    expect(abortStatus({ stdout: JSON.stringify({ ok: true, abortedRunId: "r", status: "aborted" }), stderr: "", code: 0 })).toBe("aborted");
+    expect(abortStatus({ stdout: JSON.stringify({ result: { status: "no-active-run" } }), stderr: "", code: 0 })).toBe("no-active-run");
+    expect(abortStatus({ stdout: "", stderr: "gateway closed", code: 1 })).toBe("exit 1: gateway closed");
+  });
+});
