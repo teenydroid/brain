@@ -134,6 +134,10 @@ def parse(answer: Any) -> Json | None:
     return action
 
 
+#: hands/x's refusal while X's API credits are out (teeny_hands/x/credit.py).
+PAUSED = "x_paused"
+
+
 def _send(conversation: Mapping[str, Any], text: str, run: RunHand) -> tuple[bool, str | None]:
     messages = conversation.get("messages") or []
     body = {"conversation_id": conversation["conversation_id"], "text": text, "via": "thread"}
@@ -142,6 +146,8 @@ def _send(conversation: Mapping[str, Any], text: str, run: RunHand) -> tuple[boo
     code, out = run("x", ["dm-send"], body)
     if code == 0:
         return True, "would send (DRY_RUN)" if out.get("dry_run") else None
+    if code == 2 and out.get("rule") == PAUSED:
+        return False, PAUSED
     why = out.get("error") or out.get("reason") or out.get("rule") or f"exit {code}"
     return False, f"refused: {why}"[:NOTE_CHARS] if code == 2 else f"failed: {why}"[:NOTE_CHARS]
 
@@ -170,6 +176,14 @@ def answer(conversation: Mapping[str, Any], core: Core, run: RunHand) -> Json:
         run("x", ["dm-mark"], body)
         outcome.update(status=status, **({"note": note} if note else {}))
 
+    def wait() -> Json:
+        """X is paused: the messages stay waiting, and their next turn hears them again."""
+        nonlocal echoed
+        echoed = []
+        mark("failed", "X's API credits ran out: their thread answers when X is back")
+        outcome["paused"] = True
+        return outcome
+
     try:
         said = core("inference_agent_chat", {"agent_id": AGENT, "thread_id": f"x-dm:{cid}", "message": render(conversation)},
                     timeout=TURN_TIMEOUT_SECONDS)
@@ -185,12 +199,16 @@ def answer(conversation: Mapping[str, Any], core: Core, run: RunHand) -> Json:
         mark("passed", str(action.get("reason") or "")[:NOTE_CHARS] or None)
     elif action["action"] == "reply":
         ok, note = _send(conversation, action["text"], run)
+        if note == PAUSED:
+            return wait()
         mark("answered" if ok else "passed", note)
     else:
         text = action.get("text")
         note = None
         if isinstance(text, str) and text.strip():
             ok, note = _send(conversation, text, run)
+            if note == PAUSED:
+                return wait()  # handed over with the answer, once, when X takes it
         _handoff(conversation, action["note"])
         mark("handed", note)
     return outcome
@@ -226,6 +244,8 @@ def _run(core: Core, run: RunHand, clock: Callable[[], float]) -> Json:
         if clock() - started > START_TURNS_WITHIN_SECONDS:
             break  # the rest wait for the next run, longest waiting first
         threads.append(answer(conversation, core, run))
+        if threads[-1].get("paused"):
+            break  # X takes no DM now: the rest wait without a turn spent
     summary["threads"] = threads
     return summary
 

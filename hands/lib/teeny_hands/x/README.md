@@ -16,6 +16,7 @@ bin/act, bin/tick ──► cli.py ──► publish.py ──► guard ──�
 | `publish.py` | The one way to publish: guard, the 280 limit, the posting rules, then `DRY_RUN` or X, in that order and in one call. |
 | `posting_rules.py` | The rules persisted in `state/hands.db` (gaps, daily limits, repeats) that `publish` applies after the guard. |
 | `client.py` | The X v2 transport, its two ways of authenticating, the reads and the raw writes. |
+| `credit.py` | The pause after X answers 402 (API credits out): calls are refused with the time of the next try, one probe at a time checks, and a success ends it. |
 | `oauth.py` | OAuth 1.0a request signing for user-context calls. |
 | `model.py` | The plain JSON shapes the hand returns, built from X's snake_case answers. |
 | `cache.py` | A read-through cache in front of the API (`x_cache` table). |

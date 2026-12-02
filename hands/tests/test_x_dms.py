@@ -137,6 +137,17 @@ class XDmsTest(unittest.TestCase):
         mark = hands.verbs("dm-mark")[0]
         self.assertEqual((mark["status"], mark["note"]), ("passed", "refused: held"))
 
+    def test_a_paused_x_fails_the_message_for_later_once_and_stops_the_run(self):
+        for said in ({"action": "reply", "text": "gm"}, {"action": "handoff", "note": "a cake", "text": "let me check"}):
+            hands = Hands([conversation(elsewhere=(4,)), conversation("300-100", ("e9",))],
+                          send=(2, {"refused": "X's API credits ran out", "rule": "x_paused"}))
+            core = Core(said)
+            x_dms.main(core, hands)
+            [mark] = hands.verbs("dm-mark")
+            self.assertEqual((mark["status"], mark["echoed"]), ("failed", []))
+            self.assertEqual(len(core.calls), 1)
+            self.assertEqual([s for s in stimuli.pending() if s["kind"] == "dm-handoff"], [])
+
     def test_without_keys_nothing_runs(self):
         (self.root / "secrets" / "xchat.env").unlink()
         hands = Hands()

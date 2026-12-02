@@ -1791,6 +1791,20 @@ class TickTest(unittest.TestCase):
         writers = Path(str(self.hands_log) + ".writer").read_text().splitlines()
         self.assertIn("moltbook mind", writers)
 
+    def test_a_reply_and_a_post_stopped_by_the_credit_pause_go_out_by_themselves_hours_later(self):
+        paused = self.paced(900, rule="x_paused")
+        os.environ["FAKE_REFUSALS_X"] = json.dumps([paused] * 4)
+        stimuli.add("x", "mention", "111", "gm")
+        self.answer({"thought": "", "intents": [{"do": "reply_x", "to": "111", "text": "gm"},
+                                                {"do": "post_x", "text": "a thing I made"}]},
+                    {"thought": "", "intents": []})
+        self.assertEqual([r["status"] for r in self.tick()["results"]], ["deferred", "deferred"])
+        self.at(7200)  # past the hour a paced reply is kept
+        self.assertEqual([r["status"] for r in self.tick()["resumed"]], ["deferred", "deferred"])
+        self.at(9000)
+        self.assertEqual([r["status"] for r in self.tick()["resumed"]], ["done", "done"])
+        self.assertIn("credits had run out, it went out by itself", self.chats()[-1]["message"])
+
     def test_a_deferred_reply_still_paced_after_an_hour_goes_back_to_the_mind(self):
         os.environ["FAKE_REFUSALS_X"] = json.dumps([self.paced(600), self.paced(600), self.paced(600)])
         stimuli.add("x", "mention", "111", "gm")
