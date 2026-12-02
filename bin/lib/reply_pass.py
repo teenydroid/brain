@@ -193,9 +193,18 @@ def build() -> str:
     except Exception as exc:  # fail open: the operator's notes still go in
         print(f"reply-queue: {exc}", file=sys.stderr)
         inbox, waiting = "", None
+    # An ask's note moved to done/ with no outcome recorded goes back to the
+    # inbox: only bin/teeny request (or a pull request naming it) settles it.
+    try:
+        from teeny_hands import requests as build_requests
+
+        reopened = build_requests.reopen_done()
+    except Exception as exc:  # fail open, like the rest of the block
+        print(f"reply-queue: asks: {exc}", file=sys.stderr)
+        reopened = []
     # With the inbox unread, how much waits is unknown: no digest, which
     # would call the wake quiet, and no new record of the wake either.
-    digest = wake_digest.build(owed=len(notes) + waiting) if waiting is not None else ""
+    digest = wake_digest.build(owed=len(notes) + waiting, reopened=reopened) if waiting is not None else ""
     return "\n\n".join(part for part in (operator, digest, inbox) if part)
 
 

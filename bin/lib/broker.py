@@ -130,6 +130,7 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -144,7 +145,7 @@ CODE = LIB.parents[1]
 sys.path.insert(0, str(CODE / "hands" / "lib"))
 sys.path.insert(0, str(LIB))
 
-from teeny_hands import hand  # noqa: E402
+from teeny_hands import hand, requests  # noqa: E402
 from teeny_hands.build import diaryclone, mindclone  # noqa: E402
 
 import cron_policy  # noqa: E402
@@ -705,7 +706,10 @@ def drop_wake(body: Json, entry: Json) -> Json:
 # change itself (the guard, the frozen paths, the secret scan, the size, the
 # hostile tree); the broker adds the day's count, which is its own.
 
-PR_FIELDS = ("branch", "title", "body", "pr")
+PR_FIELDS = ("branch", "title", "body", "pr", "request")
+#: The line a pull request names its ask with (teeny_hands.requests): read by
+#: people; the babysitter reads the ledger's `pr`, never the body.
+ASK_LINE = "Ledger ask: {id} (build_requests)"
 #: The most MIND_PRS_PER_DAY may be set to.
 MAX_PRS_PER_DAY = 12
 #: Pushes to one open pull request a UTC day (MIND_PR_UPDATES_PER_PR): enough
@@ -844,14 +848,87 @@ def pr(body: Json, entry: Json) -> Json:
         if kind == "update":
             checked["day"] = _update_allowance(number, updates)
 
-    out = _clone_call(lambda: mindclone.ship(body.get("branch"), body.get("title"), body.get("body"), allow=allow,
-                                             pr=body.get("pr")))
+    asked = _asked(body.get("request"))
+    text = body.get("body")
+    if asked is not None and isinstance(text, str):
+        text = text.rstrip() + "\n\n" + ASK_LINE.format(id=asked)
+    try:
+        out = mindclone.ship(body.get("branch"), body.get("title"), text, allow=allow, pr=body.get("pr"))
+    except hand.Refused as exc:
+        if asked is not None and exc.detail.get("rule") == "frozen" and not hand.dry_run():
+            # Only a person can land a frozen path: the ask waits on one. A
+            # ledger that cannot be written never hides the refusal.
+            try:
+                requests.outcome(asked, "needs_person", f"teeny pr was refused: {exc.reason}"[:500], by="broker")
+            except (hand.HandError, hand.Refused, OSError, sqlite3.Error) as err:
+                print(f"broker: ask {asked} not marked needs_person: {err}", file=sys.stderr)
+        raise Refused(exc.reason) from None
     if not out.get("dry_run"):
         if out.get("updated"):
             _count_update(out["number"], checked.get("day"))
         else:
             _count_pr(frozen=bool(out.get("frozen")))
+        out["request"] = _in_pr(asked, out, body)
     return {"status": "ok", **out}
+
+
+def _asked(value: Any) -> int | None:
+    """The ask a pull request names: an id in the ledger with no final
+    outcome; refused before anything is pushed otherwise."""
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise Refused('"request" is the id of the ask it answers (the `request:` line of its note)')
+    try:
+        got = requests.get(value)["request"]
+    except hand.Refused:
+        raise Refused(f"no ask {value} in the ledger (hands/requests list)") from None
+    if got["status"] in requests.FINAL:
+        raise Refused(f"ask {value} is already {got['status']}; a pull request cannot answer it again")
+    return value
+
+
+def _in_pr(asked: int | None, out: Json, body: Json) -> Json | None:
+    """The ask the pull request answers, now in_pr; a new pull request that
+    names none is recorded as the mind's own ask, so its end is heard too.
+    A ledger that cannot be written never fails the push already made."""
+    number = out.get("number")
+    if not isinstance(number, int):
+        return None
+    try:
+        if asked is None:
+            if out.get("updated"):
+                return None
+            title = body.get("title") if isinstance(body.get("title"), str) else ""
+            asked = requests.ask("mind", f"pr:{number}", "mind", title)
+        return requests.outcome(asked, "in_pr", f"opened as pull request #{number}", pr=number, by="broker")
+    except (hand.HandError, hand.Refused, OSError, sqlite3.Error) as exc:
+        print(f"broker: ask {asked} not marked in_pr: {exc}", file=sys.stderr)
+        return None
+
+
+def request(body: Json, entry: Json) -> Json:
+    """What became of an ask (teeny_hands.requests.outcome, as the mind):
+    moves its note to done/ and tells whoever asked. An in_pr names a pull
+    request of the mind's own."""
+    entry["verb"] = "request"
+    entry["intent"] = _clipped(body)
+    shape = ('an outcome is {"id": N, "outcome": "declined|needs_person|in_pr|shipped|failed", "why": "...", '
+             '"pr"?: N}')
+    _fields(body, ("id", "outcome", "why", "pr"), ("id", "outcome", "why"), shape)
+    if body.get("outcome") == "in_pr":
+        number = body.get("pr")
+        if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+            raise Refused('in_pr needs "pr", the number of your open pull request')
+        _clone_call(lambda: mindclone.own_open_pr(number))
+    try:
+        got = requests.outcome(body["id"], body["outcome"], body["why"], body.get("pr"))
+        # The broker's own `status` is ok; the ask's is its outcome.
+        return {"status": "ok", **{("outcome" if k == "status" else k): v for k, v in got.items()}}
+    except hand.Refused as exc:
+        raise Refused(exc.reason) from None
+    except hand.HandError as exc:
+        raise Refused(f"{exc}; {shape}") from None
 
 
 def repo(body: Json, entry: Json) -> Json:
@@ -1421,6 +1498,7 @@ PATHS: dict[str, Callable[[Json, Json], Json]] = {
     "/pr": pr,
     "/repo": repo,
     "/close-pr": close_pr,
+    "/request": request,
     "/diary": diary,
     "/diary-commit": diary_commit,
     "/reviews": reviews,

@@ -17,7 +17,7 @@ small enough to read, and say in the body what you expect it to do.
 
 - Git does not work inside `repo/`: its git directory is kept outside your home. Do not `git init` there, and leave no `.git` and no links in it. To throw your edits away, delete `repo/` and run `bin/teeny repo`.
 - `evals/frozen.txt` lists what you can never change; a change that touches one of those paths is refused, naming it.
-- A change to anything not frozen can merge by itself, a hand or the site too. Dependencies, anything at the top of `hands/lib/` beside `teeny_hands/`, and what a bad deploy just touched wait for your operator.
+- A change under `brain/`, `docs/` and `home/` can merge by itself. Anything else that is not frozen (a hand, a hand's tests, the site) runs outside your jail with every key in reach, so your babysitter still fixes and answers on it, but it waits for your operator to approve it. So do dependencies, anything at the top of `hands/lib/` beside `teeny_hands/`, and what a bad deploy just touched.
 - At most 100 files and 3,000 lines a change.
 - A pull request that is open is not a change that is live: look at it next wake. The babysitter may have pushed to it since: take its head again before you revise it.
 

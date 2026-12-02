@@ -1079,6 +1079,20 @@ def wants_on() -> bool:
     return _read_env(secrets_dir() / "evolve.env").get("WANTS", "0").strip() == "1"
 
 
+def frozen_drafts_on() -> bool:
+    """Whether the mind's `teeny pr` would open the draft a frozen fix needs:
+    MIND_FROZEN_PRS_PER_DAY in secrets/teeny.env, as the broker reads it (a
+    whole number clamped to 0..3, the default 1, a typo the default; the
+    environment is not read). At 0 the route is off, so a frozen fix goes to
+    a public issue as before, never to the mind for a draft the broker
+    would refuse."""
+    raw = _read_env(secrets_dir() / "teeny.env").get("MIND_FROZEN_PRS_PER_DAY", "").strip()
+    try:
+        return max(0, min(int(raw) if raw else 1, 3)) > 0
+    except ValueError:
+        return True
+
+
 def routed_log() -> Path:
     """The public issues filed for routed findings, one per family."""
     return evolve_dir() / "routed.jsonl"
@@ -1091,7 +1105,7 @@ def finding_routes(entries: Mapping[str, Json], findings: list[Any], cfg: "Confi
     cooloff = cfg["EVOLVE_SKIP_COOLOFF_DAYS"]
     routed = [f for f in findings if standing(entries, f, cooloff).state == "routed"]
     return evolve_route.routes(entries, routed, cfg["EVOLVE_ROUTE_AFTER"], outcome_horizons(cfg), CODE,
-                               frozen_to_mind=wants_on())
+                               frozen_to_mind=wants_on() and frozen_drafts_on())
 
 
 def route_findings(cfg: "Config", entries: Mapping[str, Json], findings: list[Any],
@@ -5464,7 +5478,7 @@ def frozen_to_mind(cand: Mapping[str, Any]) -> bool:
     mind as a want (bin/wants, kind `frozen`) rather than to an issue: the
     wants lane on, and its `where` naming paths none of which is in the
     fence or Moltbook's code."""
-    return wants_on() and not evolve_route.names_fence(str((cand.get("skip") or {}).get("where") or ""))
+    return wants_on() and frozen_drafts_on() and not evolve_route.names_fence(str((cand.get("skip") or {}).get("where") or ""))
 
 
 def frozen_issue(cfg: Config, cand: Mapping[str, Any], where: str, note: str, publisher: "Publisher | None") -> Json:

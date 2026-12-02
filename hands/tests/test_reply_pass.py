@@ -180,3 +180,25 @@ class XRepliesOwnX(Scratch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AskNotesNeedAnOutcome(Scratch):
+    def test_a_note_moved_to_done_with_no_outcome_is_back_before_the_digest_reads_the_inbox(self):
+        from teeny_hands import requests
+
+        requests.record("x:mentions", "9", "fren", "can you build me a bot?")
+        inbox = Path(self.tmp.name) / "state" / "home" / "notes" / "inbox"
+        (note,) = inbox.glob("request-*.md")
+        (inbox / "done").mkdir()
+        note.rename(inbox / "done" / note.name)
+        text = reply_pass.build()
+        self.assertTrue((inbox / note.name).is_file())
+        self.assertIn("moved back to notes/inbox/", text)
+
+    def test_a_failing_gate_leaves_the_rest_of_the_block(self):
+        from unittest import mock
+        from teeny_hands import requests
+
+        with mock.patch.object(requests, "reopen_done", side_effect=RuntimeError("locked")):
+            text = reply_pass.build()
+        self.assertIn("[since your last wake]", text)

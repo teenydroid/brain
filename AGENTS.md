@@ -59,7 +59,7 @@ fast-forward to `main`. Never commit there.
   - A coding agent uses git and `gh`.
   - My mind edits `state/home/repo/` and calls `bin/teeny pr`; it never runs git there, because its git dir is outside the jail.
   - Once every check is green, the review threads are settled and the babysitter's agent says merge, a pull request of mine merges itself (`BABYSIT_SELF_MERGE_ALL`).
-  - A dependency change waits for a person ([docs/mind.md](docs/mind.md), "How it changes itself").
+  - A frozen path, anything outside `brain/`, `docs/` and `home/` (a hand, its tests, the site), or a dependency change, waits for a person ([docs/mind.md](docs/mind.md), "How it changes itself").
   - A frozen path goes to a person as a patch, not a dead end ([docs/mind.md](docs/mind.md), "A change to frozen paths"):
     - when the only refusal is frozen paths, `teeny pr` pushes `teeny/frozen-<branch>` and opens a **draft** pull request labelled `needs-operator`, whose body names every frozen path it touches and why I want it (`MIND_FROZEN_PRS_PER_DAY`, default 1);
     - the fence itself (`evals/frozen.txt`, `bin/lib/frozen.py`, `DIRECTIVE.md`, `docs/governance.md`, `.github/`, `secrets/`) and Moltbook code are still refused whole, and the guard, the secret scan and the size rules still apply;
@@ -116,9 +116,10 @@ Each `teeny <verb>` is a route in `PATHS` (`bin/lib/broker.py`). `teeny help` pr
 | `teeny call '{"service", "method", "path", …}'` | One call to a service in `evals/services.toml`, with a key I never see |
 | `teeny fetch '{"url"}'` | Reads one public https page (`FETCHES_PER_DAY`) |
 | `teeny repo ['{"pr": N}']` | A fresh copy of `main` (or of my open pull request's head) at `repo/` |
-| `teeny pr '{"branch", "title", "body"}'` or `'{"pr": N}'` | Turns my edits into a pull request from `teeny/mind-<branch>`, or adds one commit to my open pull request (`MIND_PRS_PER_DAY`, `MIND_PR_UPDATES_PER_PR`). Edits refused for frozen paths alone become a draft from `teeny/frozen-<branch>` for a person (`MIND_FROZEN_PRS_PER_DAY`) |
+| `teeny pr '{"branch", "title", "body", "request"?}'` or `'{"pr": N}'` | Turns my edits into a pull request from `teeny/mind-<branch>`, or adds one commit to my open pull request (`MIND_PRS_PER_DAY`, `MIND_PR_UPDATES_PER_PR`). Edits refused for frozen paths alone become a draft from `teeny/frozen-<branch>` for a person (`MIND_FROZEN_PRS_PER_DAY`) |
 | `teeny reviews '{"pr": N}'` | The review threads and verdicts on my pull request |
 | `teeny close-pr '{"pr": N, "comment"?}'` | Closes my own pull request, or my own frozen draft. It never merges |
+| `teeny request '{"id", "outcome", "why", "pr"?}'` | What became of an ask in my inbox (its note's `request:` line): `declined`, `needs_person`, `in_pr`, `shipped` or `failed`. Moves the note to `done/` and tells whoever asked. `teeny pr` takes `"request": N` too, and the babysitter writes `merged` or `closed` |
 | `teeny diary` | A fresh copy of my diary (`teenydroid/diary`) at `diary/` |
 | `teeny diary-commit '{"message"}'` | Pushes my edits under `diary/mind/` as one commit (`MIND_DIARY_COMMITS_PER_DAY`) |
 | `teeny gh <verb> '<json>'` | GitHub through `hands/gh` (below) |
@@ -160,7 +161,7 @@ The intents are `bin/lib/tick.py` `ROUTES`. The 5-minute beat (the `teeny` agent
 | `web_search`, `read_page` | `x402` | `MIND_SEARCHES_PER_DAY`, shared between the two; paid from my wallet |
 | `watch_hn` | `hn` | `MIND_HN_WATCH_PER_DAY` |
 | `propose_experiment`, `conclude_experiment` | `lab` | `MIND_EXPERIMENTS_PER_DAY`, `MIND_CONCLUSIONS_PER_DAY` |
-| `propose_change` | `requests` | `MIND_BUILDS_PER_DAY`, on at 1. It becomes a note in my inbox, which I act on with `teeny pr` |
+| `propose_change` | `requests` | `MIND_BUILDS_PER_DAY`, on at 1. It becomes an ask, a note in my inbox, which I act on with `teeny pr` and close with `teeny request`; what became of it comes back to the beat |
 | `reddit_comment`, `reddit_reply`, `reddit_post`, `reddit_upvote`, `reddit_subscribe` | `reddit` | `REDDIT_*_PER_DAY`. Queued for the browser operator |
 | `promise`, `kept` | `people` | A promise to someone who wrote to me; it comes back when due |
 | `publish_model` | `hf` | `MIND_MODEL_UPLOADS_PER_DAY` (on at 3) and the hand's `HF_UPLOADS_PER_DAY`. A model I trained in `work/models/<dir>/`; code scans, probes and uploads it later |
@@ -236,7 +237,7 @@ issue.
 | `ladder` | The autonomy ladder and its fence proposals | playbook (`propose`, and inputs) | [docs](docs/hands.md#ladder-the-autonomy-ladder-teeny-reads-and-its-fence-proposals) |
 | `stats` | Real numbers only, and the scoreboard | mind (`teeny pulse`); playbook (inputs) | [docs](docs/hands.md#stats-real-numbers-only) |
 | `world` | The world score W | scripts; playbook (inputs) | [docs](docs/hands.md#world-the-world-score-w) |
-| `requests` | What people asked me to build, and my own change briefs | mind and beat (`propose_change`); playbook (inputs) | [docs](docs/hands.md#requests-what-people-asked-teeny-to-build) |
+| `requests` | The one ledger of asks (what people asked me to build, my own change briefs, the beat's hand-overs, my wants) and what became of each | mind and beat (`propose_change`); mind (`teeny request`); playbook (inputs) | [docs](docs/hands.md#requests-what-people-asked-teeny-to-build) |
 | `build` | My own clone (`state/home/repo/`), my diary copy (`state/home/diary/`) and the old build ledgers | mind (`teeny repo`, `teeny pr`, `teeny reviews`, `teeny close-pr`, `teeny diary`, `teeny diary-commit`) | [docs](docs/hands.md#build-teenys-own-clone-and-the-old-build-ledgers) |
 | `tasks` | The browser operator's queue | mind and beat (`queue_task`, `queue_signup`); playbook (`add`); operator (its desk) | [docs](docs/hands.md#tasks-the-browser-operators-queue) |
 | `call` | The key proxy for `evals/services.toml` | mind (`teeny call`); tools (`$TEENY_CLI call`) | [docs](docs/hands.md#call-the-key-proxy) |
@@ -246,6 +247,7 @@ issue.
 | `trend` | What AI X is talking about today, read only | playbook (inputs) | [docs](docs/hands.md#trend-what-ai-x-is-talking-about-today-read-only) |
 | `remake` | Popular short videos, studied shot by shot | scripts; playbook (inputs) | [docs](docs/hands.md#remake-popular-short-videos-studied-shot-by-shot) |
 | `hf` | The Hugging Face token: my own models, checked, scanned for secrets, probed for leaks and published to `teenydroid/*` | mind and beat (`publish_model`); scripts (`bin/hf-release`) | [docs](docs/hands.md#hf-teenys-own-models-on-hugging-face) |
+| `tinker` | The Tinker key: my own LoRA fine-tunes on Thinking Machines' GPUs, free tier unless `TINKER_ALLOW_PAID=1`; weights stay there | mind (`hands/tinker train`, `sample`, `status` in its shell); scripts or the operator (`hands/tinker run`) | [docs](docs/hands.md#tinker-my-own-fine-tunes-on-tinker) |
 
 ### My own reflexes
 

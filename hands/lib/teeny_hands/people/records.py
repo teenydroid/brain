@@ -148,16 +148,24 @@ def _messages(conn: sqlite3.Connection, surface: str, who: str) -> list[sqlite3.
 
 def _requests(conn: sqlite3.Connection, surface: str, who: str) -> list[Json]:
     try:
+        from .. import requests
+
+        requests._migrate(conn)
         rows = conn.execute(
-            "SELECT id, source, author, text, status, created_at FROM build_requests"
+            "SELECT id, source, author, text, status, note, pr, created_at FROM build_requests"
             " WHERE status != 'skipped' AND author IS NOT NULL ORDER BY created_at"
         ).fetchall()
     except sqlite3.OperationalError:
         return []
     rows = [r for r in rows if key(r["author"]) == who]
     # A request's source is "<surface>:<channel>" (x:mentions, mail:inbox).
+    # Its outcome, once there is one, is what Teeny may tell them became of
+    # it (teeny_hands.requests.outcome): the status in words and why.
     return [
-        {"id": r["id"], "asked": _clip(r["text"], REQUEST_CHARS), "status": r["status"], "at": _day(r["created_at"])}
+        {"id": r["id"], "asked": _clip(r["text"], REQUEST_CHARS), "status": r["status"], "at": _day(r["created_at"]),
+         **({"outcome": requests.said(r["status"], r["pr"]), "why": _clip(r["note"] or "", REQUEST_CHARS)}
+            if r["status"] in requests.OUTCOMES else {}),
+         **({"pr": r["pr"]} if r["pr"] else {})}
         for r in rows
         if str(r["source"]).split(":", 1)[0] == surface
     ]

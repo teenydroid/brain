@@ -310,8 +310,10 @@ def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
     whose last label runs straight on into `_`, `(` or `[` is code written in
     prose: `path.stat.st_mtime`, `m.start(`, `rows.first[0]`. GitHub never
     linkifies a bare name, and a host cannot hold an underscore, a call or an
-    index. Anything with a scheme or a www is a link wherever it sits, code or
-    not."""
+    index. There a bare name with a path is a link only when its tld is one
+    people get links on, as a bare name without one always was: `.github/x`
+    and `.keep/y` are files, `evil.com/x` is still a link. Anything with a
+    scheme or a www is a link wherever it sits, code or not."""
     found = []
     plain = deobfuscate(text)
     code = code_spans(plain) if code_is_code else []
@@ -329,8 +331,10 @@ def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
             host = re.split(r"[/:?#]", raw)[0]
             tld = host.rsplit(".", 1)[-1].lower()
             # With a path, a made-up tld is still worth stripping: it costs a
-            # word and it cannot be tapped anyway.
-            if "/" not in raw and tld not in LINKABLE_TLDS:
+            # word and it cannot be tapped anyway. Not on GitHub, where a cut
+            # refuses the whole draft and a path after a made-up tld is a file:
+            # `.github/workflows`, `.keep/snap`, `outer.rows/outer.status`.
+            if tld not in LINKABLE_TLDS and ("/" not in raw or code_is_code):
                 continue
         absolute = raw if _has_scheme(raw) else f"https://{raw}"
         found.append(FoundLink(raw, parse_url(absolute)))

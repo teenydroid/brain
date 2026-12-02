@@ -1331,8 +1331,11 @@ class TickTest(unittest.TestCase):
         self.assertIn("at most 1 today", message)
         # The next beat hears where it went: the mind's inbox, for the mind to decide.
         [done, _] = self.outcomes()
-        self.assertIn("your propose_change on elsewhere/x: done", done["text"])
+        # Filed is not made: it says so, and that the outcome comes back later.
+        self.assertIn("your propose_change on elsewhere/x: filed, not made", done["text"])
+        self.assertNotIn(": done", done["text"])
         self.assertIn("a note in the agentic mind's inbox (notes/inbox/self-20260914T070000Z-0a1b2c3d.md)", done["text"])
+        self.assertIn("comes back to you here", done["text"])
         self.assertIn("decides", done["text"])
         for gone in ("builder", "pick-request", "build request"):
             self.assertNotIn(gone, done["text"])
@@ -1428,7 +1431,8 @@ class TickTest(unittest.TestCase):
 
     def test_propose_change_through_the_real_requests_hand(self):
         """hands/requests self writes the guard's words into the mind's inbox
-        as self-<stamp>.md; nothing goes into the build ledger."""
+        as self-<stamp>.md, each an ask in the ledger (source self) whose id
+        the note carries, so its outcome can come back."""
         os.environ["TEENY_HANDS"] = str(REPO / "hands")
         (self.root / "deploy").symlink_to(REPO / "deploy")
         self.caps(MIND_BUILDS_PER_DAY=2, SAFETY_JUDGE=0, GITHUB_USER="teenydroid")
@@ -1443,10 +1447,13 @@ class TickTest(unittest.TestCase):
         self.assertIn("> " + self.CHANGE["text"], text)
         import sqlite3
         conn = sqlite3.connect(self.root / "state" / "hands.db")
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if "build_requests" in tables:
-            self.assertEqual(conn.execute("SELECT count(*) FROM build_requests").fetchone()[0], 0)
+        rows = conn.execute("SELECT id, source, author, status FROM build_requests ORDER BY id").fetchall()
         conn.close()
+        self.assertEqual([(r[1], r[2], r[3]) for r in rows], [("self", "tick", "pending")] * 2)
+        self.assertIn(f"\nrequest: {rows[0][0]}\n", text)
+        # The beat hears the ask's id, and that nothing is made yet.
+        hand_said = [json.loads(o["payload"]) for o in self.outcomes()]
+        self.assertEqual([h["request"] for h in hand_said], [rows[0][0], rows[1][0]])
 
     def test_every_beat_shows_the_scoreboard(self):
         from teeny_hands.lab import ledger
@@ -2247,7 +2254,9 @@ class TickTest(unittest.TestCase):
         path = Path(out["note"])
         self.assertEqual(path.parent, self.root / "state" / "home" / "notes" / "inbox")
         self.assertTrue(path.name.startswith("tick-"))
-        self.assertLessEqual(len(path.read_text()), 2400)
+        # The note, its header and the line on how to record its outcome.
+        self.assertLessEqual(len(path.read_text()), 2800)
+        self.assertIn(f"\nrequest: {out['request']}\n", path.read_text())
 
     def test_a_link_planted_in_the_minds_inbox_is_never_written_through(self):
         # The agentic mind can write its own home. A beat runs outside any

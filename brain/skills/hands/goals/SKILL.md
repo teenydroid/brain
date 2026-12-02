@@ -24,7 +24,7 @@ Run it from the repository root with your shell (exec) tool: `hands/goals <verb>
 - Acting (side effects in the world, each goes through the guard and the caps): propose [--source S]
 - Job (writes state or calls the core): check
 - Operator only (never call): none
-- Read only: list [--status S] [--limit N]; rank; annecs
+- Read only: list [--status S] [--limit N]; rank; annecs; room
 
 ## Verbs
 
@@ -35,10 +35,11 @@ Run it from the repository root with your shell (exec) tool: `hands/goals <verb>
 | `list [--status S] [--limit N]` | R | The goals, newest first, with `open` and `max_open`. |
 | `rank` | R | The open goals by score, every family's numbers, `new_family` (what an untried family scores) and `world` (W and J from `hands/world report` when that hand is there, else `available: false`). |
 | `annecs` | R | ANNECS, the goals it counts, and the archive. |
+| `room` | R | How many goals the daily `goals` playbook may still set: `open`, `target` (3), `room` and `income_open`, while fewer than 3 are open; at 3 or more only a `why`, which `bin/act` reads as an empty required input and skips the run before the model turn. |
 
 Kinds: R = read: no side effect beyond its read cache; A = acting: posts, sends, pays or opens something in the world; O = operator-only: the operator runs it, never you; J = job: writes state or calls the core, says nothing to anyone; scheduled jobs run it, you do not.
 
-Verbs named in the hand's source: `annecs`, `check`, `list`, `propose`, `rank`.
+Verbs named in the hand's source: `annecs`, `check`, `list`, `propose`, `rank`, `room`.
 
 Flags named in the hand's source: `--limit`, `--source`, `--status`.
 

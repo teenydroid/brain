@@ -261,6 +261,23 @@ class CodeGoesToCode(Box):
         with unittest.mock.patch.object(wants, "run_hand", return_value=(0, {"ok": True, "text": want.body})):
             self.assertEqual(wants.file_one(wants.load_settings())["skipped"], "a want was filed today")
 
+    def test_with_drafts_off_a_frozen_skip_still_opens_its_issue_though_wants_is_on(self):
+        # MIND_FROZEN_PRS_PER_DAY=0: the broker would refuse the draft, so
+        # the public issue stays, and nothing goes to the mind to be refused.
+        (self.root / "secrets" / "teeny.env").write_text("DRY_RUN=0\nMIND_FROZEN_PRS_PER_DAY=0\n")
+        self.assertEqual(len(self.frozen_skip("hands/lib/teeny_hands/x/actions.py")), 1)
+        self.assertNotIn("to", self.entries()["g1c1"]["skip"])
+        self.assertEqual(wants.frozen_wants(), [])
+
+    def test_a_frozen_skip_a_newer_candidate_superseded_is_not_a_want(self):
+        self.frozen_skip("hands/lib/teeny_hands/x/actions.py")
+        self.assertEqual([w.id for w in wants.frozen_wants()], ["w:z:m36"])
+        # A later candidate of the same learning (one that opened a pull
+        # request, say) replaces the old skip as the learning's latest.
+        evolve.record({"id": "g2c1", "verdict": "rejected", "learning": self.entries()["g1c1"]["learning"],
+                       "at": evolve.iso(evolve.now())})
+        self.assertEqual(wants.frozen_wants(), [])
+
     def test_a_frozen_skip_naming_the_fence_still_opens_an_issue(self):
         self.assertEqual(len(self.frozen_skip("bin/lib/frozen.py and evals/frozen.txt")), 1)
         self.assertNotIn("to", self.entries()["g1c1"]["skip"])

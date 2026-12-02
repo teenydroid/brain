@@ -169,7 +169,7 @@ to a person as a patch:
 
 `frozen.FENCE` is hard-coded in `bin/lib/frozen.py`, not read from
 `evals/frozen.txt`: the list is what it protects. Without the wants lane
-(`WANTS=0`), or when a skip names the fence, Moltbook's code or no path at
+(`WANTS=0`), with the draft route off (`MIND_FROZEN_PRS_PER_DAY=0`), or when a skip names the fence, Moltbook's code or no path at
 all, bin/evolve files its public issue as before. The operator decided on
 the frozen list (docs/governance.md); this route only lets me propose a
 change to it, and only a person merges one.
@@ -211,6 +211,13 @@ automatically. Three things write one:
   ingest`, the Moltbook helpdesk): `request-<source>-<id>.md`, the asker's
   words quoted and marked as data.
 
+Each is an ask in `build_requests` (sources `self`, `wants` and the channel's),
+and its note carries the ask's id. What became of it is written by code: the
+mind's `bin/teeny request`, `bin/teeny pr` naming it, the babysitter when the
+pull request merges or is closed (docs/mind.md, "How it changes itself"), and
+it is told back to whoever asked. `bin/wants` reads a want's standing from its
+ask's outcome.
+
 ```
 beat       every 5 m   propose_change ─► guard, cap ─► hands/requests self ─► inbox/self-<stamp>.md
 wants      09:00 UTC   bin/wants run ─► scores merged features, files one want ─► inbox/want-<id>.md
@@ -218,7 +225,9 @@ requests   as they come build_requests row ─► inbox/request-<source>-<id>.md
 mind       its wake    reads its inbox and decides ─► broker /repo, /pr ─► guard ─► frozen list
                                                        ─► secret scan ─► teeny/mind-<name> PR
                                                        (frozen paths only: a teeny/frozen-<name> draft)
+                       or records an outcome ─► broker /request ─► build_requests ─► asker told
 GitHub                 CI `frozen` job ─► merged under docs/governance.md's rules, or closed
+babysitter             the PR ended ─► its ask merged | closed (the closer's reason) ─► asker told
 ```
 
 ## Teeny's own clone (built)

@@ -74,8 +74,12 @@ def jaccard(a: Iterable[str], b: Iterable[str]) -> float:
 
 
 def subject(kind: str, params: Mapping[str, Any]) -> str:
-    """The check without its threshold: what it measures."""
+    """The check without its threshold: what it measures. A `pr_merged`
+    check with no author measures GITHUB_USER's pull requests, so it reads
+    as that author, the same as one that names it."""
     spec = checks.KINDS[kind]
+    if kind == "pr_merged" and not params.get("author"):
+        params = {**params, "author": checks.github_user()}
     rest = {k: (v.lower() if isinstance(v, str) else v) for k, v in params.items() if k != spec.threshold}
     return kind + json.dumps(rest, sort_keys=True)
 
@@ -88,6 +92,15 @@ def same_check(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
         return True
     x, y = float(a["params"][key]), float(b["params"][key])
     return max(x, y) / min(x, y) <= DUPLICATE_THRESHOLD_RATIO
+
+
+def same_target(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """The same check at the same target: what it measures and its threshold
+    both equal (a kind with no threshold: what it measures)."""
+    if subject(a["check_kind"], a["params"]) != subject(b["check_kind"], b["params"]):
+        return False
+    key = checks.KINDS[a["check_kind"]].threshold
+    return key is None or float(a["params"][key]) == float(b["params"][key])
 
 
 def near_duplicate(goal: Mapping[str, Any], other: Mapping[str, Any]) -> bool:

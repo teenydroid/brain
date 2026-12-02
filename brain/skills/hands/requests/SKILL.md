@@ -23,18 +23,22 @@ Run it from the repository root with your shell (exec) tool: `hands/requests <ve
 
 - Acting (side effects in the world, each goes through the guard and the caps): pick; skip; self; vote-open
 - Job (writes state or calls the core): none
-- Operator only (never call): reset ID [--note T]
-- Read only: list [--status S] [--max N]; get ID; prices; vote
+- Operator only (never call): outcome; sweep [--days N]; tell-owed; reset ID [--note T]
+- Read only: list [--status S] [--max N]; get ID; waiting [--days N]; prices; vote
 
 ## Verbs
 
 | Verb | Kind | What it does |
 |---|---|---|
-| `list [--status S] [--max N]` | R | The requests, newest first (20), optionally one status: `pending`, `picked`, `skipped`, `shipped`, `failed`. |
+| `list [--status S] [--max N]` | R | The requests, newest first (20), optionally one status: `pending`, `picked`, `skipped`, `shipped`, `failed`, `declined`, `needs_person`, `in_pr`, `merged`, `closed`. |
 | `get ID` | R | One request and its ledger (`build_request_events`: when, which verb, the status it moved to, the note). |
 | `pick` | A | `{id, reason}`. |
 | `skip` | A | `{id, reason}`. |
 | `self` | A | `{text}`. |
+| `outcome` | O | `{id, outcome, why, pr?}`. |
+| `waiting [--days N]` | R | The asks with no outcome recorded over N days ago (2): ids, sources and ages only. |
+| `sweep [--days N]` | O | Hands every ask with no outcome after N days (2) to the mind again, as a note carrying its id (a person's request with their words quoted, as at first; any other naming only the id). |
+| `tell-owed` | O | Tells every outcome not told yet (the inbox could not be written the first time). |
 | `reset ID [--note T]` | O | Back to `pending`, whatever it was, with the old status in the ledger. |
 | `prices` | R | What a paid build request costs and how to pay (frozen, `evals/prices.toml`). |
 | `vote` | R | The weekly vote (`teeny_hands/votes.py`): the latest one, `open` with the count so far, or its `result`; and `next_pick`, the winner `pick` must take, while it is still pending. |
@@ -42,8 +46,8 @@ Run it from the repository root with your shell (exec) tool: `hands/requests <ve
 
 Kinds: R = read: no side effect beyond its read cache; A = acting: posts, sends, pays or opens something in the world; O = operator-only: the operator runs it, never you; J = job: writes state or calls the core, says nothing to anyone; scheduled jobs run it, you do not.
 
-Verbs named in the hand's source: `get`, `list`, `pick`, `prices`, `reset`, `self`, `skip`, `vote`, `vote-open`.
+Verbs named in the hand's source: `get`, `list`, `outcome`, `pick`, `prices`, `reset`, `self`, `skip`, `sweep`, `tell-owed`, `vote`, `vote-open`, `waiting`.
 
-Flags named in the hand's source: `--max`, `--note`, `--status`.
+Flags named in the hand's source: `--days`, `--max`, `--note`, `--status`.
 
 For one verb's exact flags, run `hands/requests <verb> --help` (never put a VAR= in front of a command: the shell refuses it, and DRY_RUN is not yours to set). The full account is in docs/hands.md.

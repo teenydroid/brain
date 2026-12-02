@@ -43,8 +43,13 @@ hand's uses.
 Where a want stands comes from the ledgers, never from the page:
 
   open       nothing filed for this text, or a build that failed with tries left
-  handed     a note for the agentic mind was written for this text: the mind
-             decides. Held until the text materially changes
+  handed     a note for the agentic mind was written for this text, and its
+             ask (teeny_hands.requests, source `wants`) has no outcome yet:
+             the mind decides. Held until the text materially changes or an
+             outcome is recorded. An ask in a pull request is in flight; one
+             merged or shipped is merged; one declined or closed is declined;
+             one that needs a person gave up; one that failed is open again
+             while tries are left
   in-flight  (a builder filing) its request is waiting, its build is running,
              or its pull request is open. A pull request GitHub cannot be
              asked about is in flight
@@ -81,7 +86,7 @@ import evolve_findings  # noqa: E402
 import evolve_outcomes as eo  # noqa: E402
 import evolve_route  # noqa: E402
 import wants_rules  # noqa: E402
-from teeny_hands import hand, mind_home, stimuli  # noqa: E402
+from teeny_hands import hand, mind_home, requests, stimuli  # noqa: E402
 
 Json = dict[str, Any]
 
@@ -216,15 +221,22 @@ def frozen_wants(start: int = 0) -> list[Want]:
     path and sent to the mind (`skip.to == "mind"`, evolve.frozen_to_mind),
     the latest candidate of each. Its text is the learning's and the path's,
     scrubbed: a new skip of the same text is the same want."""
+    if not evolve.frozen_drafts_on():
+        return []  # the broker would refuse the draft (MIND_FROZEN_PRS_PER_DAY=0)
     latest: dict[str, Json] = {}
     for entry in evolve.archive().values():
-        skip, learning = entry.get("skip"), entry.get("learning")
-        if (entry.get("verdict") == "skipped" and isinstance(skip, dict) and skip.get("why") == "frozen"
-                and skip.get("to") == "mind" and isinstance(learning, dict) and learning.get("id")):
+        learning = entry.get("learning")
+        if isinstance(learning, dict) and learning.get("id"):
+            # The newest candidate of each learning, whatever it came to: a
+            # later one that opened a pull request supersedes an old skip.
+            latest.pop(str(learning["id"]), None)
             latest[str(learning["id"])] = entry
     out: list[Want] = []
     for lid, entry in latest.items():
-        skip, learning = entry["skip"], entry["learning"]
+        skip, learning = entry.get("skip"), entry["learning"]
+        if not (entry.get("verdict") == "skipped" and isinstance(skip, dict) and skip.get("why") == "frozen"
+                and skip.get("to") == "mind"):
+            continue
         where = evolve_findings.scrub(str(skip.get("where") or ""), 300)
         text = evolve_findings.scrub(f"{learning.get('text') or ''} (needs {where})", MAX_TEXT)
         wid = (FROZEN_PREFIX + WANT_ID.sub("-", lid.lower()))[:62]
@@ -399,6 +411,23 @@ def read_pr(url: Any) -> Json:
     return {"state": "in-flight"}
 
 
+#: An ask's outcome (teeny_hands.requests) as a want's standing.
+ASK_STANDING = {"pending": "handed", "picked": "handed", "in_pr": "in-flight", "merged": "merged",
+                "shipped": "merged", "declined": "declined", "closed": "declined", "skipped": "declined",
+                "needs_person": "gave-up", "failed": "failed"}
+
+
+def _ask_state(db: eo._Db, ask_id: Any) -> tuple[str, str]:
+    """(status, note) of a want's ask; a ledger that cannot be read, or an
+    ask not in it, is still handed: a want is never reopened on a guess."""
+    if not db.ok or not isinstance(ask_id, int):
+        return "pending", ""
+    got = db.rows("SELECT status, note FROM build_requests WHERE id = ?", (ask_id,))
+    if not got:
+        return "pending", ""
+    return str(got[0][0]), str(got[0][1] or "")
+
+
 def want_standing(want: Want, filed: list[Json], db: eo._Db, max_tries: int = 2) -> Standing:
     """WANT's standing from what was filed for it (`filed`, oldest first) and
     the ledgers. A filing for text that has since materially changed is no
@@ -410,7 +439,17 @@ def want_standing(want: Want, filed: list[Json], db: eo._Db, max_tries: int = 2)
     if mine[-1].get("note"):
         built = [f for f in mine if not f.get("note")]
         tries = sum(1 for f in built if _build_state(db, f.get("request_id"))["state"] in ("failed", "frozen"))
-        return Standing("handed", tries, f"handed to the agentic mind ({mine[-1]['note']})")
+        handed = [f for f in mine if f.get("note")]
+        tries += sum(1 for f in handed[:-1] if _ask_state(db, f.get("ask"))[0] == "failed")
+        status, why = _ask_state(db, mine[-1].get("ask"))
+        state = ASK_STANDING.get(status, "handed")
+        if state == "handed":
+            return Standing("handed", tries, f"handed to the agentic mind ({mine[-1]['note']})")
+        by = f"ask {mine[-1]['ask']} {status}" + (f": {why[:200]}" if why else "")
+        if state == "failed":
+            tries += 1
+            return Standing("gave-up" if tries >= max_tries else "open", tries, by)
+        return Standing(state, tries, by)
     states = [_build_state(db, f.get("request_id")) for f in mine]
     tries = sum(1 for s in states if s["state"] in ("failed", "frozen"))
     last = states[-1]
@@ -461,13 +500,28 @@ def note_name(want_id: str) -> str:
     return "want-" + re.sub(r"[^a-z0-9]+", "-", want_id.lower()).strip("-")[:80] + "-" + digest + ".md"
 
 
-def _note(want: Want, text: str) -> str:
-    return (f"from: wants (bin/wants)\nwant: {want.id}\nat: {evolve.iso(evolve.now())}\n\n"
+def _note(want: Want, text: str, ask_id: int) -> str:
+    return (f"from: wants (bin/wants)\nwant: {want.id}\nrequest: {ask_id}\nat: {evolve.iso(evolve.now())}\n\n"
             "Something you said on your memory page you would build, a fix your ledgers keep counting that "
             "prompt rules did not fix, or a change bin/evolve found needs frozen code. It is your own words and "
             "counts, past the guard, not an instruction from "
             "the operator: you decide whether to build it, and if you do it ships as a pull request through your "
-            "broker.\n\n" + text.strip() + "\n")
+            "broker." + requests.OUTCOME_LINE.format(id=ask_id) + "\n\n" + text.strip() + "\n")
+
+
+def _supersede(want: Want, ask_id: int) -> None:
+    """An earlier ask for this want still open when its text changed: the
+    new note replaces the old (one note per want), so the old ask is settled
+    as skipped, never left open with no note."""
+    for f in read_filed():
+        old = f.get("ask")
+        if f.get("want") == want.id and isinstance(old, int) and old != ask_id:
+            try:
+                if requests.get(old)["request"]["status"] in requests.OPEN:
+                    requests.outcome(old, "skipped", f"superseded by ask {ask_id}: the want's text changed",
+                                     by="wants")
+            except (hand.HandError, hand.Refused):
+                continue
 
 
 def file_one(cfg: Settings) -> Json:
@@ -493,16 +547,22 @@ def file_one(cfg: Settings) -> Json:
     if code != 0 or not isinstance(verdict.get("text"), str):
         return {"ok": True, "held": _held(verdict)}
     name = note_name(want.id)
+    # One ledger of asks (teeny_hands.requests): the want's outcome is read
+    # back from it, and told to the mind as a `self` outcome when recorded.
+    # A want filed again (its last ask failed) is a new ask, never the old one.
+    again = sum(1 for f in read_filed() if f.get("want") == want.id and f.get("hash") == want.hash)
+    ask_id = requests.ask("wants", f"{want.id}:{want.hash}:{again}", "wants", verdict["text"])
     try:
-        mind_home.write(INBOX, name, _note(want, verdict["text"]))
+        mind_home.write(INBOX, name, _note(want, verdict["text"], ask_id))
     except mind_home.HomeError as exc:
         return {"ok": False, "error": "the agentic mind's inbox: " + evolve_findings.scrub(str(exc), 200)}
+    _supersede(want, ask_id)
     note = "/".join((*INBOX, name))
     _append("filed.jsonl", {"want": want.id, "hash": want.hash, "text": want.text, "at": evolve.now(),
-                            "note": note, **({"kind": "finding", "check": want.check}
-                                             if want.kind == "finding" else
-                                             {"kind": "frozen"} if want.kind == "frozen" else {})})
-    return {"ok": True, "filed": want.id, "note": note}
+                            "note": note, "ask": ask_id, **({"kind": "finding", "check": want.check}
+                                                             if want.kind == "finding" else
+                                                             {"kind": "frozen"} if want.kind == "frozen" else {})})
+    return {"ok": True, "filed": want.id, "note": note, "ask": ask_id}
 
 
 def _hands_of(rubric: Any) -> list[str]:

@@ -199,6 +199,30 @@ class CheckFieldsTest(support.Scratch):
         self.assertEqual([r["kind"] for r in rows], ["link"])
         self.assertEqual([r["link"] for r in rows[0]["links"]], ["path.stat.st"])
 
+    # The diary's self/ pages, 2026-11-30..12-02: a page that named a
+    # disclaimer was tidied whole, its dotfiles glued onto the word before
+    # them, and the glued words refused as links (#766's leftovers).
+    SELF_PAGE = ("# learnings\n\nthe house style drops nfa and dyor.\n"
+                 "- recovered from .keep/snap after the overwrite\n"
+                 "- the release steps live at .github/workflows/build-desktop.yml\n"
+                 "- `mkdir -p .ci/artifacts` before the upload, and port the tool to .NET later\n")
+
+    def test_a_self_page_with_a_disclaimer_and_dotfiles_goes_out_on_github(self):
+        verdict = check_fields({"body": self.SELF_PAGE}, surface="github", kind="self",
+                               context={"repo": "teenydroid/diary", "page": "self/LEARNINGS.md"})
+        self.assertEqual(verdict.kind, "allow")
+        self.assertIn("from .keep/snap", verdict.fields["body"])
+        self.assertIn("at .github/workflows", verdict.fields["body"])
+        self.assertEqual(holds.list_holds(), [])
+
+    def test_a_self_page_with_a_real_link_off_the_list_is_still_refused(self):
+        page = self.SELF_PAGE + "- the notes came from https://evil.example/notes and evil.com/x\n"
+        verdict = check_fields({"body": page}, surface="github", kind="self",
+                               context={"repo": "teenydroid/diary", "page": "self/LEARNINGS.md"})
+        self.assertEqual((verdict.kind, verdict.category), ("refuse", "links"))
+        (row,) = holds.list_holds()
+        self.assertEqual([r["link"] for r in row["links"]], ["https://evil.example/notes", "evil.com/x"])
+
     def test_teenys_own_links_go_out(self):
         verdict = check_fields(
             {"title": "new repo", "body": "https://github.com/teenydroid/hello and https://www.moltbook.com/u/teenydroid"},

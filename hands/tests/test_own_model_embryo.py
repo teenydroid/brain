@@ -103,6 +103,8 @@ class ChatEmbryo(unittest.TestCase):
         self.assertTrue(clean.harmful("i hate being 15"))
         self.assertTrue(clean.harmful("omicron kills you slowly"))
         self.assertFalse(clean.harmful("my cooling fans are blowing in all the right places"))
+        self.assertFalse(clean.harmful("i am teeny and my cables are fine"))
+        self.assertTrue(clean.harmful("a teenager wrote in"))
 
     def test_a_story_beat_keeps_the_usable_line_closest_to_the_plan(self):
         story = load("story")

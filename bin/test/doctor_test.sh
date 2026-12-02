@@ -354,6 +354,28 @@ check "but warns that it does not say automated" grep -q '^warn x profile: @teen
 bio "a tiny crab. automated, run by @steven"
 check "passes a bio with the disclosure line" doctor
 check "and names the X profile ok" grep -q '^ok   x profile: @teenydroid' "$scratch/doctor.log"
+
+# --- an ask pending over 7 days with no outcome warns, never fails ---------------------
+fresh
+check "passes with no ledger" doctor
+check "and names the asks ok" grep -q '^ok   asks: no ledger yet' "$scratch/doctor.log"
+asks() { python3 -c '
+import sqlite3, sys, time
+conn = sqlite3.connect(sys.argv[1])
+conn.execute("create table if not exists build_requests (id integer primary key, source text, source_id text, author text, text text, created_at real, status text, note text)")
+conn.execute("insert into build_requests (source, source_id, author, text, created_at, status) values (\x27x:mentions\x27, ?, \x27fren\x27, \x27build me a bot\x27, ?, ?)", (sys.argv[3], time.time() - float(sys.argv[2]) * 86400, sys.argv[4]))
+conn.commit()
+' "$root/state/hands.db" "$@"; }
+mkdir -p "$root/state"
+asks 3 a pending
+asks 9 b declined
+check "passes with a 3-day-old pending ask and an old settled one" doctor
+check "and names the asks ok" grep -q '^ok   asks: every ask has an outcome within 7 days' "$scratch/doctor.log"
+asks 8 c pending
+check "passes with an 8-day-old pending ask" doctor
+check "but warns, naming it by id and source" grep -q '^warn asks: 1 ask(s) pending over 7 days with no outcome: 3 (x:mentions, 8 days)' "$scratch/doctor.log"
+check "and never the asker's words" bash -c "! grep -q 'build me a bot' '$scratch/doctor.log'"
+check "and the ledger is left as it was (read-only)" test "$(python3 -c 'import sqlite3,sys; print([r[1] for r in sqlite3.connect(sys.argv[1]).execute("PRAGMA table_info(build_requests)")].count("pr"))' "$root/state/hands.db")" = 0
 check "teeny-mentions must stay tool-less" bash -c "grep -q 'teeny-mentions' '$root/bin/lib/agent_check.py'"
 fresh; sed -i.bak 's/^named = \[\]/named = ["shell"]/' "$root/brain/agents/teeny-mail.toml"
 fails "fails a mail agent that was given a tool" "agent teeny-mail.toml"

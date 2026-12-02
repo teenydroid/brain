@@ -132,8 +132,10 @@ def people_said(since: float) -> list[str]:
         return []
     try:
         marks = ",".join("?" * len(OUTSIDE))
+        # An ask's outcome told on a person's surface is Teeny's own news, not
+        # something they said (teeny_hands.requests.tell).
         rows = _rows(conn, f"SELECT surface, who, text, at FROM stimuli WHERE at > ? AND surface IN ({marks})"
-                           " ORDER BY at DESC LIMIT ?", (since, *OUTSIDE, MAX_SAID))
+                           " AND kind != 'request_outcome' ORDER BY at DESC LIMIT ?", (since, *OUTSIDE, MAX_SAID))
     finally:
         conn.close()
     if not rows:
@@ -152,9 +154,15 @@ def tasks(since: float) -> list[str]:
     if conn is None:
         return []
     try:
+        # Asks that came in or were settled since, and every one still open or
+        # waiting on a pull request or a person: an outcome is written by code
+        # (teeny_hands.requests.outcome), so the status here is what happened.
+        settled = ("coalesce(outcome_at, 0)" if any(c[1] == "outcome_at" for c in
+                                                     _rows(conn, "PRAGMA table_info(build_requests)")) else "0")
         asked = _rows(conn, "SELECT author, source, status, text FROM build_requests"
-                            " WHERE created_at > ? OR status = 'pending' ORDER BY created_at DESC LIMIT ?",
-                      (since, MAX_TASKS))
+                            f" WHERE created_at > ? OR {settled} > ?"
+                            " OR status IN ('pending', 'picked', 'in_pr', 'needs_person')"
+                            " ORDER BY created_at DESC LIMIT ?", (since, since, MAX_TASKS))
         built = _rows(conn, "SELECT id, repo, status, summary FROM build_jobs"
                             " WHERE claimed_at > ? OR finished_at > ? OR status IN ('queued', 'running')"
                             " ORDER BY id DESC LIMIT ?", (since, since, MAX_TASKS))

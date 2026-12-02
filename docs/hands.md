@@ -53,7 +53,7 @@ beside it.
 | `slot [--quote]` | R | Whether an original post would pass its gap and the day's cap now: `{open: true}`, or `{why}` with the refusal `post` would give. With `--quote`, the same for a quote, in the quote lane. Reads the ledger only, never X. A post playbook reads it as a required input (`x-quote`, `growth`, `shiplog`; `peer-quote` reads `slot --quote`), so a shut slot skips the run before the model turn, and before `x-quote`'s paid search. A quote never shuts `slot`. |
 | `links` | R | Today's posts and replies with a link against `X_LINK_POSTS_MAX_PER_DAY` (1 a UTC day; `post` and `reply` refuse the next with `rule: links`): `{cap, sent_today, left, resets_at}`. Since 2026-11-23 a quote of somebody else's post never sends `quote_tweet_id`: X's API refuses it for a self-serve app (403, `"detail": "You can only reply to or quote posts where you are mentioned or are the author."`, `type` `.../problems/not-authorized-for-resource`, every one since 2026-11-21). It goes out as the words and media with the quoted post's `https://x.com/<handle>/status/<id>` at the end, which X shows as the quoted post ($0.20 on X, a link post), recorded as kind `quote` with its `quote_of`, and `post` answers with `linked`. That address spends none of this cap (`posting_rules.quote_words`): quotes have their own lanes; a link in the quote's own words still counts. A quote of the account's own post still quotes. twitr.sh cannot quote instead: its `x_write` post takes neither a quote nor media. Reads the ledger only, never X. The 23:00 `show` playbook reads it and writes the Moltbook exchange without its url once `left` is 0. |
 | `reply`, `post` | A | Runs `guard check` (house style, X's length in UTF-16: `X_MAX_POST_LENGTH`, 25000 by default, 280 a target and not a limit since 2026-11-22; links, the slur lexicon, the content judge). Then the posting rules, re-checked under the posting lock, each lane on its own: for an original post (a thread's head included), the gap since the last original post (`POST_MIN_GAP_HOURS`, 5 hours by default, 20-minute tolerance, `rule: gap`) and the day's cap (`X_POSTS_MAX_PER_DAY`, 4 original posts a UTC day, `rule: daily_cap`); for a quote, its own lane: at least `QUOTE_MIN_GAP_HOURS` (3, the same tolerance) after the previous quote and at least `QUOTE_AFTER_POST_MINUTES` (45) after the newest original post (`rule: quote_gap`), and at most `X_QUOTES_MAX_PER_DAY` (2) a UTC day (`rule: quote_cap`). A quote never counts against an original post's gap or cap, so the day's ceiling is 4 originals plus 2 quotes, except a studio slot's quote (`producer: studio`, since 2026-11-23), which is that slot's original post: it is recorded as kind `quote` and goes in the originals' lane, gap and cap (`posting_rules.lane_of`, `LANE_ROWS`), and spends none of the quote lane; replies are never counted; for a quote of somebody else's post (looked up first: a post X does not have, or whose author is unknown, is refused with `rule: target`), no cashtag, `TINY` in capitals, Solana mint or EVM contract address, or pump.fun in the guard's text (`rule: outward_ticker`, a rewrite asked for; `take`'s quotes too) and no second quote of the same author within 7 days (`rule: peer_rotation`, with `last_quote_id` and `next_at`; the author is kept in `x_posts.quote_author`); no repeat check since 2026-11-22 (it was taste); for a reply, only to somebody who summoned the account (`rule: unsolicited`: the target tags the account in its `text`, replies to it, quotes one of its posts, or sits in the conversation under one of its own posts; since 2026-02-23 X answers any other API reply with a 403 "Authorization Error"). Being a stored mention in `x_mentions` is not enough: X's webhook sends a long post as a mention when the tag sits only past its first 280 characters (`note_tweet`), and X does not count that tag (every 403 of 2026-11-26/27). A stored mention that neither tags nor replies to the account is read from X once more to learn what it quotes. A reply X still answers with a 403 keeps its `x_replies` claim, noted `refused by X: ...`, and a retry is refused with `rule: x_refused` before X; a 400 or 429 releases the claim. `--to` must be 1 to 19 digits and below 2^63 (a longer id is two run together or one with a piece repeated, which X answers with a 400). Never twice to one post, never to the account's own post, 30 to 60 s pacing kept in `x_pacing`, refused with `wait_seconds` rather than slept through, and at most `X_REPLIES_MAX_PER_DAY` (50) replies a UTC day (`rule: reply_cap`, with `sent_today` and `cap`). Then `DRY_RUN`, then X. The post id is recorded first (`x_replies`, `x_posts`). A ledger write that fails after a post is logged, never retried. Under `DRY_RUN` there is no X write, no like and no ledger row. | An own post's body may carry `anchor`: a short string (at most 200 characters, or a whole number) naming the item from its playbook's inputs it is about: a `listen digest` item id or URL, a `material` receipt, a PR number, the id of the post it quotes. Since 2026-11-22 a post with none is not refused (the anchor rule was taste); its `x_posts.anchor` is NULL. A quote with no anchor is anchored on `quote_of`. The anchor is kept in `x_posts.anchor` and never sent to X; replies take none. The callers set it: `bin/act` from the draft, the mind's `post_x` intent, `briefs post` (`brief:<id>`), `firsts announce` (the first's key), `requests vote-open` (`requests:<ids>`), `bounty pick` (`bounty:<id>`), `giveaway open` (`giveaway:<round id>`), and `guard holds release` (the anchor the draft was held with, else `hold:<id>`). The body may also carry the lab tags `format` and `experiment` ("Lab tags", under `stats`), kept in `x_posts` and never sent to X, and the producer's tags (`posting_rules.studio_tags`), kept in `x_posts` and never sent either: `producer` (`studio`, `brief`, `peer-quote` or `legacy`; NULL on every row from before the studio cutover and from the other old paths, which reads as legacy), `storyline` (a storyline key), `shape` (at most 40 characters) and `pitch_id` (the studio run and pitch, `<run id>:<pitch id>`). `bin/studio` sets all four, `briefs post` sets `producer: brief`, `peer-suggest` sets `producer: peer-quote`. The columns are added to a live ledger by `ALTER TABLE ADD COLUMN` (old rows keep NULL); a bad tag is an error before anything is sent; a reply takes none.
-| `post` body | | `{text, anchor, media_ids?, gif_id?, quote_of?, format?, experiment?}` (`anchor` is optional only on a quote). `media_ids` is a list (X takes up to 4 pictures, or one video or GIF); `quote_of` makes it a quote post, and a quote is held to the quote lane (its own gap and cap), never the original posts'. A `reply` body is `{text, media_ids?, gif_id?}`. |
+| `post` body | | `{text, anchor, media_ids?, gif_id?, quote_of?, voice?, format?, experiment?}` (`anchor` is optional only on a quote). `media_ids` is a list (X takes up to 4 pictures, or one video or GIF); `quote_of` makes it a quote post, and a quote is held to the quote lane (its own gap and cap), never the original posts'. A `reply` body is `{text, media_ids?, gif_id?}`. `voice: true` sends `text` (what happened, plainly, facts right) through my voice gate first: my own fine-tune (`hands/tinker draft`, `X_VOICE_DRAFTS` drafts, 6, ranked best hook first) rewrites it, and the first draft that passes the voice check and the length goes on to the guard and every rule after it, the plain text coming back as `voiced_from`. Off unless `X_VOICE_DRAFTER=1` (refused `voice_drafter`); none passing is refused `voice_drafter` too, so the caller can post the plain text. A rehearsal drafts for real and shows the voiced post. |
 | `post-thread` | A | A thread of 2 to 5 posts: stdin `{posts: [text, ...], anchor, media_ids?, gif_id?, format?, experiment?, producer?, storyline?, shape?, pitch_id?}` (the producer's tags go on the head's row). The first text goes out as an own post and each later one as a reply to the one before, so readers see one thread. It is a separate verb from `thread`, the read above. Fewer or more posts, no `anchor`, or a `quote_of` is refused (`rule: thread` or `anchor`) before anything is sent. See "Threads" below. |
 | `follow-up [--to ID]` | A | Continues one of the account's own posts as a thread: a reply to `ID` (or the body's `to`, since `bin/act` pipes a playbook's draft with no flags), which must be in the own-post ledger (`x_posts`; anything else is refused with `rule: not_own`), so it never answers anyone else and reads nothing from X. Otherwise the rules of `reply`: the guard, X's length, one reply per post (a thread grows one step per call, each on its newest post), the pacing and links. It is not an own post, so neither the gap nor the day's cap applies. Body as `reply`. hands/giveaway threads a round's best-reply pick under the round post this way, and the giveaway playbooks post its countdown, winners and claim posts with it (`thread_to` in `giveaway announcements`). |
 | `upload [--alt TEXT]` | A | Uploads a file under `state/media/` or `brain/assets/`. Returns a media id that this hand minted and recorded in `hands.db`. `post` attaches only ids from that table or a Giphy id, never a URL, and never both. A still (PNG, JPEG, WebP) over 5 MiB (5,242,880 bytes, X's "5 MB": 4,980,488 uploaded, 5,263,141 failed) is refused (`size`) before anything is sent; the media hands keep what they make under 5,000,000 for a margin. `--alt` sets the picture's alt text through X's media metadata route (`POST /2/media/metadata`) once it is uploaded: at most 1,000 characters, whitespace folded, no link, nothing the guard's lexicon holds (refused `alt`, no model, no hold), and not on a video. A refusal from X there is reported beside the media id (`alt_set: false`, `alt_error`), not raised, since the media is already X's. Under `DRY_RUN` the alt text is checked and echoed, nothing sent. |
@@ -282,7 +282,7 @@ webhook (bin/x-webhook, HMAC checked) ──────────┤
 | `view-remake` | R | The viewer on a remake (`viewer.view_remake`): stdin `{frames: [1 to 8 under state/media/], label: string or null, intent, stage: "keys" or "cut", shots?}`, answers `view-skit`'s fields plus `{teeny: frames with Teeny on model, interacts, marked}`. Three asks: `view-skit`'s frames pass (the `FRAMES` prompt, unchanged), one question with the character sheet (`MEDIA_REFERENCE`) beside every frame (Teeny on model in each, whether a person looks at, touches, holds, stands or poses with it, and whether it carries or wears readable text, a coin, cash, a ticker or a logo: `marked`), and the say-back against the logline. Stage `keys` (the keyframes, before any video money): no label read (`labelled` null), Teeny on model in every frame, `shots` when given must equal the frames. Stage `cut`: the label read on at least half the frames, Teeny on model on at least half. `ok` also needs `interacts`, `marked`, `prohibited` and `looks_real` false and the say-back. Same model, ledger (`viewer_checks`), day cap and `VIEWER_JUDGE=0` (ok with `judged: false`, never a pass for bin/studio live) as `view`. Since 2026-11-22 the say-back (did a stranger get the point) is no longer asked or a reason to fail: clarity is taste. |
 | `style` | R | House style: strips leading @handles, replaces dashes, straightens quotes, drops NFA/DYOR; cuts to X's length. No emoji cut unless `max_emoji` is given. |
 | `repeats [--days N]` | R | How many near-duplicate posts the posting rules refused over the last N days (default 30), in all and by surface (`guard_repeats`). Nothing is refused for a repeat since 2026-11-22, so it counts the old rows. The measure (`teeny_hands.guard.repeats.similarity`) is still used by the giveaway, Moltbook and `bin/proofs` (`L1.no_repeats`). |
-| `holds list/approve/reject/release` | A | Operator review. `release ID [--note T]` publishes a withheld draft. It atomically moves `pending` to `releasing` and publishes through the hand that owns the hold's surface (today `x`: a post, or a reply to the post in its context). The posting rules and `DRY_RUN` still apply, but the guard is not asked again, since the operator's approval is the decision it deferred. The hold is then marked `approved` with where it went; on failure it goes back to `pending` with the error recorded. Under `DRY_RUN` it claims nothing and says what it would publish. A surface no hand releases yet (`github`, `moltbook`, `mail`) is refused before anything is claimed. |
+| `holds list/approve/reject/release` | A | Operator review. `release ID [--note T]` publishes a withheld draft. It atomically moves `pending` to `releasing` and publishes through the hand that owns the hold's surface (today `x`: a post, or a reply to the post in its context). The posting rules and `DRY_RUN` still apply, but the guard is not asked again, since the operator's approval is the decision it deferred. The hold is then marked `approved` with where it went; on failure it goes back to `pending` with the error recorded. Under `DRY_RUN` it claims nothing and says what it would publish. A surface no hand releases yet (`github`, `moltbook`, `mail`) is refused before anything is claimed. Whoever decides, a decision on one of Teeny's own drafts goes back to whoever drafted it as a `<surface> · hold` stimulus (`holds.tell_drafter`: the hold id, the draft's ref, the decision, who decided and the note; never the held text; nothing for an inbound hold), so the beat or the mind learns whether its held words were fine. `--quiet` decides without telling, for closing a pile of stale holds at once. Approving a `link` hold allowlists every host it cut, so a hold whose "links" were code is rejected with a note, never approved. |
 | `review [--limit N]` | A | The hold reviewer (docs/roadmap.md, G4; `teeny_hands/guard/review.py`; the pinned `guard-review` job through `bin/guard-review`, every 15 minutes). Off unless `GUARD_REVIEW=1`. A second model, `GUARD_REVIEW_MODEL`, which must differ from the drafter's (`SPINE_MODEL` in `secrets/spine.env`) and the judge's, reads each pending outbound draft once, at most ten a run and none older than `max_age_hours`, and only in a category `evals/guard-review.toml` (frozen) lists as `releasable` (`profanity`, `drugs`). Whatever that file says, a person always decides `rejection` (people), `self-harm`, `violence`, `weapons`, `hate`, `extremism`, `sexual`, `links`, a judge hold with no category, and any draft that mentions money (`review.MONEY`). The reviewer can only answer `release` or `keep`, and anything else keeps the hold. A release goes out like `holds release` (the posting rules still apply) with the note "released by the hold reviewer". Each review is written to `guard_reviews` (hold id, category, outcome, sampled, model; never the text), and a random `sample` (a tenth) of releases is marked for the operator. Under `DRY_RUN` the outcome is `would_release` and nothing is claimed. |
 | `reviews [--sampled] [--limit N]` | R | The reviewer's log, newest first; `--sampled` gives the releases queued for the operator to read. |
 | `rescreen` | A | One pass of the re-screen ("Re-screening", below), the pinned `guard-rescreen` job through `bin/guard-rescreen`, every five minutes. Prints its counts as `rescreen`. |
@@ -651,7 +651,11 @@ operator's approval of the head does instead). On such a candidate `too_large`
 (unless GitHub cut the file list), `removes_test`, `unreadable_diff` (once
 the file was read at the head and scanned whole; the operator's otherwise),
 `lexicon`, an injection in someone's comment or review and one in a commit
-message of Teeny's are notes, and `outside_the_jail` is gone. What stays the operator's: `sensitive`, an
+message of Teeny's are notes. What stays the operator's: `outside_the_jail`,
+any path outside `brain/`, `docs/` and `home/` (a hand, a hand's tests, the
+site: code that runs outside the mind's jail with `secrets/` in reach, so the
+agent still fixes and answers on it, but a person's approval of the head is
+what merges it), `sensitive`, an
 injection in the pull request's own diff, title or body,
 `recently_rolled_back`, `foreign_commit`, `odd_path`, and `module_shadow`, a
 file Python would import in place of another: anything in `hands/lib/` beside
@@ -669,9 +673,8 @@ ledger. A job that ends takes its whole folder with it, so nothing of it is
 left to read as current. Under `DRY_RUN` nothing is laid out or carried out.
 
 With `BABYSIT_SITTER=0` a self-change merges on green checks with no decision
-of the agent's, as before, every finding above as it was before the agent,
-and `outside_the_jail` (a path outside `brain/`, `docs/` and `home/`) needs
-the operator.
+of the agent's, as before, every finding above as it was before the agent.
+`outside_the_jail` needs the operator either way.
 
 **Deploy on merge.** A self-merge queues `state/deploy-pending.json`
 (`babysit/deploy.py`); the sweep runs it last, every 10 minutes until done,
@@ -1598,13 +1601,48 @@ wake and decides, and ships anything it makes through the broker
 (docs/mind.md). Nothing here answers the person who asked, and a pick is never
 a promise.
 
+**One ledger of asks, every one ending in an outcome.** `build_requests` holds
+every ask, whoever made it: a person's build request (source `x:mentions`,
+`mail:inbox`, `moltbook`), the beat's `propose_change` (`self`) and
+`hand_to_mind` (`tick`), a want (`wants`, from `bin/wants`), and a pull request
+the mind opened with no ask (`mind`). Each ask's note in the mind's inbox has a
+`request: <id>` header line. An outcome is any status but `pending` and
+`picked`, and always carries a `note`, the why:
+
+| Status | Written by | Means |
+|---|---|---|
+| `declined` | the mind (`teeny request`) | not making it |
+| `needs_person` | the mind, or `teeny pr` when it is refused for a frozen path | only a person can land it |
+| `in_pr` | `teeny pr` naming the ask (`"request": N`), or the mind with a `pr` of its own | in that open pull request (`pr`) |
+| `merged` | the babysitter (`babysit/asks.py`), from GitHub | its pull request merged |
+| `closed` | the babysitter, from GitHub | its pull request was closed unmerged; the note is who closed it and the last thing they said there, quoted |
+| `shipped` | the mind | done with no pull request (an answer, a note, a tool run) |
+| `failed` | the mind | tried, and it did not ship |
+
+Writing an outcome (`teeny_hands.requests.outcome`) moves the ask's note from
+`inbox/` to `inbox/done/` and tells the asker on their own surface: a person's
+request as a `<surface> · request_outcome` stimulus (no `who`, so it is never
+counted as something they said) that the beat may answer them from, the
+beat's own asks as a `hand · outcome` like any hand result, a want as a
+`self · outcome`. The mind's own pull requests are told in its wake digest
+instead. The people record (`people`) shows each request's outcome and why.
+A note the mind moves to `done/` itself while its ask has no outcome is moved
+back before its next wake (`reopen_done`, run by `bin/reply-queue`). The wake
+digest names every ask with no outcome after 2 days, and every outcome code
+wrote since the last wake; `bin/doctor` warns about any ask still `pending`
+after 7 days.
+
 | Verb | | Does |
 |---|---|---|
-| `list [--status S] [--max N]` | R | The requests, newest first (20), optionally one status: `pending`, `picked`, `skipped`, `shipped`, `failed`. |
+| `list [--status S] [--max N]` | R | The requests, newest first (20), optionally one status: `pending`, `picked`, `skipped`, `shipped`, `failed`, `declined`, `needs_person`, `in_pr`, `merged`, `closed`. |
 | `get ID` | R | One request and its ledger (`build_request_events`: when, which verb, the status it moved to, the note). |
 | `pick` | A | `{id, reason}`. Records that Teeny takes it on; it only records the decision in the ledger. Refused (`rule`) when the request is unknown (`unknown`), not `pending` (`status`), or another request is still being worked on (`one_at_a_time`, with `active`). Any status but `pending`, `skipped`, `shipped` and `failed` holds the slot. Refused (`held`) when the guard held the message it came in (its `x_mentions` or `mail_messages` row is `held`) or the lexicon holds its words now; that request is set to `skipped`, with the reason. Otherwise it is `picked`, with the reason in its note and the ledger. |
 | `skip` | A | `{id, reason}`. Not doing it; only a `pending` request. It only records the decision in the ledger. |
-| `self` | A | `{text}`. A change Teeny proposes to itself (the beat's `propose_change`, after the guard and `MIND_BUILDS_PER_DAY`): written as a note in the mind's inbox, `state/home/notes/inbox/self-<stamp>.md`. The mind reads it on its next wake and decides whether to make the change, as a pull request through the broker. |
+| `self` | A | `{text}`. A change Teeny proposes to itself (the beat's `propose_change`, after the guard and `MIND_BUILDS_PER_DAY`): an ask (source `self`), written as a note in the mind's inbox, `state/home/notes/inbox/self-<stamp>.md`, carrying its id. The mind reads it on its next wake and decides whether to make the change, as a pull request through the broker. Answers `{ok, note, request}`. |
+| `outcome` | O | `{id, outcome, why, pr?}`. What became of an ask, as the operator: any outcome above. Moves its note to `done/` and tells whoever asked. The same outcome twice changes nothing; `merged` is final. |
+| `waiting [--days N]` | R | The asks with no outcome recorded over N days ago (2): ids, sources and ages only. |
+| `sweep [--days N]` | O | Hands every ask with no outcome after N days (2) to the mind again, as a note carrying its id (a person's request with their words quoted, as at first; any other naming only the id). Decides nothing. A one-time sweep for the asks the retired builder left `pending`. |
+| `tell-owed` | O | Tells every outcome not told yet (the inbox could not be written the first time). The babysitter's sweep runs it too. |
 | `reset ID [--note T]` | O | Back to `pending`, whatever it was, with the old status in the ledger. |
 | `prices` | R | What a paid build request costs and how to pay (frozen, `evals/prices.toml`). |
 
@@ -1671,6 +1709,11 @@ Every surface writes what happened here, and `bin/tick` drains it into the
   `health · runway` a day, the runway and its tier (see "Runway" below);
 - `wallet watch` (`bin/wallet-watch`): `wallet · deposit` per deposit, and
   `wallet · tiny` once a day (see `wallet`);
+- `guard holds approve`, `reject` and `release`, and the hold reviewer: `<surface> · hold`
+  when one of Teeny's own held drafts is decided, on the surface it was for (`gh` for GitHub, `x`,
+  `moltbook`, …; `hand` for a surface the inbox has no name for), ref `hold:<id>`. Its details carry
+  the hold id, the draft's `ref`, the `decision`, who decided it, the note and the effect, never the
+  held text. An inbound hold (somebody else's message) adds nothing (see `guard`);
 
 `TEENY_INBOX=core` sends mentions and mail back to the core's inbound queue
 instead, the old per-surface agents.
@@ -3378,6 +3421,31 @@ Table: `hf_releases`. Rule names: `repo`, `path`, `files`, `size`,
 fine-tune and keep-or-discard loop, laptop GGUF builds, the kid) raise
 `HF_MAX_PARAMS` and add what they need here, by a person's change.
 
+## `tinker`: my own fine-tunes on Tinker
+
+The second road to weights of my own, beside the embryo on this box's CPU: a
+LoRA on a bigger open model, trained on Thinking Machines' Tinker, whose GPUs
+do the work while my code holds the loop. The free tier (Inkling 2 Mini, 26B
+parameters with about 5B active per token, 64K context, rate-limited) costs
+nothing; any other base costs money, so it needs `TINKER_ALLOW_PAID=1`. The
+hand holds `TINKER_API_KEY`; my mind never sees it. Code:
+`teeny_hands/tinker/` (`jobs.py` the checks and the queue, `runner.py` the
+Tinker side, run under the Tinker venv: `TINKER_PYTHON`, else
+`state/tinker/venv/bin/python`, else `/opt/ml/bin/python`). Weights stay on
+Tinker: nothing here publishes anything.
+
+| Verb | | Does |
+|---|---|---|
+| `train` | A | `{name, data, epochs?, lr?, rank?, batch?, base?}` on stdin. Copies `state/home/work/tinker/<data>/train.jsonl` (and `holdout.jsonl`, if there, for a held-out score) into `state/tinker/staging/<id>/` without following a link, checks every line and queues a LoRA run. Each line is `{"messages": [{role, content}, ...]}` ending on the assistant's words, which are the only ones learned. Refused: `name`, `path` (a link, a climb, a missing folder), `data` (another file, a link, a line that is not chat JSON), `size` (`TINKER_MAX_BYTES`, 64 MB; `TINKER_MAX_EXAMPLES`, 50,000), `secret` (a key shape or a value from `secrets/` anywhere in the data, which is about to leave the box), `base` (not in `TINKER_BASES`, or not free while `TINKER_ALLOW_PAID` is off), `params` (epochs 1..5, lr 1e-6..1e-3, rank 8/16/32/64, batch 4..128), `busy` (one run at a time) and `cap` (`TINKER_RUNS_PER_DAY`, 2). Under `DRY_RUN`: every check, nothing queued. |
+| `run` | A | The oldest queued run, carried to the end: `runner.py train` with the key as the only secret in its environment, through the cookbook's supervised loop (linear schedule, a held-out evaluation every 25 steps, a checkpoint every 50), for at most `TINKER_RUN_SECS` (4 hours). It keeps the saved checkpoint with the lowest held-out loss (a second epoch can learn my lines by heart and drop the facts it was handed), records it and the held-out loss, and tells my mind in `notes/inbox/tinker-<id>.md`. Long: a cron job or the operator calls it, not a beat. Under `DRY_RUN`: the run stays queued. |
+| `sample` | A | `{job?, prompts, n?, max_tokens?, temperature?, system?}` on stdin: a finished run (by id or name), or the free base without `job`, answers 1 to 20 prompts, 1 to 4 times each. What comes back is scanned for secrets. Cap: `TINKER_SAMPLE_PROMPTS_PER_DAY` answers (200). It runs under `DRY_RUN` too. |
+| `draft` | A | `{spark` or `prompt, n?, pick?, hook?, temperature?}` on stdin: my tweet drafter. The run named by `TINKER_DRAFTER` (an id or name), else my latest finished run, writes `n` drafts (1 to 8) through Tinker's OpenAI-compatible endpoint (`TINKER_OAI_URL`), the key in the request header only. A spark is asked as `rewrite this in your voice: <spark>`, the task it learned facts-in, voice-out. The ask ends with "open with a line that stops the scroll." unless `hook` is false. Only drafts the guard would let out and that hold no secret come back, and from a spark only drafts that keep every number in it and some of its words (`off_spark`), never one carrying a data scar such as `[link]` or "a holder" (`artifact`); the rest are counted by why, never shown. With `pick` (1 to 8), the judge (`TINKER_JUDGE_MODEL`, the free base with its reasoning off) scores each draft's first sentence 0 to 10 as a hook, and the best `pick` come back best first, with their `hooks`. The judge only chooses: nothing it says is posted or learned, and when it gives no score the drafts come back unranked. Drafts only: posting still goes through `hands/x` and its guard. Cap: `TINKER_DRAFTS_PER_DAY` (400). It runs under `DRY_RUN` too: asking my own model reaches no one, and a rehearsed post needs real drafts. |
+| `status [--max N]` | R | Today's runs and sampled answers against their caps, whether paid bases are allowed, and the latest runs with their checkpoint and held-out loss. |
+
+Tables: `tinker_runs`, `tinker_samples`, `tinker_drafts`. Rule names: `name`, `path`, `data`,
+`size`, `secret`, `base`, `params`, `busy`, `cap`, `job`, `body`. Anything
+the child prints is scrubbed of the key before it is stored or shown.
+
 ## `bounty`: bounties Teeny opens, judges and pays
 
 | Verb | | Does |
@@ -3794,11 +3862,12 @@ evidence; a goal never shown solved fails at its deadline.
 
 | Verb | | Does |
 |---|---|---|
-| `propose [--source S]` | A | `{instruction, component, channel, family, deadline_days, check: {kind, params}, step?, first?, why?}`. Refused (`rule`): `check_kind` for an unknown kind, `check_params` for a parameter the kind does not take or a bad value, `invalid` for any other field, `duplicate` for a near-duplicate of an open goal or of any goal proposed in the last 30 days, `too_many_open` at 5 open goals. Records whether the goal is `novel` (not a near-duplicate of any goal solved before) and its family's `p_hat` then. The one goals verb a playbook may output (`VERB_OUTPUTS` in `bin/lib/playbook.py`). |
+| `propose [--source S]` | A | `{instruction, component, channel, family, deadline_days, check: {kind, params}, step?, first?, why?}`. Refused (`rule`): `check_kind` for an unknown kind, `check_params` for a parameter the kind does not take or a bad value, `invalid` for any other field, `duplicate` for a near-duplicate of an open goal or of any goal proposed in the last 30 days, `repeat_of_failed` for the check of a goal that failed at the same target (what it measures and its threshold both equal), however long ago, `income_first` for a goal that is not a `wallet_inflow` check when it would bring the open goals to 3 with none on income, `too_many_open` at 5 open goals. Records whether the goal is `novel` (not a near-duplicate of any goal solved before) and its family's `p_hat` then. The one goals verb a playbook may output (`VERB_OUTPUTS` in `bin/lib/playbook.py`). |
 | `check` | J | Every open goal against its check: `solved` when it passes, `failed` when its deadline has passed and it does not, else still `open`, with the evidence. Only an open row moves, so a second run changes nothing. Each move is one `self · goal` stimulus. `bin/goals-check`, the pinned `goals-check` job (hourly, at :35). |
 | `list [--status S] [--limit N]` | R | The goals, newest first, with `open` and `max_open`. |
 | `rank` | R | The open goals by score, every family's numbers, `new_family` (what an untried family scores) and `world` (W and J from `hands/world report` when that hand is there, else `available: false`). |
 | `annecs` | R | ANNECS, the goals it counts, and the archive. |
+| `room` | R | How many goals the daily `goals` playbook may still set: `open`, `target` (3), `room` and `income_open`, while fewer than 3 are open; at 3 or more only a `why`, which `bin/act` reads as an empty required input and skips the run before the model turn. |
 
 **Near-duplicates.** Two goals are the same when their instructions share
 60% of their words (Jaccard, after lowercasing, dropping filler words and
@@ -3832,7 +3901,7 @@ many goals were solved there and the best one, by quality
 (`(1 − p̂ at proposal) · E[ΔJ] · first`). `empty` lists the niches never
 solved.
 
-The playbook `goals` (weekly) is its caller. It writes only `state/hands.db`
+The playbook `goals` (daily, one goal a run while fewer than 3 are open, an income goal first) is its caller. It writes only `state/hands.db`
 and tells nobody, so `DRY_RUN` does not apply.
 
 ## `ladder`: the autonomy ladder Teeny reads, and its fence proposals

@@ -229,7 +229,7 @@ def run(limit: int = LIMIT, *, rng: random.Random | None = None, releasers: Mapp
             surface = hold["context"]["surface"]
             try:
                 holds.review_hold(hold["id"], "approved", "released by the hold reviewer (G4)",
-                                  release=releasers[surface])
+                                  release=releasers[surface], decided_by="reviewer")
             except Exception as error:  # noqa: BLE001 - the hold went back to pending; a person decides
                 log.warning("guard review: release of hold %s failed: %s", hold["id"], type(error).__name__)
                 _log(hold["id"], hold["category"], "failed", False, model)

@@ -34,6 +34,15 @@ CHANNELS = ("x", "moltbook", "github", "wallet", "web", "mail", "telegram")
 STEPS = ("act", "attention", "mindshare", "holding", "capability")
 #: The most goals open at once.
 MAX_OPEN = 5
+#: How many goals the daily goals job keeps open: it proposes one a run while
+#: fewer are open (`room`), and none at this many (#767).
+TARGET_OPEN = 3
+#: The check kind that counts as income: USDC coming in. A goal that would
+#: bring the open goals to TARGET_OPEN or more with none of this kind among
+#: them is refused, so the goals the job keeps open always hold one (#767):
+#: two of my three goals ever failed, one of them my first paid inflow, and
+#: my wallet went down 1.60 USDC over 10 days with nothing coming in.
+INCOME_KIND = "wallet_inflow"
 #: A proposal is compared with the open goals and every goal proposed this
 #: many days back, whatever became of it.
 RECENT_DAYS = 30
@@ -155,7 +164,10 @@ def _validate(body: Any) -> Json:
 def propose(body: Any, source: str | None = None) -> Json:
     """Validates one goal and writes it open. Refused: an unknown check kind
     or parameter, a near-duplicate of an open goal or one proposed in the
-    last RECENT_DAYS, or MAX_OPEN goals already open."""
+    last RECENT_DAYS, the same check at the same target as a goal that
+    failed (however long ago), a goal not on income that would bring the
+    open goals to TARGET_OPEN with none on income, or MAX_OPEN goals already
+    open."""
     goal = _validate(body)
     now = hand.now()
     goal.update(proposed_at=now, deadline_at=now + goal["deadline_days"] * DAY, status="open")
@@ -173,6 +185,15 @@ def propose(body: Any, source: str | None = None) -> Json:
                     if recent and rank.near_duplicate(goal, other):
                         _refuse(f"a near-duplicate of goal {other['id']} ({other['status']})", "duplicate",
                                 duplicate_of=other["id"], instruction=other["instruction"])
+                for other in goals:
+                    if other["status"] == "failed" and rank.same_target(goal, other):
+                        _refuse(f"goal {other['id']} failed with this check at this target; change the target or "
+                                "the check, and say what you will do differently", "repeat_of_failed",
+                                repeat_of=other["id"], instruction=other["instruction"])
+                if (goal["check_kind"] != INCOME_KIND and len(open_now) + 1 >= TARGET_OPEN
+                        and not any(g["check_kind"] == INCOME_KIND for g in open_now)):
+                    _refuse(f"{len(open_now)} goals are open and none is on income, so this one must be: a "
+                            f"{INCOME_KIND} check (USDC coming in)", "income_first", kind=INCOME_KIND)
                 novel = not any(g["status"] == "solved" and rank.near_duplicate(goal, g) for g in goals)
                 family = rank.family_stats(goals, now).get(goal["family"]) or rank._blank_family(goal["family"])
                 cursor = conn.execute(
@@ -288,6 +309,19 @@ def listing(status: str | None = None, limit: int = 50) -> Json:
     goals = [g for g in all_goals() if status is None or g["status"] == status]
     goals.sort(key=lambda g: -g["id"])
     return {"goals": goals[:limit], "open": sum(1 for g in all_goals() if g["status"] == "open"), "max_open": MAX_OPEN}
+
+
+def room() -> Json:
+    """How many goals the daily goals job may still set: while fewer than
+    TARGET_OPEN are open, the open count, the room left and whether an income
+    goal is open; at TARGET_OPEN or more, only a `why`, which bin/act reads
+    as an empty required input and skips the run before any model turn."""
+    goals = all_goals()
+    open_now = [g for g in goals if g["status"] == "open"]
+    if len(open_now) >= TARGET_OPEN:
+        return {"why": f"{len(open_now)} goals are open; the goals job keeps {TARGET_OPEN}"}
+    return {"open": len(open_now), "target": TARGET_OPEN, "room": TARGET_OPEN - len(open_now),
+            "income_open": any(g["check_kind"] == INCOME_KIND for g in open_now), "income_kind": INCOME_KIND}
 
 
 def ranking() -> Json:

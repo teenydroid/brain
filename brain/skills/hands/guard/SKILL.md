@@ -52,6 +52,6 @@ Kinds: R = read: no side effect beyond its read cache; A = acting: posts, sends,
 
 Verbs named in the hand's source: `approve`, `check`, `holds`, `links`, `list`, `release`, `repeats`, `rescreen`, `review`, `reviews`.
 
-Flags named in the hand's source: `--days`, `--fields`, `--limit`, `--note`, `--sampled`, `--status`.
+Flags named in the hand's source: `--days`, `--fields`, `--limit`, `--note`, `--quiet`, `--sampled`, `--status`.
 
 For one verb's exact flags, run `hands/guard <verb> --help` (never put a VAR= in front of a command: the shell refuses it, and DRY_RUN is not yours to set). The full account is in docs/hands.md.

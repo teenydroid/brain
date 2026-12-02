@@ -156,6 +156,14 @@ class HoldsTest(Cli):
         self.assertEqual(out["hold"]["effect"], "allowlisted claim-tiny.xyz")
         self.assertEqual(self.guard("check", body={"text": "see https://claim-tiny.xyz/go fren"})[0], 0)
 
+    def test_a_decision_goes_back_to_the_drafter_unless_quiet(self):
+        from teeny_hands import stimuli
+
+        told, quiet = self.held(), self.held()
+        self.guard("holds", "reject", str(told), "--note", "right call")
+        self.assertEqual(self.guard("holds", "reject", str(quiet), "--quiet")[1]["hold"]["status"], "rejected")
+        self.assertEqual([(s["surface"], s["kind"], s["ref"]) for s in stimuli.pending()], [("x", "hold", f"hold:{told}")])
+
     def test_an_unknown_hold_or_status_is_an_error(self):
         self.assertEqual(self.guard("holds", "approve", "99")[1], {"ok": False, "error": "no hold 99"})
         self.assertEqual(self.guard("holds", "list", "--status", "maybe")[0], 1)

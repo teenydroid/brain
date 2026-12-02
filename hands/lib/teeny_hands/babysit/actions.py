@@ -39,7 +39,7 @@ from typing import Any, Mapping
 from .. import hand
 from ..gh import actions as gh_actions
 from . import audit as auditing
-from . import deploy, ledger, policy, rollback, sitter
+from . import asks, deploy, ledger, policy, rollback, sitter
 from .api import PullsApi
 
 Json = dict[str, Any]
@@ -307,6 +307,11 @@ def sweep(max_results: int = 20, api: PullsApi | None = None) -> Json:
     laid = agent(lambda: sitter.queue(listed["pulls"], api))
     if collected is not None or laid is not None:
         out["sitter"] = {"collected": collected, "queued": laid}
+    # What became of each ask whose pull request ended, told to whoever asked
+    # (teeny_hands.requests); before the deploy, whose restart ends this run.
+    settled = agent(lambda: asks.settle(api))
+    if settled is not None:
+        out["asks"] = settled
     try:
         out["deploy"] = deploy.run()
     except hand.HandError as exc:
