@@ -61,6 +61,8 @@ LEAST = 4
 MAX_LINE = 240
 MIN_LINE = 20
 MAX_TOKENS = 140
+#: Wilder than a post (0.9). By 1.2 it leaks chat markers and by 1.4 it is word salad (2026-12-02).
+TEMPERATURE = 1.1
 #: No new question is started after this. The guard takes most of it, so the job runs detached.
 BUDGET_SECS = 900
 ASK_SECS = 30
@@ -209,7 +211,7 @@ def fever() -> Json:
                     break
                 messages = [{"role": "system", "content": jobs.DRAFT_SYSTEM}, {"role": "user", "content": question}]
                 with ThreadPoolExecutor(CANDIDATES) as pool:
-                    said = list(pool.map(lambda _: jobs.complete(row["sampler_path"], messages, 0.95, MAX_TOKENS, ASK_SECS),
+                    said = list(pool.map(lambda _: jobs.complete(row["sampler_path"], messages, TEMPERATURE, MAX_TOKENS, ASK_SECS),
                                          range(CANDIDATES)))
                 texts: list[str] = []
                 for one in said:
