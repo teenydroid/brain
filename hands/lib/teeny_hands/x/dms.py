@@ -350,8 +350,6 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
                 for cid, events in polled.items():
                     _keep_key_events(conn, cid, polled_keys.get(cid) or [])
                     batches.setdefault(cid, []).extend(events)
-                conn.execute("INSERT INTO x_dm_polls (name, at) VALUES ('events', ?)"
-                             " ON CONFLICT(name) DO UPDATE SET at = excluded.at", (hand.now(),))
         counts = {s: 0 for s in STATUSES}
         fresh: list[tuple[str, Json]] = []
         seen_events: set[str] = set()
@@ -368,6 +366,11 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
         if unread:
             raise unread[0]  # a key could not be fetched: the inbox stays as it is for the next run
         handles = _handles(api, sorted({m["sender_id"] for _, m in fresh}))
+        if polling:
+            # Only now is the poll done: a poll-only event has no inbox row, so a
+            # pause that stopped this run before here must leave the poll due.
+            conn.execute("INSERT INTO x_dm_polls (name, at) VALUES ('events', ?)"
+                         " ON CONFLICT(name) DO UPDATE SET at = excluded.at", (hand.now(),))
         for cid, message in fresh:
             participant = _participant(cid, me)
             status, note, hold_id = None, None, None

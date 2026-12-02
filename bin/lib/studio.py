@@ -983,7 +983,7 @@ def read_slot_and_desk(room: Room, args: argparse.Namespace) -> tuple[Json, Json
     post; the desk is optional (its events are at most two optional cards)."""
     slot: Json = {}
     if not args.no_slot:
-        ok, got = room.hand(["x", "slot"])
+        ok, got = room.hand(["x", "slot"], dry=room.dry)  # a live run reads it live: a rehearsal is never paused, a real run is
         slot = got if isinstance(got, dict) else {"error": str(got)[:300]}
         shut = not ok or not (isinstance(got, dict) and got.get("open") is True)
         if shut and not (args.dry_run or args.force_slot):

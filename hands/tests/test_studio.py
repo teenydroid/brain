@@ -1173,6 +1173,20 @@ class PublishTest(unittest.TestCase):
         with mock.patch("teeny_hands.x.credit.writes_paused", lambda: None):
             self.assertFalse(studio.x_paused(record))
 
+    def test_a_live_run_reads_the_slot_live_so_the_pause_shuts_it_before_any_turn(self):
+        # hands/x slot answers "paused" only when it is not rehearsing: a read
+        # forced to DRY_RUN=1 would let a live run spend its turns first.
+        paused = (True, {"open": False, "why": "paused", "rule": "x_paused"})
+        args = argparse.Namespace(no_slot=False, force_slot=False, dry_run=False, desk="x")
+        for dry in (False, True):
+            room = ClaimRoom(paused, dry=dry)
+            with mock.patch.object(Path, "read_text", return_value="{}"):
+                try:
+                    studio.read_slot_and_desk(room, args)
+                except studio.Stop:
+                    pass
+            self.assertEqual(room.asked[0], (["x", "slot"], None, dry))
+
     def test_a_hands_x_that_did_not_answer_stops_in_case_it_went_out(self):
         room = XRoom({"a": (-1, "TimeoutExpired: x post")})
         out = studio.publish(room, {}, ["P1", "P2"], blind("a", "b"))

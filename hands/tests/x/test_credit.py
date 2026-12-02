@@ -275,6 +275,27 @@ class DmsTest(DmTest):
         os.environ["TEENY_NOW"] = str(NOW + 15 * MINUTE)
         self.assertEqual(len(dms.pending()["conversations"]), 1)
 
+    def test_a_poll_the_pause_cut_short_stays_due_so_its_events_are_not_lost(self):
+        # A poll-only event has no inbox row: if the poll were marked done before
+        # the run could read it, nothing would fetch it again for a day.
+        self.x.route("GET", "/2/chat/conversations", {"data": []})
+        self.x.route("GET", "/2/users/200/public_keys", OUT, status=402)
+
+        class Needs:
+            def __init__(self, me_id, fetch):
+                self.fetch = fetch
+
+            def decrypt(self, *_):
+                self.fetch(["200"])
+                return []
+
+        with mock.patch.object(dms, "_poll", lambda api, token: ({"c": ["ev"]}, {})), \
+                mock.patch.object(dms.xchat, "Session", Needs), self.assertRaises(XPaused):
+            dms.ingest(poll=True, api=self.api())
+        self.assertEqual(self.rows("SELECT count(*) FROM x_dm_polls"), [(0,)])
+        self.configure(X_DM_POLL_HOURS="1")
+        self.assertTrue(dms._poll_due(dms.db()))
+
     def test_a_message_whose_key_the_pause_kept_back_stays_queued(self):
         self.received(("e1", "hey teeny", "200", 1))
 

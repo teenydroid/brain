@@ -1805,6 +1805,23 @@ class TickTest(unittest.TestCase):
         self.assertEqual([r["status"] for r in self.tick()["resumed"]], ["done", "done"])
         self.assertIn("credits had run out, it went out by itself", self.chats()[-1]["message"])
 
+    def test_a_reply_held_by_the_credit_pause_gets_its_picture_when_x_is_back(self):
+        from teeny_hands.x import credit
+
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\nDRY_RUN=0\n")  # a live beat: a rehearsal is never paused
+        hand._ENV_CACHE = None
+        credit.ran_out()  # X's credits ran out at T0: nothing can be uploaded for 15 minutes
+        os.environ["FAKE_REFUSALS_X"] = json.dumps([self.paced(900, rule="x_paused")])
+        stimuli.add("x", "mention", "111", "gm", who="ana")
+        self.answer({"thought": "", "intents": [{"do": "reply_x", "to": "111", "text": "gm", "image": "me waving"}]},
+                    {"thought": "", "intents": []})
+        self.assertEqual(self.tick()["results"][0]["status"], "deferred")
+        self.assertEqual([c for c in self.sent("upload") if c["hand"] == "x"], [], "no picture is made for a paused X")
+        os.environ.pop("FAKE_REFUSALS_X")
+        self.at(1000)  # the wait is over
+        self.assertEqual(self.tick()["resumed"][0]["status"], "done")
+        self.assertEqual(self.sent("reply")[-1]["body"], {"text": "gm", "media_ids": ["777"]})
+
     def test_a_deferred_reply_still_paced_after_an_hour_goes_back_to_the_mind(self):
         os.environ["FAKE_REFUSALS_X"] = json.dumps([self.paced(600), self.paced(600), self.paced(600)])
         stimuli.add("x", "mention", "111", "gm")

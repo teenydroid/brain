@@ -2191,6 +2191,13 @@ def resume(deadline: float) -> list[Json]:
             name, argv, body = ROUTES[do](intent)
             if item.get("media_ids"):  # made and uploaded before it was deferred
                 body = {**body, "media_ids": item["media_ids"]}
+            elif item.get("media_later") and not _x_paused():
+                # X's credit pause kept its picture from being made; X is back, so it is made now.
+                made, entry["media"] = _media(intent)
+                if made:
+                    body = {**body, "media_ids": made}
+                    item = {**item, "media_ids": made}
+                item = {k: v for k, v in item.items() if k != "media_later"}
             code, out, paced = _send(do, name, argv, body, deadline)
             entry["paced"] = {**(paced or {}), "resumed": True, "deferred_at": item.get("deferred_at"),
                               "held_by": item.get("rule") or PACED.get(do)}
@@ -2261,12 +2268,17 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                             entry["note"] = ("the studio owns your original posts now: this post_x was filed as a "
                                              "pitch (pitch_x), not posted")
                     media_ids: list[str] = []
+                    media_later = False
                     if do in ("post_x", "reply_x") and name == "x" and (
-                            _picture_prompts(intent) or intent.get("shots") not in (None, "")) and not _x_paused():
-                        media_ids, note = _media(intent)
-                        entry["media"] = note
-                        if media_ids:
-                            body = {**body, "media_ids": media_ids}
+                            _picture_prompts(intent) or intent.get("shots") not in (None, "")):
+                        if _x_paused():
+                            # A picture could not be uploaded now: it is made when the held post goes (`resume`).
+                            media_later = True
+                        else:
+                            media_ids, note = _media(intent)
+                            entry["media"] = note
+                            if media_ids:
+                                body = {**body, "media_ids": media_ids}
                     code, out, paced = _send(do, name, argv, body, deadline)
                     over = _too_long(code, out) if do in REWRITTEN else None
                     if over:
@@ -2293,7 +2305,8 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                         entry.update(status="deferred", result=out)
                         _defer({"tick": tick, "n": n, "do": do, "intent": dict(intent), "deferred_at": hand.now(),
                                 "rule": paced["rule"], "wait_seconds": paced.get("wait_seconds"),
-                                **({"media_ids": media_ids} if media_ids else {})})
+                                **({"media_ids": media_ids} if media_ids else {}),
+                                **({"media_later": True} if media_later else {})})
                     else:
                         _landed(entry, do, intent, code, out, parked, set_now)
                     if do == "comment_moltbook" and entry["status"] == "done" and comments.get("left"):
