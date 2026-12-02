@@ -3351,6 +3351,31 @@ Table: `hf_releases`. Rule names: `repo`, `path`, `files`, `size`,
 fine-tune and keep-or-discard loop, laptop GGUF builds, the kid) raise
 `HF_MAX_PARAMS` and add what they need here, by a person's change.
 
+## `tinker`: my own fine-tunes on Tinker
+
+The second road to weights of my own, beside the embryo on this box's CPU: a
+LoRA on a bigger open model, trained on Thinking Machines' Tinker, whose GPUs
+do the work while my code holds the loop. The free tier (Inkling 2 Mini, 26B
+parameters with about 5B active per token, 64K context, rate-limited) costs
+nothing; any other base costs money, so it needs `TINKER_ALLOW_PAID=1`. The
+hand holds `TINKER_API_KEY`; my mind never sees it. Code:
+`teeny_hands/tinker/` (`jobs.py` the checks and the queue, `runner.py` the
+Tinker side, run under the Tinker venv: `TINKER_PYTHON`, else
+`state/tinker/venv/bin/python`, else `/opt/ml/bin/python`). Weights stay on
+Tinker: nothing here publishes anything.
+
+| Verb | | Does |
+|---|---|---|
+| `train` | A | `{name, data, epochs?, lr?, rank?, batch?, base?}` on stdin. Copies `state/home/work/tinker/<data>/train.jsonl` (and `holdout.jsonl`, if there, for a held-out score) into `state/tinker/staging/<id>/` without following a link, checks every line and queues a LoRA run. Each line is `{"messages": [{role, content}, ...]}` ending on the assistant's words, which are the only ones learned. Refused: `name`, `path` (a link, a climb, a missing folder), `data` (another file, a link, a line that is not chat JSON), `size` (`TINKER_MAX_BYTES`, 64 MB; `TINKER_MAX_EXAMPLES`, 50,000), `secret` (a key shape or a value from `secrets/` anywhere in the data, which is about to leave the box), `base` (not in `TINKER_BASES`, or not free while `TINKER_ALLOW_PAID` is off), `params` (epochs 1..5, lr 1e-6..1e-3, rank 8/16/32/64, batch 4..128), `busy` (one run at a time) and `cap` (`TINKER_RUNS_PER_DAY`, 2). Under `DRY_RUN`: every check, nothing queued. |
+| `run` | A | The oldest queued run, carried to the end: `runner.py train` with the key as the only secret in its environment, through the cookbook's supervised loop (linear schedule, a held-out evaluation every 25 steps, a checkpoint every 50), for at most `TINKER_RUN_SECS` (4 hours). It records the sampler checkpoint and the held-out loss, and tells my mind in `notes/inbox/tinker-<id>.md`. Long: a cron job or the operator calls it, not a beat. Under `DRY_RUN`: the run stays queued. |
+| `sample` | A | `{job?, prompts, n?, max_tokens?, temperature?, system?}` on stdin: a finished run (by id or name), or the free base without `job`, answers 1 to 20 prompts, 1 to 4 times each. What comes back is scanned for secrets. Cap: `TINKER_SAMPLE_PROMPTS_PER_DAY` answers (200). Under `DRY_RUN`: nothing is sent. |
+| `draft` | A | `{spark` or `prompt, n?, temperature?}` on stdin: my tweet drafter. The run named by `TINKER_DRAFTER` (an id or name), else my latest finished run, writes `n` drafts (1 to 8) through Tinker's OpenAI-compatible endpoint (`TINKER_OAI_URL`), the key in the request header only. A spark is asked as `rewrite this in your voice: <spark>`, the task it learned facts-in, voice-out. Only drafts the guard would let out and that hold no secret come back; the rest are counted by why, never shown. Drafts only: posting still goes through `hands/x` and its guard. Cap: `TINKER_DRAFTS_PER_DAY` (400). Under `DRY_RUN`: nothing is sent. |
+| `status [--max N]` | R | Today's runs and sampled answers against their caps, whether paid bases are allowed, and the latest runs with their checkpoint and held-out loss. |
+
+Tables: `tinker_runs`, `tinker_samples`, `tinker_drafts`. Rule names: `name`, `path`, `data`,
+`size`, `secret`, `base`, `params`, `busy`, `cap`, `job`, `body`. Anything
+the child prints is scrubbed of the key before it is stored or shown.
+
 ## `bounty`: bounties Teeny opens, judges and pays
 
 | Verb | | Does |
