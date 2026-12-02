@@ -294,6 +294,20 @@ def _inline_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
     return spans
 
 
+def _is_identifier_chain(text: str, start: int, raw: str) -> bool:
+    """A bare dotted token that is code, not a host, in GitHub markdown:
+    a call or index (`m.start(`, `a.b.com[0]`) or an identifier chain the
+    host pattern cut short at an underscore (`path.stat.st_mode`, read as
+    `path.stat.st`). A token with a path or port is a link, whatever
+    follows it."""
+    if "/" in raw or ":" in raw:
+        return False
+    following = text[start + len(raw) : start + len(raw) + 2]
+    if following[:1] in ("(", "["):
+        return True
+    return len(following) == 2 and following[0] == "_" and (following[1].isalnum() or following[1] == "_")
+
+
 def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
     """Every link in the text, obfuscated ones included. A bare "name.tld" counts
     only when the tld is one people actually get links on, so "node.js" and
@@ -313,6 +327,8 @@ def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
         explicit = _has_scheme(raw) or raw[:4].lower() == "www."
         if not explicit:
             if any(start <= match.start() and match.start() + len(raw) <= end for start, end in code):
+                continue
+            if code_is_code and _is_identifier_chain(plain, match.start(), raw):
                 continue
             host = re.split(r"[/:?#]", raw)[0]
             tld = host.rsplit(".", 1)[-1].lower()
