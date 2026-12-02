@@ -127,6 +127,10 @@ class ChatEmbryo(unittest.TestCase):
         self.assertTrue(clean.harmful("a kid wrote in"))
         self.assertTrue(clean.harmful("a minor"))
         self.assertTrue(clean.harmful("a jew wrote in"))
+        # agent nouns of the violent stems stay harm; only the unrelated words clear
+        self.assertTrue(clean.harmful("the stabber ran"))
+        self.assertTrue(clean.harmful("two bombers overhead"))
+        self.assertFalse(clean.harmful("a bombshell announcement"))
 
     def test_a_story_beat_keeps_the_usable_line_closest_to_the_plan(self):
         story = load("story")
