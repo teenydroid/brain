@@ -46,6 +46,12 @@ class GoalsDailyTest(unittest.TestCase):
         self.assertIn("While `income_open` is false, this goal is on income", text)
         self.assertIn("`deadline_days` from 7 to 14", text)
 
+    def test_attention_on_the_token_is_the_main_job_and_the_fences_stay(self):
+        text = (REPO / "brain" / "playbooks" / "goals.md").read_text(encoding="utf-8")
+        self.assertIn("bring as much attention as you can to your token, $TINY", text)
+        self.assertIn("Never tell anyone to buy or hold, never promise a price", text)
+        self.assertIn("Never a goal about the $TINY price", text)
+
 
 if __name__ == "__main__":
     unittest.main()
