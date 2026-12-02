@@ -165,16 +165,20 @@ tz = "Asia/Kolkata"
 command = "bin/act evening"
 
 # The daily show-what-i-made original on X (2026-12-01, issue #739): the
-# third post of the day after the gm and the evening. 07:30 IST is 02:00Z,
-# 6.5 hours after the 19:30Z evening post and 11 hours before the 13:00Z gm,
-# inside the posting rules' five-hour gap and three originals a day (they do
+# first post of the UTC day now (2026-12-02, issue #764), ahead of the gm and
+# the evening, so it gets an original slot and the day's one link slot before
+# anything else can spend them. 06:00 IST is 00:30Z: the earliest slot the
+# posting rules' five-hour gap allows after the 19:30Z evening post (00:05Z
+# as first written would sit 4h35m after it, inside the gap, and `hands/x
+# slot` would refuse the run on every morning after an evening post).
+# 12.5 hours before the 13:00Z gm, inside the three originals a day (they do
 # not move). brain/playbooks/show-made.md: one real thing I made or shipped,
 # starting with the embryo reveal; a skip when nothing new shipped. Not the
 # old studio slot: brain/playbooks/show.md already exists as the legacy
 # 23:00 post (jobs.studio-2300, enabled = false), so this playbook and job
 # carry the new name. No catch-up: a late show post would be the wrong post.
 [jobs.show-made]
-schedule = "30 7 * * *"
+schedule = "0 6 * * *"
 tz = "Asia/Kolkata"
 command = "bin/act show-made"
 
