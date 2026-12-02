@@ -94,6 +94,24 @@ class DisclaimersTest(unittest.TestCase):
     def test_leaves_words_that_merely_contain_the_letters_alone(self):
         self.assertEqual(style("the unfair advantage of a plush toy is patience").fixes, [])
 
+    # 2026-11-30..12-02: a self/ page of my diary that named the disclaimers
+    # had the whole page tidied, and "from .keep/" came out "from.keep/",
+    # which the link check then refused as a link.
+    def test_dropping_a_disclaimer_never_glues_a_word_onto_a_dotfile(self):
+        note = ("the house style drops nfa. recovered from .keep/snap\n- .github/workflows/check.yml\n"
+                "mkdir -p .ci/artifacts and port to .NET , then ship the .app .")
+        result = style(note, max_length=20000)
+        self.assertIn("dropped a disclaimer", result.fixes)
+        for kept in ("from .keep/snap", "- .github/workflows", "-p .ci/artifacts", "to .NET", "the .app"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, result.text)
+        # Punctuation that ends a word still loses the blank before it.
+        self.assertIn(".NET, then", result.text)
+        self.assertTrue(result.text.endswith(".app."))
+
+    def test_capping_emoji_never_glues_a_word_onto_a_dotfile(self):
+        self.assertEqual(style("🚀 🔥 from .keep/snap", max_emoji=1).text, "🚀 from .keep/snap")
+
 
 class LeadingHandlesTest(unittest.TestCase):
     def test_drops_the_handle_x_adds_to_a_reply_itself(self):

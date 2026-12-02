@@ -361,3 +361,21 @@ class CodeSpanTest(unittest.TestCase):
     def test_an_identifier_off_github_reads_as_before(self):
         self.assertEqual([link.raw for link in find_links("path.stat.st_mtime")], ["path.stat.st"])
         self.assertEqual([link.raw for link in find_links("evil.sh(x)")], ["evil.sh"])
+
+    # guard_holds, 2026-11-30..12-02: about 200 pending link holds on my
+    # diary's self/ pages and my pull requests cut "hosts" such as
+    # `from.keep/`, `at.github/` and `-p.ci/artifacts`. Each is a file path
+    # after a tld nobody gets links on.
+    def test_a_path_after_a_made_up_tld_is_a_file_on_github(self):
+        for text in ("at.github/workflows/check.yml", "from.keep/snap", "-p.ci/artifacts",
+                     "-.github/workflows", "outer.rows/outer.status"):
+            with self.subTest(text=text):
+                self.assertEqual(self.bare(text), [])
+
+    def test_a_path_after_a_real_tld_is_still_a_link_on_github(self):
+        self.assertEqual(self.bare("see evil.com/x"), ["evil.com/x"])
+        self.assertEqual(self.bare("see github.com/someone/repo"), ["github.com/someone/repo"])
+        self.assertEqual(self.bare("see evil.app"), ["evil.app"])
+
+    def test_a_path_after_a_made_up_tld_off_github_reads_as_before(self):
+        self.assertEqual([link.raw for link in find_links("from.keep/snap")], ["from.keep/snap"])

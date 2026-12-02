@@ -90,7 +90,13 @@ _LEADING_HANDLES = re.compile(r"^(?:\s*@[A-Za-z0-9_]{1,15}\b[\s,:]*)+")
 _DASH = re.compile(r"\s*[—–]\s*")
 _DOUBLE_COMMA = re.compile(r",\s*,")
 _RUNS_OF_BLANKS = re.compile(r"[ \t]{2,}")
-_BLANKS_BEFORE_PUNCTUATION = re.compile(r"[ \t]+([,.!?])")
+# Only punctuation that ends a word, as links.py tidies after a cut: the
+# blank before `.keep`, `.github/` or `.NET` stays. Dropping a disclaimer
+# tidies the whole draft, and on 2026-11-30..12-02 that glued "from .keep/",
+# "- .github/workflows" and "mkdir -p .ci/artifacts" into "from.keep/",
+# "-.github/workflows" and "-p.ci/artifacts", which the link check then read
+# as links and refused, in about 200 of my diary's self/ pages.
+_BLANKS_BEFORE_PUNCTUATION = re.compile(r"[ \t]+([,.!?])(?![\w/])")
 _REPEATED_PUNCTUATION = re.compile(r"([,.!?])[ \t]*\1")
 # `$` in the Rust is the end of the text; `\Z` is that here (`$` would also
 # match before a final newline).
