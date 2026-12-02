@@ -39,7 +39,8 @@ async function turn(ctx: CoreContext, agentId: string, sessionTail: string, p: R
       ...(cwd ? { cwd } : {}),
       timeoutSecs: s.store.agentTimeoutSecs,
     });
-    s.costLog.record({
+    // With the meter on, every call of this run is already in the ledger (main.ts): a second row would count it twice.
+    if (!s.metered()) s.costLog.record({
       ts: Date.now(),
       agent: agentId,
       ...(result.model ? { model: result.model } : {}),

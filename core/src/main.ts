@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { connect, type AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { AgentCatalog } from "./agents/provision.js";
-import { CostLog } from "./agents/cost.js";
+import { chargeRow, CostLog } from "./agents/cost.js";
 import { bareModel } from "./agents/model.js";
 import { resolvePaths, serveSettings } from "./config/paths.js";
 import { ensurePrivateDir, tightenTree, unsafeAncestors } from "./config/private.js";
@@ -379,6 +379,7 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
   /** bin/spine sends its settings one after another at boot, seconds apart (it asks the model server for windows between them): wait for a long quiet, once. */
   const settleMs = (): number =>
     Date.now() - servingSince < (opts.bootWindowMs ?? BOOT_WINDOW_MS) ? (opts.bootSettleMs ?? BOOT_SETTLE_MS) : (opts.settleMs ?? SETTLE_MS);
+  const costLog = new CostLog(join(paths.openclawDir, "cost.jsonl"));
   const ctx: CoreContext = {
     env,
     root: paths.root,
@@ -389,7 +390,8 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
       store,
       sealer,
       runner,
-      costLog: new CostLog(join(paths.openclawDir, "cost.jsonl")),
+      costLog,
+      metered: () => meterUrl !== undefined,
       gatewayRunning: () => supervisor?.running ?? false,
       configChanged: () => {
         // The file follows at once; the restart, if any, waits for the burst to end (and not past MAX_SETTLE_MS).
@@ -442,6 +444,15 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
         upstream: env.LOCAL_OPENAI_URL,
         port: Number(env.TEENY_METER_PORT || METER_PORT),
         ...(tracing.otel ? { otlpUrl: tracing.otel.endpoint, captureContent: tracing.otel.captureContent } : {}),
+        onCharge: (c) => {
+          const row = chargeRow(c);
+          if (!row) return;
+          try {
+            costLog.record(row);
+          } catch (e) {
+            log("warn", "a model charge was not filed in the cost ledger", { error: e instanceof Error ? e.message : String(e) });
+          }
+        },
         log,
       });
       meterUrl = meter.url;

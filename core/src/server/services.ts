@@ -12,6 +12,8 @@ export interface CoreServices {
   sealer: Sealer | undefined;
   runner: AgentRunner;
   costLog: CostLog;
+  /** True once the model meter listens: it then files every model call in costLog itself. */
+  metered(): boolean;
   /** Is the Gateway child up? */
   gatewayRunning: () => boolean;
   /** Settings the Gateway config is built from changed: rewrite it and restart the Gateway (debounced). */
