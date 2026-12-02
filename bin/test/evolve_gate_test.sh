@@ -173,6 +173,26 @@ playbook_lines() {
 }
 
 playbook_lines big 245
+# The hands table the gate reads as data (issue #758): a row for every hand
+# the cases below add, so the passing cases pass on the row check too. The
+# refused case uses a fresh name with no row here.
+cat >"$fx/AGENTS.md" <<'EOF'
+# AGENTS.md
+
+### Every hand, and how an agent reaches it
+
+| Hand | What it holds or does | How an agent reaches it | Verbs |
+|---|---|---|---|
+| `guard` | The content filter | scripts | [docs](docs/hands.md#guard) |
+| `x` | The X keys | beat; mind | [docs](docs/hands.md#x) |
+| `sparrow` | A new hand in the gate's tests | scripts | [docs](docs/hands.md#sparrow) |
+| `guardian` | A new hand in the gate's tests | scripts | [docs](docs/hands.md#guardian) |
+| `xylophone` | A new hand in the gate's tests | scripts | [docs](docs/hands.md#xylophone) |
+| `wren` | A new hand in the gate's tests | scripts | [docs](docs/hands.md#wren) |
+| `noisy` | A new hand in the gate's tests | scripts | [docs](docs/hands.md#noisy) |
+| `bare` | A new hand in the gate's tests | scripts | [docs](docs/hands.md#bare) |
+| `bom` | A new hand in the gate's tests | scripts | [docs](docs/hands.md#bom) |
+EOF
 g add -A
 g commit -q -m base
 base="$(g rev-parse HEAD)"
@@ -371,6 +391,11 @@ commit
 passes "a new hand whose test lives in a test package passes"
 
 branch
+hand_sparrow wren
+commit
+passes "a new hand whose row is already on main passes"
+
+branch
 hand_sparrow guardian
 hand_sparrow xylophone
 commit
@@ -541,6 +566,11 @@ EOF
 chmod +x "$fx/hands/sparrow"
 commit
 refuses "a new hand with no test is refused" hand-contract
+
+branch
+hand_sparrow finch
+commit
+refuses "a new hand with no row in AGENTS.md's hands table is refused" hand-contract
 
 branch
 hand_noisy

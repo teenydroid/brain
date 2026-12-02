@@ -44,9 +44,10 @@ The eight rules (registry `approvedScope`):
 5. invariants    an invariant anchor stops matching (bin/eval invariants).
 6. diff-size     over 400 changed lines in total, or over 60 in SOUL.md and
                  CONTEXT.md combined.
-7. hand-contract a new hand has no test that parses, or breaks the contract
+7. hand-contract a new hand has no test that parses, breaks the contract
                  in hands/lib/teeny_hands/hand.py: one JSON object on
-                 stdout, exit codes 0, 1 or 2.
+                 stdout, exit codes 0, 1 or 2, or has no row in AGENTS.md's
+                 hands table (the table is read from BASE, as data).
 8. checks        the hands' unit tests or shellcheck fail on the candidate.
 
 How it stays honest:
@@ -232,6 +233,28 @@ def _count_lines(data: bytes) -> int:
     if not data:
         return 0
     return data.count(b"\n") + (0 if data.endswith(b"\n") else 1)
+
+
+def _hand_rows_in(text: str) -> set[str]:
+    """Hand names in the first cell of AGENTS.md's "Every hand" table.
+
+    Read as data, never imported: the same shape
+    hands/tests/test_agents_md.py pins (test_every_hand_has_a_row), so a
+    candidate the gate passes cannot fail that test in CI for a missing row.
+    """
+    rows: set[str] = set()
+    start = text.find("### Every hand")
+    if start < 0:
+        return rows
+    section = text[start:]
+    nxt = re.search(r"^#{2,3} ", section[len("### Every hand"):], re.M)
+    if nxt:
+        section = section[:len("### Every hand") + nxt.start()]
+    for line in section.splitlines():
+        cells = line.split("|")
+        if len(cells) > 4 and "`" in cells[1]:
+            rows.update(re.findall(r"`([a-z0-9-]+)`", cells[1]))
+    return rows
 
 
 def _hand_name(path: str) -> str | None:
@@ -810,12 +833,14 @@ def _test_file(copy: Path, name: str) -> Path | None:
 
 
 def check_hands(copy: Path, changes: list[Change], base_tree: set[str],
-                sandbox: str) -> tuple[list[Refusal], list[dict]]:
+                sandbox: str, base_hand_rows: set[str]) -> tuple[list[Refusal], list[dict]]:
     """Rules 7 and 8, the hand half: a new hand has no test that parses, or
-    breaks the hand contract (one JSON object on stdout, exit 0/1/2); the
-    hands' unit tests fail. The probe and the tests run candidate code, so
-    they run in bwrap or not at all: without a sandbox they are skipped and
-    reported, never run unsandboxed."""
+    breaks the hand contract (one JSON object on stdout, exit 0/1/2), or has
+    no row in AGENTS.md's hands table as of BASE; the hands' unit tests
+    fail. The probe and the tests run candidate code, so they run in bwrap
+    or not at all: without a sandbox they are skipped and reported, never
+    run unsandboxed. The row check reads the table as data and runs no
+    candidate code, so it sits in the static half below."""
     refused: list[Refusal] = []
     skipped: list[dict] = []
     hands, tested = _names_in_diff(changes)
@@ -823,7 +848,12 @@ def check_hands(copy: Path, changes: list[Change], base_tree: set[str],
     if not new and not tested:
         return refused, skipped
 
-    # Rule 7, the static half: every new hand has a test that parses.
+    # Rule 7, the static half: every new hand has a test that parses, and a
+    # row in AGENTS.md's hands table already on BASE (#758: a candidate that
+    # adds a hand passes the gate and then fails test_every_hand_has_a_row
+    # in CI). A candidate may not edit AGENTS.md, so only a row already on
+    # main counts; a library-only hand (no launcher file) has no row to
+    # miss, and the test does not cover it either.
     for name in new:
         test = _test_file(copy, name)
         if test is None:
@@ -833,6 +863,10 @@ def check_hands(copy: Path, changes: list[Change], base_tree: set[str],
             py_compile.compile(str(test), doraise=True)
         except py_compile.PyCompileError as exc:
             refused.append(Refusal(RULE_HAND, f"new hand {name}'s test does not parse: {exc}"))
+        entry = copy / "hands" / name
+        if entry.is_file() and not entry.is_symlink() and name not in base_hand_rows:
+            refused.append(Refusal(RULE_HAND,
+                                   f"new hand {name} has no row in AGENTS.md's hands table"))
 
     # Rules 7 (probe) and 8 (tests): candidate code, bwrap or nothing.
     if sandbox != "bwrap":
@@ -917,6 +951,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise GateError(f"no commit at {args.head}")
         base_tree = base_files(root, base)
         blobs = base_blobs(root, base)
+        try:
+            base_hand_rows = _hand_rows_in(base_show(root, base, "AGENTS.md"))
+        except GateError:
+            # No AGENTS.md at BASE: no row exists, so a new hand is refused
+            # for the missing row rather than the gate erroring out.
+            base_hand_rows = set()
         changes = _changes_commits(root, base, head) if head else _changes_worktree(root, base)
         with tempfile.TemporaryDirectory(prefix="evolve-gate-") as scratch:
             scratch_path = Path(scratch)
@@ -949,7 +989,8 @@ def main(argv: list[str] | None = None) -> int:
                 doctor_refusal = check_doctor(gate_root, copy)
                 if doctor_refusal:
                     refused.append(doctor_refusal)
-                hand_refused, hand_skipped = check_hands(copy, changes, base_tree, sandbox)
+                hand_refused, hand_skipped = check_hands(copy, changes, base_tree, sandbox,
+                                                         base_hand_rows)
                 refused.extend(hand_refused)
                 skipped.extend(hand_skipped)
             else:
