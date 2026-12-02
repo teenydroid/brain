@@ -1,0 +1,378 @@
+# Which secret keys each hand may read from secrets/teeny.env
+# (hands/lib/teeny_hands/hand.py, "which keys a hand may read").
+#
+# A process is the hand its entry script names: `hands/x` runs as `x`, and
+# library code it calls in-process (the guard's gate, the wallet's x402 gate)
+# reads with x's keys. Every hand reads every switch and cap (DRY_RUN,
+# X_REPLIES, MIND_PRS_PER_DAY, ...); only keys need a grant here. A key is a
+# setting named like one (`*_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`,
+# `*_PASSPHRASE`, `*_PHRASE`, `*_SEED`, `*_MNEMONIC`, `*_RPC_URL`,
+# `EVM_RPC_URL_*`: an RPC endpoint may carry a provider's key), or one named
+# in [keys] below.
+#
+# A hand not listed here reads no key at all, and its error names this file.
+# This file is under evals/, so it is frozen: a hand cannot grant itself a key,
+# and a person adds one by pull request. The bin/ scripts, the core and the
+# test runner are the operator's code and read every key.
+#
+# The first version is what each hand's code read before this file existed:
+# every key named in the modules its entry imports, in-process and
+# transitively (`python3 hands/tests/test_hand_keys.py` prints that scan), so
+# nothing that worked broke. hands/tests/test_hand_keys.py fails when a hand's
+# code comes to read a key it is not granted, and when this file lists a hand
+# that does not exist (a grant waiting for whichever new hand takes the name).
+
+[keys]
+# Keys not named like one.
+names = [
+  "X_OAUTH2_CLIENT_ID",  # half of X's OAuth 2.0 client pair, with X_OAUTH2_CLIENT_SECRET
+]
+
+[hands]
+babysit = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GITHUB_TOKEN",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+bounty = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GIPHY_API_KEY",
+  "MOLTBOOK_API_KEY",
+  "SOLANA_RPC_URL",
+  "TINKER_API_KEY",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+brief = []
+build = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GITHUB_TOKEN",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+call = ["MOLTBOOK_API_KEY"]
+chan = []
+chart = []
+deliveries = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+  "X_OAUTH2_CLIENT_ID",
+  "X_OAUTH2_CLIENT_SECRET",
+]
+deploy = []
+dripsplan = []
+film = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GIPHY_API_KEY",
+  "SOLANA_RPC_URL",
+  "SURPLUS_API_KEY",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+firsts = []
+gh = ["GITHUB_TOKEN"]
+git = []
+giveaway = [
+  "AGENTMAIL_API_KEY",
+  "DIARY_GITHUB_TOKEN",
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GIPHY_API_KEY",
+  "GITHUB_TOKEN",
+  "GIVEAWAY_RPC_URL",
+  "MOLTBOOK_API_KEY",
+  "RECEIPTS_GITHUB_TOKEN",
+  "SOLANA_RPC_URL",
+  "TINKER_API_KEY",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+goals = [
+  "AGENTMAIL_API_KEY",
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GITHUB_TOKEN",
+  "MOLTBOOK_API_KEY",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+guard = [
+  "AGENTMAIL_API_KEY",
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GIPHY_API_KEY",
+  "MOLTBOOK_API_KEY",
+  "SOLANA_RPC_URL",
+  "SURPLUS_API_KEY",
+  "TINKER_API_KEY",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+hf = ["HF_TOKEN"]
+hn = []
+image = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GIPHY_API_KEY",
+  "SOLANA_RPC_URL",
+  "SURPLUS_API_KEY",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+keychain = ["AGENTMAIL_API_KEY"]
+lab = []
+ladder = ["GITHUB_TOKEN"]
+listen = []
+lore = ["GITHUB_TOKEN"]
+mail = [
+  "AGENTMAIL_API_KEY",
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+meme = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GIPHY_API_KEY",
+  "SOLANA_RPC_URL",
+  "SURPLUS_API_KEY",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+moltbook = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GITHUB_TOKEN",
+  "MOLTBOOK_API_KEY",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+people = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+reddit = ["AGENTMAIL_API_KEY"]
+reel = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GIPHY_API_KEY",
+  "SOLANA_RPC_URL",
+  "SURPLUS_API_KEY",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+remake = ["SURPLUS_API_KEY", "YOUTUBE_API_KEY"]
+rent = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "RENTAHUMAN_API_KEY",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+  "X_OAUTH2_CLIENT_ID",
+  "X_OAUTH2_CLIENT_SECRET",
+]
+requests = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+slopcash = ["GITHUB_TOKEN"]
+stats = [
+  "AGENTMAIL_API_KEY",
+  "GITHUB_TOKEN",
+  "MOLTBOOK_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+stimuli = []
+story = ["GITHUB_TOKEN"]
+surplus = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+tasks = ["AGENTMAIL_API_KEY"]
+telegram = ["TELEGRAM_BOT_TOKEN"]
+tinker = ["TINKER_API_KEY"]
+trend = []
+upstream = ["GITHUB_TOKEN"]
+video = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GIPHY_API_KEY",
+  "SOLANA_RPC_URL",
+  "SURPLUS_API_KEY",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+]
+vps = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+wallet = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "JUPITER_API_KEY",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+world = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]
+x = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "GIPHY_API_KEY",
+  "SOLANA_RPC_URL",
+  "TINKER_API_KEY",
+  "VULTR_API_KEY",
+  "X_ACCESS_TOKEN",
+  "X_ACCESS_TOKEN_SECRET",
+  "X_API_KEY",
+  "X_API_SECRET",
+  "X_BEARER_TOKEN",
+  "X_OAUTH2_CLIENT_ID",
+  "X_OAUTH2_CLIENT_SECRET",
+]
+x402 = [
+  "EQVPS_API_TOKEN",
+  "EVM_RPC_URL_ARBITRUM",
+  "EVM_RPC_URL_BASE",
+  "EVM_RPC_URL_ETHEREUM",
+  "EVM_RPC_URL_OPTIMISM",
+  "SOLANA_RPC_URL",
+  "VULTR_API_KEY",
+]

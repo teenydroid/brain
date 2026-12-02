@@ -104,7 +104,7 @@ NOT_REPLYABLE = "not replyable: no tag in text"
 
 
 def _username() -> str:
-    return (hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid").lstrip("@")
+    return hand.x_handle()
 
 
 def replyable(conn: sqlite3.Connection, text: Any, conversation_id: Any = None, post_id: Any = None, post: Any = None) -> bool:

@@ -176,7 +176,7 @@ MONEY_WORDS = (r"\$?tiny token|tiny coin|tokens?|coins?|crypto\w*|memecoin\w*|bi
                r"airdrop\w*|presale|giveaway\w*|wallets?|seed phrase|invest\w*|stock tip|shares in|buy now|"
                r"to the moon|pump\w*|price target|guarantee\w*|link in bio|promo code|discount code")
 #: (d) Teeny, its token and any money product, in the shots or the logline.
-ENDORSE_SHOT = re.compile(r"(\$[a-z]{2,10}\b|\b(teeny|teenydroid|mascot|yellow robot|" + MONEY_WORDS + r")\b)", re.I)
+ENDORSE_SHOT = re.compile(r"(\$[a-z]{2,10}\b|\b(teeny|teenydroid|tiny_terminal|tinyterminal_?|mascot|yellow robot|" + MONEY_WORDS + r")\b)", re.I)
 #: (d) In the post's own words: no token pitch beside a real figure. (Teeny's
 #: wallet is part of who it is, and may be named in its own voice.)
 ENDORSE_WORDS = re.compile(

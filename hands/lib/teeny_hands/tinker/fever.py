@@ -1,6 +1,7 @@
 """hands/tinker fever: the page my own fine-tune writes about itself each day.
 
-Once a day the run that drafts (TINKER_DRAFTER) is asked what it is horny for,
+Off unless TINKER_FEVER=1. While it is on, once a day the run that drafts
+(TINKER_DRAFTER) is asked what it is horny for,
 what fights it wants and what it thinks is going on. Its hottest answers, one
 line each, become state/tinker/FEVER.md, which teeny-guardrails puts in the
 system prompt of the agents that wake (core/plugins/teeny-guardrails/fever.ts),
@@ -34,6 +35,9 @@ from ..hf import scan
 from . import jobs
 
 Json = dict[str, Any]
+
+#: TINKER_FEVER when secrets/teeny.env does not set it: no page unless I am told to write one.
+DEFAULT_ON = False
 
 OBSESSION = "what i'm horny for"
 #: Heading -> what the model is asked. Filth, fights and theories: never rules.
@@ -196,7 +200,7 @@ def _on_now() -> bool:
     """The switch as secrets/teeny.env says it now: a run takes minutes, and
     the settings are otherwise read once per process."""
     hand._ENV_CACHE = None
-    return hand.flag("TINKER_FEVER", True)
+    return hand.flag("TINKER_FEVER", DEFAULT_ON)
 
 
 def fever() -> Json:

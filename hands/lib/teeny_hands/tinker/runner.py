@@ -1,6 +1,7 @@
 """Tinker's side of hands/tinker, run under the Tinker venv, never imported by a hand.
 
     PYTHON -I runner.py train  < {"staged", "log", "base", "epochs", "lr", "rank", "batch", "name"}
+    PYTHON -I runner.py export < {"state", "out"}
     PYTHON -I runner.py sample < {"sampler", "base", "prompts", "n", "max_tokens", "temperature", "system"}
 
 TINKER_API_KEY is the only secret in its environment, and nothing here prints
@@ -63,6 +64,14 @@ def train(ask: dict) -> dict:
             raise RuntimeError(failed)
         answer["failed"] = failed
     return answer
+
+
+def export(ask: dict) -> dict:
+    """Downloads a training checkpoint's adapter files as Tinker writes them."""
+    from tinker_cookbook import weights  # noqa: PLC0415
+
+    weights.download(tinker_path=ask["state"], output_dir=ask["out"])
+    return {"files": sorted(p.name for p in Path(ask["out"]).iterdir())}
 
 
 def step_of(checkpoint: dict) -> int | None:
@@ -134,6 +143,8 @@ def main(argv: list[str]) -> int:
         answer = train(ask)
     elif verb == "sample":
         answer = sample(ask)
+    elif verb == "export":
+        answer = export(ask)
     else:
         print(f"unknown verb {verb!r}", file=sys.stderr)
         return 2
