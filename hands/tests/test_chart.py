@@ -105,6 +105,13 @@ class ChartTest(unittest.TestCase):
         with self.assertRaises(hand.HandError):
             candles.fetch("tiny", 7)
         self.assertEqual(candles.rows("tiny", 7), [])
+        self.fake.rows = [
+            [int(T0 * 1000), 1.0, 1.2, 0.9, 1.1],
+            [int(T0 * 1000), 1.0, 1.2, 0.9, 1.1],
+        ]
+        with self.assertRaises(hand.HandError):
+            candles.fetch("tiny", 7)
+        self.assertEqual(candles.rows("tiny", 7), [])
         self.fake.status = 500
         with self.assertRaises(Exception):
             candles.fetch("tiny", 7)

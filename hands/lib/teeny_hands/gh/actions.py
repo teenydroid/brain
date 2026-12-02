@@ -564,6 +564,26 @@ def close_issue(body: Any, gh: GitHubApi | None = None, *, judge: bool = True) -
     return {"closed_issue": repo, "number": number, "html_url": closed.get("html_url")}
 
 
+def edit_issue(body: Any, gh: GitHubApi | None = None, *, judge: bool = True) -> Json:
+    """A new title or body (or both) on an issue of an own repository,
+    through the guard. In-process only (bin/lib/operator_digest.py edits its
+    one issue in place each day): no verb edits one. `judge=False` as in
+    `open_issue`."""
+    body = _body(body, ("repo", "number"), ("title", "body"))
+    owner, name, repo = _own_repo(body["repo"], "edits issues")
+    number = _number(body, "number")
+    given = {key: _string(body, key) for key in ("title", "body") if key in body}
+    if not given:
+        raise hand.HandError('an edit sets "title", "body" or both')
+    fields = guarded(given, "issue", {"repo": repo, "number": number}, judge)
+    if hand.dry_run():
+        return {"dry_run": True, "would_edit_issue": repo, "number": number, **fields}
+    gh = gh or GitHubApi.from_settings()
+    edited = gh.edit_issue(owner, name, number, fields)
+    _record("edit-issue", repo, False, number, fields=sorted(fields), url=edited.get("html_url"))
+    return {"edited_issue": repo, "number": number, "html_url": edited.get("html_url")}
+
+
 def edit_pr(body: Any, gh: GitHubApi | None = None) -> Json:
     """A new title or body (or both) on a pull request of an own repository,
     through the guard. In-process only (the mind's clone revising its own

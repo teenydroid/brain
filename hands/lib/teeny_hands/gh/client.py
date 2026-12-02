@@ -368,6 +368,10 @@ class GitHubApi:
         got = self.call("PATCH", self._path("repos", owner, name, "pulls", str(number)), body={"state": "closed"})
         return {"number": got.get("number"), "state": got.get("state"), "html_url": got.get("html_url")}
 
+    def edit_issue(self, owner: str, name: str, number: int, fields: Mapping[str, str]) -> Json:
+        got = self.call("PATCH", self._path("repos", owner, name, "issues", str(number)), body=dict(fields))
+        return {"number": got.get("number"), "html_url": got.get("html_url")}
+
     def close_issue(self, owner: str, name: str, number: int) -> Json:
         got = self.call(
             "PATCH", self._path("repos", owner, name, "issues", str(number)),

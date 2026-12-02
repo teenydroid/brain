@@ -829,6 +829,51 @@ class PullRequestEditTest(Scratch):
             actions.close_pr({"repo": "tiny-terminal/brain", "number": 7, "merge": True})
 
 
+class IssueEditTest(Scratch):
+    """edit_issue: in-process only, for bin/lib/operator_digest.py's one issue,
+    edited in place each day."""
+
+    def setUp(self):
+        super().setUp()
+        self.gh.route("PATCH", "/repos/teenydroid/brain/issues/9",
+                      {"number": 9, "html_url": "https://github.com/teenydroid/brain/issues/9"})
+
+    def patches(self):
+        return [s.json() for s in self.gh.requests("PATCH", "/repos/teenydroid/brain/issues/9")]
+
+    def test_edits_the_title_and_body_through_the_guard(self):
+        out = actions.edit_issue({"repo": "teenydroid/brain", "number": 9, "title": "t", "body": "new — body"})
+        self.assertEqual((out["edited_issue"], out["number"]), ("teenydroid/brain", 9))
+        self.assertEqual(self.patches(), [{"title": "t", "body": "new, body"}])
+        self.assertEqual([r["verb"] for r in ledger()], ["edit-issue"])
+
+    def test_a_held_body_edits_nothing(self):
+        for judge in (True, False):
+            with self.subTest(judge=judge), self.assertRaises(hand.Refused):
+                actions.edit_issue({"repo": "teenydroid/brain", "number": 9, "body": "what a retard"}, judge=judge)
+        self.assertEqual(self.patches(), [])
+
+    def test_own_repositories_only_and_nothing_under_dry_run(self):
+        with self.assertRaises(hand.Refused):
+            actions.edit_issue({"repo": "someone/else", "number": 9, "body": "b"})
+        self.configure(DRY_RUN="1")
+        got = actions.edit_issue({"repo": "teenydroid/brain", "number": 9, "body": "b"})
+        self.assertEqual((got["dry_run"], got["would_edit_issue"], got["body"]), (True, "teenydroid/brain", "b"))
+        self.assertEqual(self.gh.seen, [])
+
+    def test_bodies(self):
+        for body in ({"repo": "teenydroid/brain", "number": 9}, {"repo": "teenydroid/brain", "number": 0, "body": "b"},
+                     {"repo": "teenydroid/brain", "number": 9, "state": "closed"}):
+            with self.subTest(body=body), self.assertRaises(hand.HandError):
+                actions.edit_issue(body)
+
+    def test_no_verb_edits_an_issue(self):
+        from teeny_hands.gh import cli
+
+        verbs = cli.parser()._subparsers._group_actions[0].choices
+        self.assertNotIn("edit-issue", verbs)
+
+
 class SetStatusTest(Scratch):
     """bin/evolve's `teeny/eval` on a candidate's head: what the babysitter
     reads before it merges a teeny/gen-* pull request."""

@@ -11,8 +11,8 @@
 # - core: the OpenClaw-backed core in core/ (tsc, eslint, vitest on Node 24);
 #   `scripts` passes only when it did too.
 # - web: the Next.js site (lint, tests, the static export).
-# - frozen: on Teeny's own pull requests only (opened by teenydroid, or from
-#   any teeny/ branch, whoever opened it: a generation's teeny/gen-<n>, a
+# - frozen: on Teeny's own pull requests only (opened by Teeny's account, or
+#   from any teeny/ branch, whoever opened it: a generation's teeny/gen-<n>, a
 #   revert's teeny/revert-gen-<n>, a self job's teeny/<slug>), refuse any
 #   change to a path in evals/frozen.txt
 #   (docs/evolve.md, "What Teeny may change"). The operator's PRs skip it.
@@ -173,9 +173,11 @@ jobs:
           [ "$SHELL_TESTS" = success ] && [ "$DOCTOR_TESTS" = success ] && [ "$HANDS_TESTS" = success ] && [ "$CORE_TESTS" = success ]
 
   frozen:
+    # 328816756 is Teeny's account (tiny-terminal, once teenydroid) by its user
+    # id: a rename keeps the id, and a login it gave up can be anybody's.
     if: >-
       github.event_name == 'pull_request' &&
-      (github.event.pull_request.user.login == 'teenydroid' || startsWith(github.head_ref, 'teeny/'))
+      (github.event.pull_request.user.id == 328816756 || startsWith(github.head_ref, 'teeny/'))
     runs-on: ubuntu-latest
     steps:
       # Full history: the check diffs the head from its merge base with main.

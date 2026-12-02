@@ -292,7 +292,8 @@ def capability(conn: sqlite3.Connection, date: str) -> tuple[float, Json]:
     from ..wallet import caps
 
     hands_tested = _hands_with_tests(hand.root())
-    channels = [name for name, keys in CHANNELS.items() if all(hand.setting(k) for k in keys)]
+    # Only whether each channel is wired up: world holds none of their keys.
+    channels = [name for name, keys in CHANNELS.items() if all(hand.configured(k) for k in keys)]
     try:
         caps.load(hand.secrets())
         channels.append("wallet")
