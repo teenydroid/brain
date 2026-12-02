@@ -278,16 +278,18 @@ def probe(staged: Path) -> list[Json]:
     return outputs
 
 
-def adapter_run(staged: Path, run_id: int) -> str:
+def adapter_run(staged: Path, run_id: int) -> tuple[str, int]:
     """The Tinker checkpoint that answers for a staged adapter. The adapter
     must be the exact file hands/tinker export wrote for that run, or the probe
     would ask one set of weights and publish another."""
+    from ..tinker import jobs  # noqa: PLC0415
+
     conn = _db()
     try:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'tinker_exports'").fetchone():
             row = None
         else:
-            row = conn.execute("SELECT r.sampler_path, e.sha256 FROM tinker_exports e JOIN tinker_runs r ON r.id = e.run_id "
+            row = conn.execute("SELECT r.sampler_path, r.state_path, e.sha256 FROM tinker_exports e JOIN tinker_runs r ON r.id = e.run_id "
                                "WHERE r.id = ? AND r.status = 'done' ORDER BY e.id DESC LIMIT 1", (run_id,)).fetchone()
     finally:
         conn.close()
@@ -296,20 +298,35 @@ def adapter_run(staged: Path, run_id: int) -> str:
     if bundle.adapter_digest(staged) != row["sha256"]:
         raise hand.Refused(f"{bundle.ADAPTER} is not the adapter (weights and config) exported from Tinker run #{run_id}; nothing was published",
                            rule="adapter")
-    return row["sampler_path"]
+    if not jobs.same_checkpoint(row["state_path"], row["sampler_path"]):
+        raise hand.Refused(f"Tinker run #{run_id}'s training and sampler checkpoints are not the same save; nothing was published",
+                           rule="adapter")
+    return row["sampler_path"], run_id
 
 
-def probe_adapter(sampler: str) -> list[Json]:
+def probe_adapter(sampler: str, run_id: int) -> list[Json]:
     """The leak probe for an adapter: its base is far too big for this box, so
-    Tinker runs the same checkpoint the adapter was exported from."""
+    Tinker runs the same checkpoint the adapter was exported from. Its answers
+    are spent from the same daily budget as `hands/tinker sample`."""
     from ..tinker import jobs  # noqa: PLC0415
 
     prompts = [line.strip() for line in PROMPTS.read_text(encoding="utf-8").splitlines() if line.strip()]
+    temperatures = (0.0, 1.0, 1.0, 1.0)
+    conn = jobs._db()  # noqa: SLF001
+    try:
+        spent = jobs.reserve_samples(conn, run_id, len(prompts) * len(temperatures))
+    finally:
+        conn.close()
     outputs = []
-    for prompt in prompts:
-        for temperature in (0.0, 1.0, 1.0, 1.0):
-            said = jobs.complete(sampler, [{"role": "user", "content": prompt}], temperature, 64, 60)
-            outputs.append({"prompt": prompt, "text": said})
+    try:
+        for prompt in prompts:
+            for temperature in temperatures:
+                said = jobs.complete(sampler, [{"role": "user", "content": prompt}], temperature, 64, 60)
+                outputs.append({"prompt": prompt, "text": said})
+    except BaseException:
+        jobs.sample_done(spent, "error")
+        raise
+    jobs.sample_done(spent, "done")
     if not any(out["text"] for out in outputs):
         raise hand.Refused("the leak probe got no answers from the model; nothing was published", rule="probe")
     return outputs
@@ -393,7 +410,7 @@ def release() -> Json:
             data_bytes = _data(json.loads(row["checks"]).get("data", []))
             checks = json.loads(row["checks"])
             run_id = checks.get("tinker_run")
-            outputs = probe_adapter(adapter_run(staged, run_id)) if run_id else probe(staged)
+            outputs = probe_adapter(*adapter_run(staged, run_id)) if run_id else probe(staged)
             for out in outputs:
                 scan.scan_text(f"{out.get('prompt', '')}{out.get('text', '')}", "what the model said to the leak probe",
                                emails=True)

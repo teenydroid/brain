@@ -14,6 +14,7 @@ scrubbed of it before it is stored or shown.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -388,6 +389,18 @@ def run() -> Json:
 # --- export -------------------------------------------------------------------------------------------------
 
 
+def same_checkpoint(state: str | None, sampler: str | None) -> bool:
+    """A run's training and sampler checkpoints are one save: the same run and
+    the same step (tinker://run/weights/000250 and tinker://run/sampler_weights/000250).
+    hands/hf probes the sampler one and publishes the training one's adapter."""
+    try:
+        run_a, kind_a, step_a = str(state).removeprefix("tinker://").rsplit("/", 2)
+        run_b, kind_b, step_b = str(sampler).removeprefix("tinker://").rsplit("/", 2)
+    except ValueError:
+        return False
+    return (run_a, kind_a, step_a) == (run_b, "weights", step_b) and kind_b == "sampler_weights" and bool(step_a)
+
+
 def export(body: Any) -> Json:
     """A finished run's adapter, downloaded into work/models/<dir>/ in the
     mind's home, with the SHA-256 that hands/hf will hold it to."""
@@ -403,6 +416,9 @@ def export(body: Any) -> Json:
         conn.close()
     if row is None or "/weights/" not in str(row["state_path"] or ""):
         raise hand.Refused(f"run #{job} has no training checkpoint to export (a sampler one cannot be downloaded)", rule="job")
+    if not same_checkpoint(row["state_path"], row["sampler_path"]):
+        raise hand.Refused(f"run #{job}'s training and sampler checkpoints are not the same save; nothing was exported",
+                           rule="job")
     if hand.dry_run():
         return {"dry_run": True, "would": {"export": job, "dir": name}}
     with hand.lock("tinker-export", timeout=5):
@@ -424,26 +440,35 @@ def export(body: Any) -> Json:
                 raise hand.Refused(f"work/models/{name} is already something other than a folder; pick another dir", rule="path")
             mind_home.ensure("work", "models", name)
             fd = bundle.open_path(["work", "models", name])
+            made: list[str] = []
             try:
                 for path in (config, weights):
                     # Never over a file already there, and never through a link.
                     dest = os.open(path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=fd)
+                    made.append(path.name)
                     with open(path, "rb") as src, os.fdopen(dest, "wb") as sink:
                         while chunk := src.read(1024 * 1024):
                             sink.write(chunk)
                 digest = bundle.adapter_digest(out)
-            except FileExistsError:
-                raise hand.Refused(f"work/models/{name}/ already holds an adapter; pick another dir", rule="path") from None
+                conn = _db()
+                try:
+                    conn.execute("INSERT INTO tinker_exports (at, run_id, dir, sha256) VALUES (?, ?, ?, ?)",
+                                 (hand.now(), job, name, digest))
+                finally:
+                    conn.close()
+            except BaseException as exc:
+                # An interrupted export leaves nothing behind, so the same dir can be tried again;
+                # only the files this call made are removed, never one that was already there.
+                for made_name in made:
+                    with contextlib.suppress(OSError):
+                        os.unlink(made_name, dir_fd=fd)
+                if isinstance(exc, FileExistsError):
+                    raise hand.Refused(f"work/models/{name}/ already holds an adapter; pick another dir", rule="path") from None
+                raise
             finally:
                 os.close(fd)
         finally:
             shutil.rmtree(out, ignore_errors=True)
-        conn = _db()
-        try:
-            conn.execute("INSERT INTO tinker_exports (at, run_id, dir, sha256) VALUES (?, ?, ?, ?)",
-                         (hand.now(), job, name, digest))
-        finally:
-            conn.close()
     return {"run": job, "dir": f"work/models/{name}", "params": params, "sha256": digest}
 
 
@@ -485,14 +510,7 @@ def sample(body: Any) -> Json:
             sampler, base, run_id = row["sampler_path"], row["base"], row["id"]
         else:
             base = _base(body.get("base"))
-        with hand.transaction(conn):
-            used = conn.execute("SELECT COALESCE(SUM(prompts * 1), 0) FROM tinker_samples WHERE at >= ? AND status = 'done'",
-                                (hand.day_start(),)).fetchone()[0]
-            if used + len(prompts) * n > samples_per_day():
-                raise hand.Refused(f"today's {samples_per_day()} sampled answers are spent (TINKER_SAMPLE_PROMPTS_PER_DAY)",
-                                   rule="cap")
-            sample_id = conn.execute("INSERT INTO tinker_samples (at, run_id, prompts, status) VALUES (?, ?, ?, 'asking')",
-                                     (hand.now(), run_id, len(prompts) * n)).lastrowid
+        sample_id = reserve_samples(conn, run_id, len(prompts) * n)
     finally:
         conn.close()
     ask = {"sampler": sampler, "base": base, "prompts": prompts, "n": n, "max_tokens": max_tokens,
@@ -500,7 +518,7 @@ def sample(body: Any) -> Json:
     try:
         answer = child("sample", ask, hand.number("TINKER_SAMPLE_SECS", 240, 10, 280))
     except BaseException:
-        _sample_done(sample_id, "error")
+        sample_done(sample_id, "error")
         raise
     outputs = []
     for item in answer.get("outputs") or []:
@@ -508,11 +526,25 @@ def sample(body: Any) -> Json:
         for text in texts:
             scan.scan_text(text, "what the model said")
         outputs.append({"prompt": str(item.get("prompt", ""))[:2000], "texts": texts})
-    _sample_done(sample_id, "done")
+    sample_done(sample_id, "done")
     return {"run": run_id, "base": base, "outputs": outputs}
 
 
-def _sample_done(sample_id: int, status: str) -> None:
+def reserve_samples(conn: sqlite3.Connection, run_id: int | None, count: int) -> int:
+    """COUNT sampled answers against TINKER_SAMPLE_PROMPTS_PER_DAY, or refuse.
+    Everything that asks Tinker for a run's words, `sample` and hands/hf's leak
+    probe for an adapter, spends from this one day's budget."""
+    with hand.transaction(conn):
+        used = conn.execute("SELECT COALESCE(SUM(prompts * 1), 0) FROM tinker_samples WHERE at >= ? AND status = 'done'",
+                            (hand.day_start(),)).fetchone()[0]
+        if used + count > samples_per_day():
+            raise hand.Refused(f"today's {samples_per_day()} sampled answers are spent (TINKER_SAMPLE_PROMPTS_PER_DAY)",
+                               rule="cap")
+        return conn.execute("INSERT INTO tinker_samples (at, run_id, prompts, status) VALUES (?, ?, ?, 'asking')",
+                            (hand.now(), run_id, count)).lastrowid
+
+
+def sample_done(sample_id: int, status: str) -> None:
     conn = _db()
     try:
         with hand.transaction(conn):
