@@ -462,6 +462,18 @@ class AdapterTest(Scratch):
         self.assertEqual([(r["prompts"], r["status"], r["run_id"]) for r in spent], [(len(asked), "done", 7)])
         self.assertGreater(len(asked), 0)
 
+    def test_a_probe_in_flight_or_failed_halfway_still_counts_against_the_cap(self):
+        self.adapter()
+        conn = jobs._db()
+        pending = jobs.reserve_samples(conn, 7, 5)
+        with self.assertRaises(hand.Refused):
+            jobs.reserve_samples(conn, 7, jobs.samples_per_day())
+        jobs.sample_done(pending, "done", 2)
+        self.assertEqual(conn.execute("SELECT prompts FROM tinker_samples WHERE id = ?", (pending,)).fetchone()[0], 2)
+        with self.assertRaises(hand.Refused):
+            jobs.reserve_samples(conn, 7, jobs.samples_per_day() - 1)
+        conn.close()
+
     def test_a_probe_over_the_sample_cap_asks_tinker_nothing(self):
         self.adapter()
         self.configure(TINKER_SAMPLE_PROMPTS_PER_DAY="3")

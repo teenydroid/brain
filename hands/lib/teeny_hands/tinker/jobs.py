@@ -535,7 +535,7 @@ def reserve_samples(conn: sqlite3.Connection, run_id: int | None, count: int) ->
     Everything that asks Tinker for a run's words, `sample` and hands/hf's leak
     probe for an adapter, spends from this one day's budget."""
     with hand.transaction(conn):
-        used = conn.execute("SELECT COALESCE(SUM(prompts * 1), 0) FROM tinker_samples WHERE at >= ? AND status = 'done'",
+        used = conn.execute("SELECT COALESCE(SUM(prompts * 1), 0) FROM tinker_samples WHERE at >= ? AND status IN ('asking', 'done')",
                             (hand.day_start(),)).fetchone()[0]
         if used + count > samples_per_day():
             raise hand.Refused(f"today's {samples_per_day()} sampled answers are spent (TINKER_SAMPLE_PROMPTS_PER_DAY)",
@@ -544,11 +544,15 @@ def reserve_samples(conn: sqlite3.Connection, run_id: int | None, count: int) ->
                             (hand.now(), run_id, count)).lastrowid
 
 
-def sample_done(sample_id: int, status: str) -> None:
+def sample_done(sample_id: int, status: str, spent: int | None = None) -> None:
+    """Closes a reservation. SPENT trims it to the answers really asked for."""
     conn = _db()
     try:
         with hand.transaction(conn):
-            conn.execute("UPDATE tinker_samples SET status = ? WHERE id = ?", (status, sample_id))
+            if spent is None:
+                conn.execute("UPDATE tinker_samples SET status = ? WHERE id = ?", (status, sample_id))
+            else:
+                conn.execute("UPDATE tinker_samples SET status = ?, prompts = ? WHERE id = ?", (status, spent, sample_id))
     finally:
         conn.close()
 
@@ -743,7 +747,7 @@ def status(limit: int) -> Json:
                                               "sampler_path, result, done_at FROM tinker_runs ORDER BY id DESC LIMIT ?",
                                               (limit,))]
         spent = _spent_today(conn)
-        sampled = conn.execute("SELECT COALESCE(SUM(prompts), 0) FROM tinker_samples WHERE at >= ? AND status = 'done'",
+        sampled = conn.execute("SELECT COALESCE(SUM(prompts), 0) FROM tinker_samples WHERE at >= ? AND status IN ('asking', 'done')",
                                (hand.day_start(),)).fetchone()[0]
         drafted = conn.execute("SELECT COALESCE(SUM(asked), 0) FROM tinker_drafts WHERE at >= ? AND status != 'rehearsed'",
                                (hand.day_start(),)).fetchone()[0]

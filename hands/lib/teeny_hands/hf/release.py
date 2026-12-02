@@ -324,7 +324,8 @@ def probe_adapter(sampler: str, run_id: int) -> list[Json]:
                 said = jobs.complete(sampler, [{"role": "user", "content": prompt}], temperature, 64, 60)
                 outputs.append({"prompt": prompt, "text": said})
     except BaseException:
-        jobs.sample_done(spent, "error")
+        # Answers already given were spent: they stay on the day's budget.
+        jobs.sample_done(spent, "done", len(outputs))
         raise
     jobs.sample_done(spent, "done")
     if not any(out["text"] for out in outputs):
