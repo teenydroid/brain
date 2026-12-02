@@ -311,6 +311,14 @@ print("ok")`);
     expect(out.trim()).toBe("ok");
   });
 
+  it("lists what is on screen before what is off it, so the cap cannot hide the form being looked at", () => {
+    const out = py(`
+js = d.SNAPSHOT_SCRIPT
+assert "seen.concat(rest)" in js and "innerHeight" in js
+print("ok")`);
+    expect(out.trim()).toBe("ok");
+  });
+
   it("reads the proxy file into Playwright's setting, and nothing from an unset one", () => {
     const dir = mkdtempSync(join(tmpdir(), "camoufox-proxy-"));
     try {

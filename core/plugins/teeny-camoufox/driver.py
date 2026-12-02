@@ -39,10 +39,18 @@ SNAPSHOT_SCRIPT = r"""
   const out = [];
   let n = start;
   for (const el of document.querySelectorAll('[data-teeny-ref]')) el.removeAttribute('data-teeny-ref');
+  // What is on screen first, then the rest, so a form scrolled to is not crowded out by the links above it.
+  const seen = [];
+  const rest = [];
   for (const el of document.querySelectorAll(sel)) {
     const r = el.getBoundingClientRect();
     const st = getComputedStyle(el);
     if (r.width < 2 || r.height < 2 || st.visibility === 'hidden' || st.display === 'none') continue;
+    const on = r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+    (on ? seen : rest).push(el);
+    if (seen.length >= __MAX__) break;
+  }
+  for (const el of seen.concat(rest)) {
     if (out.length >= __MAX__) break;
     const ref = 'e' + (++n);
     el.setAttribute('data-teeny-ref', ref);
