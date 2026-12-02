@@ -295,12 +295,18 @@ def _sent_to(conn: Any, who: str, since: float) -> list[Json]:
 
 
 def _liked(conn: Any, post_id: str) -> bool:
-    """Whether X counted a like on a post of mine at its latest checkpoint.
-    A metrics ledger that can't be read raises, so the caller skips nothing:
-    an unreadable like is not evidence that there was none."""
-    row = conn.execute("SELECT likes FROM x_post_metrics WHERE post_id = ? ORDER BY checkpoint DESC LIMIT 1",
-                       (post_id,)).fetchone()
-    return bool(row and (row[0] or 0) > 0)
+    """Whether X counted a like on a post of mine at any checkpoint: a later
+    checkpoint X could not read (likes NULL) does not take back a like an
+    earlier one saw. A metrics ledger that can't be read raises, so the
+    caller skips nothing: an unreadable like is not evidence that there was
+    none."""
+    row = conn.execute("SELECT 1 FROM x_post_metrics WHERE post_id = ? AND likes > 0 LIMIT 1", (post_id,)).fetchone()
+    return row is not None
+
+
+#: How far before my recorded reply time an answer to it may have reached me:
+#: the time is taken after X's write returns, and a webhook can be quicker.
+ANSWER_SLACK_SECS = 600.0
 
 
 def _posted_at(created_at: Any, seen_at: Any) -> float:
@@ -316,16 +322,20 @@ def _posted_at(created_at: Any, seen_at: Any) -> float:
 
 def _answered(conn: Any, who: str, sent: Mapping[str, Any]) -> bool:
     """Whether a reply of mine drew anything back from WHO: a post of theirs
-    in that conversation, or one answering that reply (a copy with no
-    conversation still names its parent), posted after my reply
-    (evolve_reach's test for an answer), or a like. A post that only reached me later, through the hourly
-    fallback, is not an answer when it was written before my reply."""
+    answering that reply (it names it as its parent, so it came after it,
+    whatever the clocks say), a post of theirs in that conversation written
+    after my reply (evolve_reach's test for an answer), or a like.
+
+    My reply's time is when my side recorded it, a little after X published
+    it, so only the conversation test compares times: a post in the
+    conversation that only reached me later, through the hourly fallback, is
+    not an answer when it was written before my reply."""
     conv = str(sent["conversation_id"] or "")
     rows = conn.execute(
         "SELECT conversation_id, post, created_at, seen_at FROM x_mentions WHERE lower(author_username) = ? AND id != ?"
-        " AND seen_at > ?", (who, sent["mention"], sent["at"])).fetchall()
-    back = any(((conv and str(r[0] or "") == conv) or _post_field(r[1], "inReplyToId") == sent["reply_id"])
-               and _posted_at(r[2], r[3]) > sent["at"] for r in rows)
+        " AND seen_at > ?", (who, sent["mention"], sent["at"] - ANSWER_SLACK_SECS)).fetchall()
+    back = any(_post_field(r[1], "inReplyToId") == sent["reply_id"]
+               or (conv and str(r[0] or "") == conv and _posted_at(r[2], r[3]) > sent["at"]) for r in rows)
     return back or _liked(conn, sent["reply_id"])
 
 
