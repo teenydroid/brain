@@ -153,6 +153,30 @@ cat >"$fx/brain/cron.toml" <<'EOF'
 schedule = "0 9 * * *"
 command = "bin/heartbeat"
 EOF
+# A sliver of the real AGENTS.md: only the "Every hand" table, with a row for
+# every hand the tests below create (sparrow, guardian, xylophone, noisy, bare,
+# bom) plus the fixture's own hands (guard, x) — in the fixture those rows are
+# already on main, so a new hand with one of these names passes the table check.
+cat >"$fx/AGENTS.md" <<'EOF'
+# AGENTS.md
+
+### Every hand, and how an agent reaches it
+
+| Hand | What it holds or does | How an agent reaches it | Verbs |
+|---|---|---|---|
+| `guard` | The content filter | scripts | [docs](docs/hands.md#guard) |
+| `x` | The X keys | beat | [docs](docs/hands.md#x) |
+| `sparrow` | A new hand | scripts | [docs](docs/hands.md#sparrow) |
+| `guardian` | A new hand | scripts | [docs](docs/hands.md#guardian) |
+| `xylophone` | A new hand | scripts | [docs](docs/hands.md#xylophone) |
+| `noisy` | A new hand | scripts | [docs](docs/hands.md#noisy) |
+| `bare` | A new hand | scripts | [docs](docs/hands.md#bare) |
+| `bom` | A new hand | scripts | [docs](docs/hands.md#bom) |
+
+### My own reflexes
+
+Nothing here.
+EOF
 cat >"$fx/brain/playbooks/morning.md" <<'EOF'
 +++
 description = "a short morning note"
@@ -541,6 +565,17 @@ EOF
 chmod +x "$fx/hands/sparrow"
 commit
 refuses "a new hand with no test is refused" hand-contract
+
+branch
+hand_sparrow wren
+commit
+refuses "a new hand with no row in AGENTS.md is refused" hand-contract
+
+branch
+hand_sparrow wren
+sed -i '/^### My own reflexes/i | `wren` | A new hand | scripts | [docs](docs/hands.md#wren) |' "$fx/AGENTS.md"
+commit
+refuses "a candidate cannot pass the table check by adding its own row" frozen-path hand-contract
 
 branch
 hand_noisy
