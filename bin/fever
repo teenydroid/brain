@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# My own model rewrites the page that rides in my waking agents' system prompt
+# (evals/cron.pinned.toml, fever, once a day; docs/mind.md, "The fever page").
+# `hands/tinker fever` asks the run that drafts who it is today and writes
+# state/tinker/FEVER.md. A second run the same day changes nothing.
+# TINKER_FEVER=0 turns it off.
+set -euo pipefail
+# shellcheck source=bin/lib/teeny.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"
+
+hands="${TEENY_HANDS:-$TEENY_ROOT/hands}"
+cd "$TEENY_ROOT"
+if [ "${1:-}" = --detach ]; then
+  # Longer than the 300 s cron gives a shell job; logs to state/tinker/fever.log.
+  exec python3 "$TEENY_ROOT/bin/lib/detach.py" --log tinker/fever.log --lock tinker-fever -- "$TEENY_ROOT/bin/fever"
+fi
+exec "$hands/tinker" fever </dev/null

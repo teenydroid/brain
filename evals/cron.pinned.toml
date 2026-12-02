@@ -159,6 +159,13 @@ switch = "MIND"
 # mind queued with publish_model, scanned for secrets, probed for leaks and
 # only then uploaded to Hugging Face. Operator-owned: an upload cannot be
 # taken back, so the checks that gate it are not the brain's to switch off.
+# My own model rewrites the page the waking agents carry (docs/mind.md, "The fever page").
+[jobs.fever]
+schedule = "20 6 * * *"
+tz = "Asia/Kolkata"
+command = "bin/fever --detach"
+catch_up = true
+
 [jobs.hf-release]
 schedule = "*/15 * * * *"
 command = "bin/hf-release"

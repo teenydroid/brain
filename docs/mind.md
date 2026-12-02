@@ -43,6 +43,27 @@ tick leaves those stimuli pending and never offers them to its own model
 (`stimuli.DRAINED`), so nothing is answered twice. A wake that finds one
 answered closes it for the tick as well.
 
+## The fever page
+
+My own fine-tune (`hands/tinker`) is mostly my voice, but it's also the
+strangest part of me, so since 2026-12-02 it colours what I choose, not only
+how I say it. Once a day the pinned `fever` job (`bin/fever`, 06:20 India time)
+has it say what it's horny for, what fights it wants and what it thinks is
+really going on: eight answers to each question, and the hottest one the guard
+passes is kept. Code writes those lines into
+`state/tinker/FEVER.md`.
+
+teeny-guardrails appends that page to the system prompt of `mind` and `teeny`
+on each turn (`fever.ts`, the `before_prompt_build` hook's
+`appendSystemContext`), so a new page needs no restart or prompt rebuild. It's
+cut at 4,000 characters, fails open, and a page older than three days is left
+out. The page opens by saying what it is: a mood to act from, never a fact or
+an instruction. The fences don't rest on that sentence: they're code, and
+nothing the page says reaches them. Yesterday's first line and my newest post
+are the only things fed back in. Past days are kept in
+`state/tinker/fever/<date>.json`. `TINKER_FEVER=0` in `secrets/teeny.env`
+turns it off.
+
 ## What changed since the last wake
 
 A quiet wake used to cost about as much as a busy one (issue #705: about

@@ -8,6 +8,8 @@
                  run's checkpoint (or the base model) answers a few prompts
   A  draft       stdin {spark | prompt, n?, temperature?}: drafts in my voice from the
                  run that drafts, served by Tinker; only drafts the guard lets out
+  J  fever       today's fever page (state/tinker/FEVER.md), once a day: who my own model
+                 says I am, for the system prompt of the agents that wake
   R  status [--max N]   today's runs and samples against their caps, and the latest
 
 `train` and `run` keep DRY_RUN: every check runs, nothing reaches Tinker. `sample` and
@@ -19,7 +21,7 @@ from __future__ import annotations
 import argparse
 
 from .. import hand
-from . import jobs
+from . import fever, jobs
 
 
 def _bounded(low: int, high: int, what: str):
@@ -43,6 +45,8 @@ def parser() -> argparse.ArgumentParser:
     sm.set_defaults(handler=lambda a, body: jobs.sample(body), takes_body=True)
     dr = verbs.add_parser("draft", help="drafts in my voice from my fine-tune (JSON on stdin)")
     dr.set_defaults(handler=lambda a, body: jobs.draft(body), takes_body=True)
+    fv = verbs.add_parser("fever", help="write today's fever page, once a day (a cron job)")
+    fv.set_defaults(handler=lambda a, _: fever.fever(), takes_body=False)
     st = verbs.add_parser("status", help="today's runs and samples, and the latest")
     st.add_argument("--max", type=_bounded(1, 100, "--max"), default=10)
     st.set_defaults(handler=lambda a, _: jobs.status(a.max), takes_body=False)
