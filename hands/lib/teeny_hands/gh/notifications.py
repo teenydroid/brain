@@ -39,7 +39,17 @@ import urllib.parse
 from typing import Any, Mapping
 
 from .. import hand
-from .client import GitHubApi, GitHubError, is_own, recorded_slugs, split_repo, user
+from .client import (
+    DEFAULT_USER,
+    FORMER_USER,
+    RENAMED_AT,
+    GitHubApi,
+    GitHubError,
+    is_own,
+    recorded_slugs,
+    split_repo,
+    user,
+)
 
 STATUSES = ("offered", "held", "skipped")
 #: The most of one notification's words that reach the mind.
@@ -155,9 +165,11 @@ def _one(gh: GitHubApi, conn: sqlite3.Connection, note: Mapping[str, Any], count
     comment = _COMMENT.search(comment_path or "")
     tail = f"#{number}:{comment.group(2) if comment else 'opened'}"
     key = repo + tail
-    # Also the key it had before my account was renamed, so nothing is told twice.
-    if conn.execute("SELECT 1 FROM gh_notifications WHERE key IN (?, ?)",
-                    [slug + tail for slug in recorded_slugs(repo)]).fetchone():
+    # Also the key it had before my account was renamed, so nothing is told
+    # twice. Never a later row: that repository is a stranger's.
+    former = f"{FORMER_USER}/{name}{tail}" if owner.lower() == DEFAULT_USER else key
+    if conn.execute("SELECT 1 FROM gh_notifications WHERE key = ? OR (key = ? AND at < ?)",
+                    (key, former, RENAMED_AT)).fetchone():
         return
     kind = _kind(note, subject_path, comment_path)
     item: Mapping[str, Any] = {}

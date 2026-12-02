@@ -91,7 +91,7 @@ _EVM = re.compile(r"\b0x[0-9a-fA-F]{40}\b")
 _BASE58 = re.compile(r"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b")
 _TOKEN = re.compile(r"\b(?:sk-[\w-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abpr]-[\w-]{10,}|"
                     r"AKIA[0-9A-Z]{16}|eyJ[\w-]{10,}\.[\w-]{10,})")
-_HANDLE = re.compile(r"(?<![\w.@/])@(tiny-terminal(?![\w-])|[A-Za-z0-9_]{2,30})\b")
+_HANDLE = re.compile(r"(?<![\w.@/])@((?i:tiny-terminal)(?![\w-])|[A-Za-z0-9_]{2,30})\b")
 _URL = re.compile(r"https?://[^\s)>\]\"'`]+")
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _WORDS = re.compile(r"[a-z0-9']+")

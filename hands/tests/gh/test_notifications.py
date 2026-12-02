@@ -140,6 +140,16 @@ class NotificationsTest(Scratch):
         out = notifications.ingest()
         self.assertEqual((out["new"], out["stars"]), ({}, 1))
 
+    def test_a_row_under_the_old_name_after_the_rename_hides_nothing_of_mine(self):
+        conn = notifications.db()
+        conn.execute("INSERT INTO gh_notifications (key, repo, number, kind, status, at)"
+                     " VALUES ('teenydroid/crabs#7:99', 'teenydroid/crabs', 7, 'review', 'offered', ?)",
+                     (notifications.RENAMED_AT,))
+        conn.close()
+        self.note(1, "tiny-terminal/crabs", 7, comment="pulls/comments/99")
+        self.said("/repos/tiny-terminal/crabs/pulls/comments/99", "ana", "nit: rename this")
+        self.assertEqual(notifications.ingest()["new"], {"offered": 1})
+
     def test_the_old_login_is_a_stranger(self):
         self.note(1, "tiny-terminal/crabs", 7, comment="pulls/comments/99")
         self.said("/repos/tiny-terminal/crabs/pulls/comments/99", "teenydroid", "hello from whoever took the name")

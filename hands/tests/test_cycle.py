@@ -114,6 +114,7 @@ class PrivacyTest(unittest.TestCase):
 
     def test_my_github_login_passes_and_one_that_only_starts_like_it_does_not(self):
         self.assertIsNone(self.check("I am @tiny-terminal on GitHub."))
+        self.assertIsNone(self.check("I am @Tiny-Terminal on GitHub."))
         self.assertIsNotNone(self.check("ask @tiny-terminal-x"))
         self.assertIsNotNone(self.check("ask @tiny"))
 

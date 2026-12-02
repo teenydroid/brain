@@ -33,6 +33,9 @@ DEFAULT_USER = "tiny-terminal"
 #: now, so nothing here trusts it. It is only how my own ledgers spell the
 #: repositories they recorded before the rename.
 FORMER_USER = "teenydroid"
+#: A row recorded from here on (2026-12-02 18:00 UTC) under the former name is
+#: about whoever took it: the name was still unclaimed then.
+RENAMED_AT = 1796234400.0
 TIMEOUT_SECONDS = 30.0
 _MESSAGE_CHARS = 200
 #: The most of a job's log that is kept, and how many times that is read.
