@@ -77,7 +77,7 @@ class RoomTest(unittest.TestCase):
         # 2026-11-28: SOUL.md is the one voice; VOICE.md had pointed at it
         # while the backroom never loaded it.
         r = room()
-        soul_head = "# SOUL.md - Teeny (@teenydroid)"
+        soul_head = "# SOUL.md - Teeny (@tinyterminal_)"
         for name in ("dreamer", "distiller"):
             self.assertTrue(r.systems[name].startswith(soul_head), name)
             self.assertLess(r.systems[name].index(soul_head), r.systems[name].index("# teeny's voice"), name)
