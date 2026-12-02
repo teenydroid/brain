@@ -282,6 +282,34 @@ class CodeGoesToCode(Box):
                        "at": evolve.iso(evolve.now())})
         self.assertEqual(wants.frozen_wants(), [])
 
+    def test_a_skip_sent_to_the_mind_before_the_fence_covered_it_ends_in_one_issue(self):
+        with unittest.mock.patch.object(rt, "names_fence", return_value=False):  # the narrower fence of its day
+            self.assertEqual(self.frozen_skip("bin/lib/tick.py"), [])
+        self.assertEqual(self.entries()["g1c1"]["skip"]["to"], "mind")
+        self.assertEqual(wants.frozen_wants(), [], "teeny pr would refuse it, so the mind is not asked")
+        pub = FakePublisher()
+        self.run_gen(2, publisher=pub)
+        self.assertEqual(len([i for i in pub.issues if "bin/lib/tick.py" in str(i)]), 1)
+        again = FakePublisher()
+        evolve.refile_fenced_skips(evolve.load_config(), self.entries(), again)
+        self.assertEqual(again.issues, [], "never twice")
+
+    def test_a_refiled_skip_whose_issue_failed_is_tried_again(self):
+        with unittest.mock.patch.object(rt, "names_fence", return_value=False):
+            self.frozen_skip("bin/lib/tick.py")
+        down = FakePublisher()
+        with unittest.mock.patch.object(down, "open_issue", side_effect=RuntimeError("GitHub is down")):
+            evolve.refile_fenced_skips(evolve.load_config(), self.entries(), down)
+        up = FakePublisher()
+        evolve.refile_fenced_skips(evolve.load_config(), self.entries(), up)
+        self.assertEqual(len(up.issues), 1)
+
+    def test_a_skip_for_the_mind_outside_the_fence_is_not_refiled(self):
+        self.frozen_skip("hands/lib/teeny_hands/x/actions.py")
+        pub = FakePublisher()
+        evolve.refile_fenced_skips(evolve.load_config(), self.entries(), pub)
+        self.assertEqual(pub.issues, [])
+
     def test_a_frozen_skip_naming_the_fence_still_opens_an_issue(self):
         self.assertEqual(len(self.frozen_skip("bin/lib/frozen.py and evals/frozen.txt")), 1)
         self.assertNotIn("to", self.entries()["g1c1"]["skip"])

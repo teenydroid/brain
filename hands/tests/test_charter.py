@@ -106,15 +106,55 @@ class CharterTest(unittest.TestCase):
 
     def test_the_fence_is_frozen_and_never_goes_out_even_as_a_draft(self):
         # frozen.FENCE (2026-12-02): what teeny pr's frozen route refuses
-        # whole. Each is on the frozen list too, and nothing else of the
-        # list is in the fence, so a frozen hand still reaches a person.
+        # whole. Each is on the frozen list too, and the rest of the list is
+        # not in the fence, so a frozen hand still reaches a person.
         patterns = frozen.parse_patterns((REPO / "evals" / "frozen.txt").read_text())
         for path in ("evals/frozen.txt", "bin/lib/frozen.py", "DIRECTIVE.md", "docs/governance.md",
                      ".github/workflows/check.yml", "secrets/teeny.env"):
             self.assertIsNotNone(frozen.fenced(path), path)
             self.assertIsNotNone(frozen.frozen_pattern(path, patterns), path)
-        for path in ("bin/doctor", "hands/lib/teeny_hands/wallet/attest.py", "evals/prices.toml", "hands/guard",
+        for path in ("bin/doctor", "hands/lib/teeny_hands/wallet/attest.py", "hands/guard",
                      "docs/mind.md", "bin/lib/frozen_extra.py", "github/x", "brain/SOUL.md"):
+            self.assertIsNone(frozen.fenced(path), path)
+
+    def test_my_caps_and_what_decides_merges_are_in_the_fence(self):
+        # I may not send even a draft that changes my own limits. Every
+        # entry, by a path under it; the directory forms that Python or git
+        # could put in an entry's place count too.
+        patterns = frozen.parse_patterns((REPO / "evals" / "frozen.txt").read_text())
+        paths = {
+            "evals/": ("evals/frozen.txt", "evals/autonomy.toml", "evals/tasks/new.toml"),
+            "bin/lib/frozen.py": ("bin/lib/frozen.py",),
+            "DIRECTIVE.md": ("DIRECTIVE.md",),
+            "docs/governance.md": ("docs/governance.md",),
+            ".github/": (".github/workflows/check.yml",),
+            "secrets/": ("secrets/teeny.env",),
+            "bin/lib/broker.py": ("bin/lib/broker.py", "bin/lib/broker/__init__.py"),
+            "bin/lib/tick.py": ("bin/lib/tick.py", "bin/lib/tick/__init__.py"),
+            "bin/lib/cron_policy.py": ("bin/lib/cron_policy.py",),
+            "hands/lib/teeny_hands/hand.py": ("hands/lib/teeny_hands/hand.py", "hands/lib/teeny_hands/hand/__init__.py"),
+            "hands/lib/teeny_hands/build/diaryclone.py": ("hands/lib/teeny_hands/build/diaryclone.py",),
+            "hands/lib/teeny_hands/build/mindclone.py": ("hands/lib/teeny_hands/build/mindclone.py",),
+            "hands/lib/teeny_hands/build/selfclone.py": ("hands/lib/teeny_hands/build/selfclone.py",),
+            "hands/lib/teeny_hands/build/sitterclone.py": ("hands/lib/teeny_hands/build/sitterclone.py",),
+            "hands/babysit": ("hands/babysit",),
+            "hands/lib/teeny_hands/babysit/": tuple(
+                f"hands/lib/teeny_hands/babysit/{n}.py" for n in ("policy", "audit", "actions", "sitter", "a_new_one")),
+            "bin/lib/evolve.py": ("bin/lib/evolve.py", "bin/lib/x/../evolve.py"),
+            "bin/lib/evals.py": ("bin/lib/evals.py",),
+            "bin/lib/autonomy.py": ("bin/lib/autonomy.py",),
+        }
+        self.assertEqual(sorted(paths), sorted(frozen.FENCE), "every entry is tested by path")
+        for entry, under in paths.items():
+            self.assertTrue(entry == "secrets/" or (REPO / entry).exists(), f"{entry} is not in the repository")
+            for path in under:
+                self.assertEqual(frozen.fenced(path), entry, path)
+                self.assertIsNotNone(frozen.frozen_pattern(path, patterns), f"{path}: only a frozen path reaches the fence")
+
+    def test_frozen_paths_near_the_fence_are_not_in_it(self):
+        for path in ("bin/lib/broker_client.py", "bin/lib/tick_extra.py", "bin/lib/evolve_route.py", "bin/lib/jail.py",
+                     "bin/broker", "bin/babysit", "hands/lib/teeny_hands/build/verify.py", "hands/lib/teeny_hands/gh/reads.py",
+                     "hands/babysitter", "hands/tests/babysit/test_policy.py", "evals.md", "bin/evals/x"):
             self.assertIsNone(frozen.fenced(path), path)
 
     def test_the_drive_is_anchored_in_the_invariants(self):

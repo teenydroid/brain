@@ -80,7 +80,13 @@ class FrozenRouteTest(MindScratch):
 
     def test_the_fence_is_refused_whole_and_nothing_is_sent(self):
         for path in ("evals/frozen.txt", "bin/lib/frozen.py", "DIRECTIVE.md", "docs/governance.md",
-                     ".github/workflows/check.yml", "secrets/teeny.env.example"):
+                     ".github/workflows/check.yml", "secrets/teeny.env.example", "evals/prices.toml",
+                     "bin/lib/broker.py", "bin/lib/tick.py", "bin/lib/cron_policy.py", "bin/lib/evolve.py",
+                     "bin/lib/evals.py", "bin/lib/autonomy.py", "hands/lib/teeny_hands/hand.py", "hands/babysit",
+                     "hands/lib/teeny_hands/babysit/policy.py", "hands/lib/teeny_hands/babysit/audit.py",
+                     "hands/lib/teeny_hands/babysit/actions.py", "hands/lib/teeny_hands/build/mindclone.py",
+                     "hands/lib/teeny_hands/build/selfclone.py", "hands/lib/teeny_hands/build/sitterclone.py",
+                     "hands/lib/teeny_hands/build/diaryclone.py"):
             with self.subTest(path=path):
                 self.asked.clear()
                 mindclone.prepare()

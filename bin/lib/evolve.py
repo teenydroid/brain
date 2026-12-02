@@ -5527,6 +5527,29 @@ def frozen_to_mind(cand: Mapping[str, Any]) -> bool:
     return wants_on() and frozen_drafts_on() and not evolve_route.names_fence(str((cand.get("skip") or {}).get("where") or ""))
 
 
+def mind_skips(entries: Mapping[str, Json]) -> list[Json]:
+    """The skips sent to the mind (`skip.to`) that still stand: the newest
+    candidate of each learning, whatever it came to (a later one that opened
+    a pull request supersedes an old skip)."""
+    latest: dict[str, Json] = {}
+    for entry in entries.values():
+        learning = entry.get("learning")
+        if isinstance(learning, dict) and learning.get("id"):
+            latest.pop(str(learning["id"]), None)
+            latest[str(learning["id"])] = entry
+    return [e for e in latest.values() if e.get("verdict") == "skipped" and isinstance(e.get("skip"), dict)
+            and e["skip"].get("why") == "frozen" and e["skip"].get("to") == "mind"]
+
+
+def refile_fenced_skips(cfg: Config, entries: Mapping[str, Json], publisher: "Publisher | None") -> list[Json]:
+    """The public issue of each skip sent to the mind whose path the fence
+    has covered since: teeny pr would refuse its draft. Filed once
+    (file_issue's key); one that fails is tried again on the next run."""
+    return [frozen_issue(cfg, e, str(e["skip"].get("where") or ""), str(e["skip"].get("note") or ""), publisher)
+            for e in mind_skips(entries) if evolve_route.names_fence(str(e["skip"].get("where") or ""))
+            and not evolve_route.is_moltbook_code(str(e["skip"].get("where") or ""))]
+
+
 def frozen_issue(cfg: Config, cand: Mapping[str, Any], where: str, note: str, publisher: "Publisher | None") -> Json:
     """A learning whose change needs a frozen path: one issue for the
     operator, naming the learning and the path, once per learning text."""
@@ -7697,6 +7720,11 @@ def _run_generation(cfg: Config, n: int | None, proposals: str | None, publisher
         route_findings(cfg, entries, findings, publisher, lambda: make_proposer(cfg, proposals))
     except Exception as exc:  # noqa: BLE001 - the generation goes ahead; the next run files it
         say(f"routing findings failed ({type(exc).__name__}: {str(exc)[:200]})")
+    if not dry_run():
+        try:
+            refile_fenced_skips(cfg, entries, publisher)
+        except Exception as exc:  # noqa: BLE001 - the generation goes ahead; the next run files it
+            say(f"refiling fenced skips failed ({type(exc).__name__}: {str(exc)[:200]})")
     # Routing stops new picks only: a candidate that passed before its
     # learning was routed still ships.
     queue = waiting(entries, [*learnings, *routed, *findings])

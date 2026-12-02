@@ -307,12 +307,14 @@ class FrozenDestination(unittest.TestCase):
         item = self.Item("reply_x")
         self.assertEqual(evolve_route.destination(item, tree, pats)[0], "issue")
         self.assertEqual(evolve_route.destination(item, tree, pats, frozen_to_mind=True)[0], "mind")
-        with unittest.mock.patch.object(evolve_route, "code_paths", return_value=["bin/lib/frozen.py", "hands/x"]):
-            self.assertEqual(evolve_route.destination(item, tree, pats, frozen_to_mind=True)[0], "issue")
+        for path in ("bin/lib/frozen.py", "bin/lib/tick.py", "hands/lib/teeny_hands/babysit"):
+            with unittest.mock.patch.object(evolve_route, "code_paths", return_value=[path, "hands/x"]):
+                self.assertEqual(evolve_route.destination(item, tree, pats, frozen_to_mind=True)[0], "issue", path)
 
     def test_a_skips_where_naming_the_fence_moltbook_or_no_path_is_not_for_the_mind(self):
         for where in ("evals/frozen.txt", "the guard and .github/workflows/check.yml",
-                      "hands/lib/teeny_hands/moltbook/owed.py", "the frozen list", "secrets/teeny.env", ""):
+                      "hands/lib/teeny_hands/moltbook/owed.py", "the frozen list", "secrets/teeny.env", "",
+                      "MIND_CAPS in bin/lib/tick.py", "hands/lib/teeny_hands/babysit/ and its tests"):
             self.assertTrue(evolve_route.names_fence(where), where)
         for where in ("hands/lib/teeny_hands/x/", "hands/guard (frozen) and brain/CONTEXT.md (left out)",
                       "hands/lib/teeny_hands/readcache.py"):

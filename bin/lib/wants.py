@@ -223,20 +223,12 @@ def frozen_wants(start: int = 0) -> list[Want]:
     scrubbed: a new skip of the same text is the same want."""
     if not evolve.frozen_drafts_on():
         return []  # the broker would refuse the draft (MIND_FROZEN_PRS_PER_DAY=0)
-    latest: dict[str, Json] = {}
-    for entry in evolve.archive().values():
-        learning = entry.get("learning")
-        if isinstance(learning, dict) and learning.get("id"):
-            # The newest candidate of each learning, whatever it came to: a
-            # later one that opened a pull request supersedes an old skip.
-            latest.pop(str(learning["id"]), None)
-            latest[str(learning["id"])] = entry
     out: list[Want] = []
-    for lid, entry in latest.items():
-        skip, learning = entry.get("skip"), entry["learning"]
-        if not (entry.get("verdict") == "skipped" and isinstance(skip, dict) and skip.get("why") == "frozen"
-                and skip.get("to") == "mind"):
-            continue
+    for entry in evolve.mind_skips(evolve.archive()):
+        skip, learning = entry["skip"], entry["learning"]
+        lid = str(learning["id"])
+        if evolve_route.names_fence(str(skip.get("where") or "")):
+            continue  # the fence grew over it since: evolve.refile_fenced_skips opens its issue
         where = evolve_findings.scrub(str(skip.get("where") or ""), 300)
         text = evolve_findings.scrub(f"{learning.get('text') or ''} (needs {where})", MAX_TEXT)
         wid = (FROZEN_PREFIX + WANT_ID.sub("-", lid.lower()))[:62]
