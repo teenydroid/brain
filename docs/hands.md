@@ -2186,6 +2186,32 @@ through the upstream with its credentials; Chrome gets a PAC
 page direct (`core/src/browser/proxy.ts`). Without the URL, every page goes
 direct.
 
+**The second browser: Camoufox.** Some sites refuse the operator's Chromium as
+a bot (Hugging Face's sign-up page answered a CloudFront 403 to it). For those,
+the operator has `camoufox` (`core/plugins/teeny-camoufox`): Camoufox, a Firefox
+build that hides the tells such sites look for, installed in the image at
+`/opt/camoufox` (pinned by hash in `deploy/camoufox-requirements.txt`, the
+browser by `CAMOUFOX_BROWSER` in the Dockerfile). It cannot be OpenClaw's
+browser, which speaks only CDP, so the plugin runs it through `driver.py`, one
+Firefox started on the first call and closed after ten quiet minutes, with its
+own sign-ins in `state/camoufox/profile/`. The operator opens a page, takes a
+snapshot (the page's text and its elements, each with a ref such as `e12`),
+and clicks, types and selects by ref; the prompt sends it there when the
+normal browser meets a block page, or when a task's goal says to. It keeps the
+same fences with the same code: public https off the deny list only (judged
+before an open, re-read where the tab is before every other action, and
+refused inside Firefox for any page or frame a click or redirect reaches), the
+keychain placeholder only on its own site and masked in every answer,
+pictures after each step but never of a password page, and a captcha through
+the same solver (its `captcha` action). teeny-guardrails lets only the
+operator call it. With `BROWSER_PROXY_URL` set, every Camoufox page goes
+through the proxy (`TEENY_CAMOUFOX_PROXY=0` keeps it direct), with its locale
+and time zone matched to the proxy's exit; the URL reaches the driver only as
+a 0600 file. `TEENY_CAMOUFOX=0` turns the tool off (`core/src/browser/camoufox.ts`).
+A block by address, such as Hugging Face's "suspicious activity originating
+from your network", follows the box whichever browser it uses: only the proxy
+gets past that.
+
 **Pictures.** After each `open`, `navigate` and `act` of the operator,
 teeny-guardrails takes a picture of the tab over CDP into
 `state/browser/screenshots/` (`TEENY_BROWSER_PICTURES`, the newest 24 kept),
