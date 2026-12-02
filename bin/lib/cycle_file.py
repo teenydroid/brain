@@ -391,7 +391,11 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
         ensure_milestone(gh, repo, f"cycle-{cycle}")
     # What an interrupted run filed is already open, so it keeps its place even
     # if a check that reads newer records refuses its item now.
-    frozen_kept = sum(1 for r in adopted.values() if r.get("frozen"))
+    frozen_kept = sum(1 for r in (partial or {}).get("issues", []) if r.get("number") and r.get("frozen"))
+    # Every save carries every issue filed so far, also one refused now, so a
+    # run interrupted twice still knows what is open.
+    # By number: two issues may share a title.
+    filed = {r["number"]: r for r in (partial or {}).get("issues", []) if r.get("number")}
     for item in keep:
         frozen = bool(item.get("frozen")) or touches_frozen(item["files"], root)
         if frozen and item["title"] not in adopted and frozen_kept >= MAX_FROZEN:
@@ -412,8 +416,9 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
             record = adopted[item["title"]]
         else:
             record["number"] = create_issue(gh, repo, item["title"], body, labels, f"cycle-{cycle}")
+            filed[record["number"]] = record
             if save:
-                save({"issues": [*out["issues"], record]})
+                save({"issues": list(filed.values())})
         out["issues"].append(record)
     if keep or scorecard:
         body = tracking_body(cycle, [i for i in out["issues"] if i.get("number")] if not dry_run
@@ -427,7 +432,7 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
                 n = create_issue(gh, repo, f"Evolve cycle {cycle}", body, ["evolve:tracking", label_cycle],
                                  f"cycle-{cycle}")
                 if save:
-                    save({"issues": out["issues"], "tracking": n})
+                    save({"issues": list(filed.values()), "tracking": n})
             out["tracking"] = n
             try:
                 gh(["issue", "pin", str(n), "--repo", repo])
