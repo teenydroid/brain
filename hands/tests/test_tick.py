@@ -1442,7 +1442,9 @@ class TickTest(unittest.TestCase):
         inbox = self.root / "state" / "home" / "notes" / "inbox"
         notes = sorted(inbox.glob("self-*.md"))
         self.assertEqual(len(notes), 2)
-        text = notes[0].read_text()
+        # The names end in random bytes, so their order says nothing: go by the ask each note carries.
+        texts = sorted((n.read_text() for n in notes), key=lambda t: int(t.split("\nrequest: ", 1)[1].split("\n", 1)[0]))
+        text = texts[0]
         self.assertTrue(text.startswith("from: tick (propose_change)"), text)
         self.assertIn("> " + self.CHANGE["text"], text)
         import sqlite3
@@ -1450,7 +1452,8 @@ class TickTest(unittest.TestCase):
         rows = conn.execute("SELECT id, source, author, status FROM build_requests ORDER BY id").fetchall()
         conn.close()
         self.assertEqual([(r[1], r[2], r[3]) for r in rows], [("self", "tick", "pending")] * 2)
-        self.assertIn(f"\nrequest: {rows[0][0]}\n", text)
+        for row, note in zip(rows, texts, strict=True):
+            self.assertIn(f"\nrequest: {row[0]}\n", note)
         # The beat hears the ask's id, and that nothing is made yet.
         hand_said = [json.loads(o["payload"]) for o in self.outcomes()]
         self.assertEqual([h["request"] for h in hand_said], [rows[0][0], rows[1][0]])
