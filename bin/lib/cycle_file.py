@@ -391,10 +391,11 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
         ensure_milestone(gh, repo, f"cycle-{cycle}")
     # What an interrupted run filed is already open, so it keeps its place even
     # if a check that reads newer records refuses its item now.
-    frozen_kept = sum(1 for r in adopted.values() if r.get("frozen"))
+    frozen_kept = sum(1 for r in (partial or {}).get("issues", []) if r.get("number") and r.get("frozen"))
     # Every save carries every issue filed so far, also one refused now, so a
     # run interrupted twice still knows what is open.
-    filed = dict(adopted)
+    # By number: two issues may share a title.
+    filed = {r["number"]: r for r in (partial or {}).get("issues", []) if r.get("number")}
     for item in keep:
         frozen = bool(item.get("frozen")) or touches_frozen(item["files"], root)
         if frozen and item["title"] not in adopted and frozen_kept >= MAX_FROZEN:
@@ -415,7 +416,7 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
             record = adopted[item["title"]]
         else:
             record["number"] = create_issue(gh, repo, item["title"], body, labels, f"cycle-{cycle}")
-            filed[item["title"]] = record
+            filed[record["number"]] = record
             if save:
                 save({"issues": list(filed.values())})
         out["issues"].append(record)

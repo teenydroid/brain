@@ -314,6 +314,18 @@ class FileTest(unittest.TestCase):
             self.file({"items": made}, gh, partial=part)
             self.assertNotIn(made[2]["title"], json.dumps(gh.calls))
 
+    def test_two_filed_issues_with_one_title_both_stay_saved(self):
+        record = {"title": item()["title"], "frozen": True, "size": "S", "labels": [], "metric": item()["metric"],
+                  "files": ["bin/doctor"]}
+        saved = []
+        new = item(title="Write one more test for the doctor")
+        frozen = item(title="Change the doctor's check number three", files=["bin/doctor"])
+        out = self.file({"items": [new, frozen]}, FakeGh(), save=saved.append,
+                        partial={"issues": [{**record, "number": 11}, {**record, "number": 12}]})
+        for part in saved:
+            self.assertLessEqual({11, 12}, {r["number"] for r in part["issues"]})
+        self.assertEqual([i["title"] for i in out["issues"]], [new["title"]])
+
     def test_a_private_item_is_refused_whole_and_never_sent(self):
         gh = FakeGh()
         leak = item(title="Thank someone@example.com", problem="they asked")
