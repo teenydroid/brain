@@ -530,6 +530,17 @@ def file_one(cfg: Settings) -> Json:
     of the cron job must not file a second)."""
     if not cfg.wants:
         return {"ok": True, "skipped": "WANTS=0"}
+    with evolve.held_lock(FILE_LOCK):
+        return _file_top(cfg)
+
+
+#: Held from a want's standing check through its filing, by the daily draw
+#: (file_one) and evolve-watch's hand-over alike: two callers that both read
+#: a want as open would file it twice, and count one failed ask as two tries.
+FILE_LOCK = "wants-file"
+
+
+def _file_top(cfg: Settings) -> Json:
     today = evolve.day(evolve.now())
     if any(isinstance(f.get("at"), (int, float)) and evolve.day(f["at"]) == today for f in read_filed()):
         return {"ok": True, "skipped": "a want was filed today"}
@@ -555,14 +566,15 @@ def hand_over(want: Want) -> Json:
         tries = load_settings().max_tries
     except WantsError as exc:
         return {"ok": False, "error": str(exc)}
-    db = _open_db()
-    try:
-        got = want_standing(want, read_filed(), db, tries)
-    finally:
-        db.close()
-    if got.state != "open":
-        return {"ok": True, "skipped": f"{want.id} is {got.state}" + (f": {got.by}" if got.by else "")}
-    return _hand(want)
+    with evolve.held_lock(FILE_LOCK):
+        db = _open_db()
+        try:
+            got = want_standing(want, read_filed(), db, tries)
+        finally:
+            db.close()
+        if got.state != "open":
+            return {"ok": True, "skipped": f"{want.id} is {got.state}" + (f": {got.by}" if got.by else "")}
+        return _hand(want)
 
 
 def _hand(want: Want) -> Json:

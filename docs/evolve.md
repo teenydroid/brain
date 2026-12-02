@@ -1506,7 +1506,10 @@ against `evals/frozen.txt` as of main (`main_patterns`: Teeny's clone's
     by name. It answers `{title, why, edits}` or `{skip}`;
   - its edits are applied in a worktree at main (`apply_edits`), and may
     touch only the cause's own code and `hands/tests/`; it must change the
-    cause's frozen code itself (tests alone are not a fix); the frozen check
+    cause's frozen code itself (tests alone are not a fix) and add a
+    regression test, a `def test_…` under `hands/tests/` (an import alone
+    is not one; the person who lands it checks that it reproduces the bug,
+    and no model-written test runs on the box); the frozen check
     against main must find nothing else frozen and nothing in the fence, and
     no changed path, frozen or not, may be Moltbook's (its tests included);
   - it is committed on `teeny/frozen-evolve-<family>` and opened through
@@ -1515,8 +1518,12 @@ against `evals/frozen.txt` as of main (`main_patterns`: Teeny's clone's
     then every frozen path it touches with its pattern. The babysitter never
     merges it and CI's `frozen` job stays red on it, as on `teeny pr`'s;
   - a turn that writes no usable patch (a skip, an edit outside the cause,
-    a frozen path it may not touch) is recorded and tried again next run;
-    after `MAX_FIX_TRIES` (2) the family goes on as below.
+    a frozen path it may not touch, no regression test) is recorded and
+    tried again next run; after `MAX_FIX_TRIES` (2) the family goes on as
+    below, counted again under the `frozen-fix` lock so a run that started
+    before another spent the last try never starts a third. A turn that
+    never answered (`ProposerTurnFailed`: an outage, a timeout) or a clone
+    that could not be fetched spends no try.
 - **Some of it frozen, none of it the fence, evolve's drafts off or given
   up, the wants lane on** (`WANTS=1`) **and `teeny pr`'s drafts on**
   (`MIND_FROZEN_PRS_PER_DAY` not 0; `frozen_drafts_on`): a want of kind `finding` for the
@@ -2925,8 +2932,9 @@ it and checks it against `evals/frozen.txt` as of main, as 1b does:
 - **mine to change**: my mind gets it as an ask now (`wants.hand_over`,
   outside the once-a-day draw): a want of kind `finding`, its note in my
   inbox carrying the evidence and `request: <id>`, recorded in the one
-  ledger of asks (`build_requests`), never twice while the first stands.
-  With `WANTS=0` it is not handed, and the issue names it.
+  ledger of asks (`build_requests`), never twice while the first stands
+  (the hand-over and the daily draw check and file under one lock,
+  `wants-file`). With `WANTS=0` it is not handed, and the issue names it.
 - **frozen**: bin/evolve writes the fix and opens it as a draft for a person
   (`frozen_fix`, 1b).
 - **the fence, or nothing above can take it**: one public issue.

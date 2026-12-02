@@ -115,6 +115,36 @@ def _strict(db: eo._Db, sql: str, params: Iterable[Any] = ()) -> list[tuple] | N
         return None
 
 
+class _Strict:
+    """A ledger whose `rows` remembers a failed read (`failed`) instead of
+    passing it off as no rows, so eo.guard_hold_rows can be read strictly
+    without changing it for the finding path."""
+
+    def __init__(self, db: eo._Db) -> None:
+        self.db, self.failed = db, False
+
+    def rows(self, sql: str, params: Iterable[Any] = ()) -> list[tuple]:
+        got = _strict(self.db, sql, params)
+        if got is None:
+            self.failed = True
+            return []
+        return got
+
+
+def holds(db: eo._Db, check: Mapping[str, Any], since: float, until: float) -> int | None:
+    """Teeny's own outbound guard holds CHECK takes (category, surface) in
+    [SINCE, UNTIL), as eo.count counts them; zero when no `guard_holds`
+    table exists yet, and None when a read fails."""
+    tables = _strict(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'guard_holds'")
+    if tables is None:
+        return None
+    if not tables:
+        return 0
+    strict = _Strict(db)
+    n = sum(1 for r in eo.guard_hold_rows(strict, check, since, until) if not r["code_wrote"])  # type: ignore[arg-type]
+    return None if strict.failed else n
+
+
 def sends(db: eo._Db, surface: str | None, since: float, until: float) -> int | None:
     """Teeny's sends on SURFACE (every surface SENDS knows, when None) in
     [SINCE, UNTIL); None for a surface with no ledger of its sends, and None
@@ -156,6 +186,23 @@ def share(check: Mapping[str, Any], src: eo.Sources, since: float, until: float)
         return evolve_reach.share(check, src, since, until)
     if kind not in PER or kind == "outbound" and not check.get("contains"):
         return None
+    if kind == "guard_holds":
+        if check.get("hold_direction", "outbound") != "outbound":
+            return None
+        db = eo._Db(src.hands_db)
+        try:
+            if not db.ok:
+                return None
+            # Strict reads throughout: a failed hold read counted as none would
+            # shrink the denominator and raise the share on its own.
+            got = holds(db, check, since, until)
+            sent = sends(db, check.get("surface"), since, until)
+            held = holds(db, {"surface": check.get("surface")}, since, until)
+        finally:
+            db.close()
+        if got is None or sent is None or held is None:
+            return None
+        return got, max(sent + held, got)
     hits = eo.count(check, src, since, until)
     if hits is None:
         return None
@@ -163,21 +210,8 @@ def share(check: Mapping[str, Any], src: eo.Sources, since: float, until: float)
         of: int | None = intents(check, src, since, until)
     elif kind in ("act_failed", "cron_failed"):
         of = eo.source_runs(check, src, since, until)
-    elif kind == "outbound":
+    else:  # outbound with `contains`
         of = eo.count({k: v for k, v in check.items() if k != "contains"}, src, since, until)
-    else:  # guard_holds
-        if check.get("hold_direction", "outbound") != "outbound":
-            return None
-        db = eo._Db(src.hands_db)
-        try:
-            if not db.ok:
-                return None
-            sent = sends(db, check.get("surface"), since, until)
-            held = sum(1 for r in eo.guard_hold_rows(db, {"surface": check.get("surface")}, since, until)
-                       if not r["code_wrote"])
-        finally:
-            db.close()
-        of = None if sent is None else sent + held
     if of is None:
         return None
     return hits, max(of, hits)

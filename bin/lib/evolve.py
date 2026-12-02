@@ -5735,8 +5735,9 @@ def frozen_fix(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
     take one lock (`frozen-fix`) around the count, the draft and its record,
     so neither opens one past the cap while the other writes. A turn that
     writes no usable patch is recorded, and after MAX_FIX_TRIES the family
-    goes to the mind or an issue instead. Under DRY_RUN it says what it
-    would open."""
+    goes to the mind or an issue instead (counted again under the lock); a
+    turn that never answered (ProposerTurnFailed) or a tree that could not
+    be made spends no try. Under DRY_RUN it says what it would open."""
     family = str(route["family"])
     base: Json = {"family": family, "to": evolve_route.DRAFT}
     branch = evolve_route.FROZEN_BRANCH + "evolve-" + _fix_slug(family)
@@ -5757,9 +5758,12 @@ def frozen_fix(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
         if spent >= cfg["EVOLVE_FROZEN_PRS_PER_DAY"]:
             return {**base, "waiting": f"EVOLVE_FROZEN_PRS_PER_DAY ({cfg['EVOLVE_FROZEN_PRS_PER_DAY']}) is spent "
                                        "today"}
+        again = evolve_route.unpublished(log, family)
+        if again is None and evolve_route.draft_tries(log, family) >= evolve_route.MAX_FIX_TRIES:
+            # Checked again under the lock: another run may have spent the last try since the route was picked.
+            return {**base, "waiting": f"{family} has used its {evolve_route.MAX_FIX_TRIES} fix tries"}
         record: Json = {**base, "at": iso(now()), "findings": list(route.get("findings") or []),
                         **({"from": route["from"]} if route.get("from") else {})}
-        again = evolve_route.unpublished(log, family)
         try:
             if again is not None:
                 # A good patch whose draft did not open: publish it again, no new turn.
@@ -5781,6 +5785,11 @@ def frozen_fix(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
             # stays the one to publish.
             record.update(failed=True, not_ready=True,
                           error=evolve_findings.scrub(_scrub(str(exc.__cause__ or exc)), 300))
+        except ProposerTurnFailed as exc:
+            # The fix turn never answered (an outage, a timeout, no start):
+            # no patch was judged, so, like the mind's infra failures, no try
+            # is spent and the family is not handed on for the box's fault.
+            record.update(failed=True, not_ready=True, error=evolve_findings.scrub(_scrub(str(exc)), 300))
         except Exception as exc:  # noqa: BLE001 - recorded; tried again next run, then handed on
             record.update(failed=True,
                           error=evolve_findings.scrub(_scrub(str(getattr(exc, "reason", None) or exc)), 300))
@@ -5832,6 +5841,12 @@ def _write_fix(cfg: Config, route: Mapping[str, Any], branch: str, publisher: An
         if not any(_under(h.path, route.get("frozen") or route["paths"]) and not _under(h.path, ["hands/tests"])
                    for h in hits):
             raise EvolveError("the fix does not change the frozen code that holds the cause")
+        # Every bug fix ships with a regression test (AGENTS.md): a new or
+        # changed test function in hands/tests, never an import alone. The
+        # person who lands the draft checks that it reproduces the bug; no
+        # model-written test runs here.
+        if not FIX_TEST.search(git(in_tree(tree), "diff", "-U0", "--no-renames", main, branch, "--", "hands/tests")):
+            raise EvolveError("the fix adds no regression test: a `def test_…` under hands/tests/")
         body = fix_body(route, why, hits)
         try:
             opened = open_draft(src, tree, branch, main, title, body, [evolve_route.FROZEN_LABEL])
@@ -5840,6 +5855,10 @@ def _write_fix(cfg: Config, route: Mapping[str, Any], branch: str, publisher: An
     finally:
         remove_worktree(src, tree)
     return {"pr": opened.get("number"), "url": opened.get("html_url"), "branch": branch, "paths": written}
+
+
+#: An added line that defines a test function (a frozen fix's regression test).
+FIX_TEST = re.compile(r"^\+\s*(?:async\s+)?def\s+test_\w*\s*\(", re.M)
 
 
 class NotReady(EvolveError):
@@ -8793,8 +8812,12 @@ def revert(cfg: Config, cand: Json, publisher: Publisher | None, reasons: list[s
         out.update(pr_number=opened.get("number"), pr_url=opened.get("html_url"), branch=branch)
     except Exception as exc:  # noqa: BLE001 - the issue is filed whether or not the revert opens
         out["error"] = str(getattr(exc, "reason", None) or exc)[:300]
-    out["issue"] = raise_problem(cfg, watch_problem(cfg, cand, label, reasons or [], checks or {}, out, cause),
-                                 publisher)
+    try:
+        out["issue"] = raise_problem(cfg, watch_problem(cfg, cand, label, reasons or [], checks or {}, out, cause),
+                                     publisher)
+    except Exception as exc:  # noqa: BLE001 - an open revert's number must reach the caller to be saved
+        out["issue"] = {"issue_error": str(getattr(exc, "reason", None) or exc)[:300]}
+        say(f"evolve-watch could not report the revert of gen-{label}: {out['issue']['issue_error']}")
     return out
 
 

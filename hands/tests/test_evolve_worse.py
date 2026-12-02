@@ -225,6 +225,19 @@ class RefusalSpike(WorseCase):
         evolve.watch(evolve.load_config(), publisher=pub)
         self.assertEqual(len(pub.prs), 1)
 
+    def test_a_revert_whose_issue_could_not_be_reported_is_kept_and_never_opened_twice(self):
+        self.live()
+        self.beats(self.M, 19 * HOUR, 70, "upvote_moltbook", 61)
+        with unittest.mock.patch.object(evolve, "raise_problem", side_effect=OSError("disk full")):
+            out = evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertTrue(out["reverted"])
+        self.assertEqual(out["revert"]["issue"], {"issue_error": "disk full"})
+        state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g16c3"]
+        self.assertTrue(state["reverted"])
+        self.now(T0 + HOUR)
+        evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertEqual(len(self.pub.prs), 1)
+
     def test_a_dry_run_spike_is_previewed_once_and_reverted_once_live(self):
         os.environ["DRY_RUN"] = "1"
         self.beats(self.M, 19 * HOUR, 70, "upvote_moltbook", 61)
@@ -638,6 +651,39 @@ class Shares(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_a_hold_read_that_failed_is_unknown_and_a_missing_hold_table_is_zero(self):
+        import re
+        import tempfile
+
+        holds_sql = ("CREATE TABLE guard_holds (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, direction TEXT "
+                     "NOT NULL, kind TEXT NOT NULL, context TEXT NOT NULL, category TEXT NOT NULL, reason TEXT NOT NULL, "
+                     "held_by TEXT NOT NULL, text TEXT NOT NULL, links TEXT, status TEXT NOT NULL DEFAULT 'pending');")
+        check = {"kind": "guard_holds", "surface": "github", "direction": "fall"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hands.db"
+            with sqlite3.connect(path) as conn:
+                conn.executescript(GH_ACTIONS + holds_sql)
+                for k in range(360):
+                    conn.execute("INSERT INTO gh_actions (at, verb, repo) VALUES (?, 'comment', 'r')", (k + 1,))
+                for k in range(40):
+                    conn.execute("INSERT INTO guard_holds (at, direction, kind, context, category, reason, held_by, "
+                                 "text) VALUES (?, 'outbound', 'draft', ?, 'links', 'a link', 'links', 'mine')",
+                                 (evolve.iso(k + 1), json.dumps({"surface": "github"})))
+            src = evolve_worse.eo.Sources(hands_db=path, act_dir=Path(tmp) / "act", tick_runs=Path(tmp) / "t.jsonl",
+                                          cron_failures=lambda *a: [], infra=re.compile("^$"))
+            self.assertEqual(evolve_worse.share(check, src, 0, 1000), (40, 400))
+            real = evolve_worse._strict
+
+            def broken(db, sql, params=()):
+                return None if "FROM guard_holds" in sql else real(db, sql, params)
+
+            # Read as none, the 40 holds would leave 360 sends: 40 of 360, a rise from nothing.
+            with unittest.mock.patch.object(evolve_worse, "_strict", side_effect=broken):
+                self.assertIsNone(evolve_worse.share(check, src, 0, 1000))
+            with sqlite3.connect(path) as conn:
+                conn.execute("DROP TABLE guard_holds")
+            self.assertEqual(evolve_worse.share(check, src, 0, 1000), (0, 360))
+
     def test_said_is_counts_only(self):
         got = {"worse": True, "per": "runs of the playbook", "before": {"events": 1, "of": 9},
                "after": {"events": 8, "of": 9}, "p": 0.001}
@@ -670,7 +716,9 @@ class FrozenFix(RoutedCase):
         (self.props / f"fix-{self.SLUG}.json").write_text(json.dumps(body))
 
     GOOD = [{"path": "hands/lib/teeny_hands/x/repeat.py", "old": "", "new": "def already_done():\n    return True\n"},
-            {"path": "hands/tests/test_x_repeat.py", "old": "", "new": "import unittest\n"}]
+            {"path": "hands/tests/test_x_repeat.py", "old": "",
+             "new": "import unittest\n\n\nclass Repeat(unittest.TestCase):\n    def test_a_repeat_is_done(self):\n"
+                    "        self.assertTrue(True)\n"}]
 
     def routed(self, publisher=None):
         cfg = evolve.load_config()
@@ -831,6 +879,54 @@ class FrozenFix(RoutedCase):
         self.assertTrue(got["again"])
         self.assertEqual(len(pub.drafts), 1)
 
+    def test_a_fix_whose_test_is_an_import_alone_opens_no_draft(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        self.live()
+        pub = DraftPublisher()
+        self.fix([self.GOOD[0], {"path": "hands/tests/test_x_repeat.py", "old": "", "new": "import unittest\n"}])
+        (got,) = self.routed(pub)
+        self.assertTrue(got["failed"])
+        self.assertIn("adds no regression test", got["error"])
+        self.assertEqual(pub.drafts, [])
+
+    def test_a_fix_turn_that_never_answered_spends_no_try(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        self.live()
+        pub = DraftPublisher()
+        down = unittest.mock.Mock(side_effect=evolve.ProposerTurnFailed("the proposer's turn took over 900 s"))
+        with unittest.mock.patch.object(evolve.FileProposer, "fix", down):
+            for _ in range(3):
+                (got,) = self.routed(pub)
+                self.assertTrue(got["not_ready"])
+        log = evolve_route.read_log(evolve.routed_log())
+        self.assertEqual(evolve_route.draft_tries(log, "refusals:x:duplicate"), 0)
+        cfg = evolve.load_config()
+        (route,) = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
+        self.assertEqual(route["to"], "draft", "an outage is not two bad fixes")
+        self.fix(self.GOOD)
+        (got,) = self.routed(pub)
+        self.assertEqual(got["pr"], 51)
+
+    def test_the_fix_tries_are_counted_again_under_the_lock(self):
+        self.refusals("x-quote", 6)
+        self.hurt_once()
+        self.live()
+        cfg = evolve.load_config()
+        (route,) = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
+        self.assertEqual(route["to"], "draft")
+        # Another run spends both tries after this one picked the route.
+        evolve.routed_log().parent.mkdir(parents=True, exist_ok=True)
+        with open(evolve.routed_log(), "a", encoding="utf-8") as fh:
+            for _ in range(evolve_route.MAX_FIX_TRIES):
+                fh.write(json.dumps({"family": route["family"], "to": "draft", "failed": True, "error": "x"}) + "\n")
+        self.fix(self.GOOD)
+        pub = DraftPublisher()
+        got = evolve.frozen_fix(cfg, route, pub, evolve.FileProposer(self.props))
+        self.assertIn("has used its 2 fix tries", got["waiting"])
+        self.assertEqual(pub.drafts, [])
+
     def test_a_routed_issue_is_filed_under_one_lock(self):
         self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=0, EVOLVE_FROZEN_PRS_PER_DAY=0)
         self.refusals("x-quote", 6)
@@ -933,6 +1029,27 @@ class HandOver(RoutedCase):
         self.assertIn("gave-up", wants.hand_over(wants.finding_want(route))["skipped"])
         self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=1, WANTS_MAX_TRIES=2)
         self.assertEqual(wants.hand_over(wants.finding_want(route))["filed"], "w:f:refusals:brief:duplicate")
+
+
+    def test_a_hand_over_waits_for_the_daily_draw_and_files_no_second(self):
+        import threading
+        import time
+
+        route = {"family": "refusals:brief:duplicate", "want": "w:f:refusals:brief:duplicate", "tried": ["g1c1"],
+                 "paths": ["hands/brief"], "text": "want: w:f:refusals:brief:duplicate\n\nthe brief",
+                 "check": {"kind": "refusals", "rule": "duplicate", "playbook": "brief", "direction": "fall"}}
+        got: list = []
+        worker = threading.Thread(target=lambda: got.append(wants.hand_over(wants.finding_want(route))))
+        with evolve.held_lock(wants.FILE_LOCK):  # the daily draw, between its check and its filing
+            worker.start()
+            time.sleep(0.3)
+            self.assertTrue(worker.is_alive(), "the hand-over waits for the lock")
+            self.assertEqual(wants.read_filed(), [])
+            first = wants._hand(wants.finding_want(route))
+        worker.join(10)
+        self.assertEqual(first["filed"], "w:f:refusals:brief:duplicate")
+        self.assertIn("is handed", got[0]["skipped"])
+        self.assertEqual(len(wants.read_filed()), 1)
 
 
 if __name__ == "__main__":
