@@ -40,6 +40,8 @@ describe("the native playbook agents' policy", () => {
     const gm = f.agent("pb-gm").exec?.native;
     expect(gm).toMatchObject({ playbook: "gm", maxPerDay: 1, maxPerRun: 1, hand: { name: "x", verbs: ["post"] } });
     // Since 2026-11-30 the gm reads my record, never the news.
+    // Since 2026-12-02 (#764) it also reads today's show posts, so the link
+    // slot stays with show-made until its run is done.
     expect(gm?.inputs).toEqual([
       ["hands/x", "slot"],
       ["hands/story", "desk", "--hours", "36"],
@@ -48,6 +50,7 @@ describe("the native playbook agents' policy", () => {
       ["hands/tasks", "accounts"],
       ["hands/firsts", "list"],
       ["hands/x", "links"],
+      ["hands/x", "metrics", "list", "--days", "1", "--format", "show"],
     ]);
     expect(gm?.helpers).toEqual([["hands/guard", "style"], ["hands/guard", "truth"], ["hands/image", "generate"], ["hands/x", "upload"]]);
     expect(gm?.writer).toBeUndefined();
