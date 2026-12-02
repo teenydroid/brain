@@ -290,6 +290,16 @@ class FileTest(unittest.TestCase):
         self.assertTrue(any(frozen[2]["title"] in p for p in out["problems"]))
         self.assertNotIn(frozen[2]["title"], json.dumps(gh.calls))
 
+    def test_what_an_interrupted_run_filed_counts_towards_the_two_frozen(self):
+        gh = FakeGh()
+        made = [item(title=f"Change the doctor's check number {n}", files=["bin/doctor"]) for n in ("one", "two", "three")]
+        partial = {"issues": [{"title": t["title"], "number": n, "frozen": True, "size": "S", "labels": [],
+                               "metric": t["metric"], "files": t["files"]} for n, t in ((11, made[0]), (12, made[1]))]}
+        made[0] = item(title=made[0]["title"], files=["bin/doctor"], problem="write to someone@example.com")  # refused now
+        out = self.file({"items": made}, gh, partial=partial)
+        self.assertEqual([i["title"] for i in out["issues"]], [made[1]["title"]])
+        self.assertNotIn(made[2]["title"], json.dumps(gh.calls))
+
     def test_a_private_item_is_refused_whole_and_never_sent(self):
         gh = FakeGh()
         leak = item(title="Thank someone@example.com", problem="they asked")
