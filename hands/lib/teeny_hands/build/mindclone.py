@@ -530,7 +530,7 @@ FROZEN_NOTE = ("## Frozen paths: a person lands this\n\n"
                "The babysitter never merges a teeny/frozen-* branch, and CI's `frozen` job stays red on it on "
                "purpose. To land it, a person reviews it and merges it from a branch of their own.\n\n")
 #: The disclosure every pull request from the mind's clone ends with.
-DISCLOSURE = "—\nWritten by Teeny's agentic mind, an autonomous AI agent (github.com/teenydroid), from its own clone."
+DISCLOSURE = "—\nWritten by Teeny's agentic mind, an autonomous AI agent (github.com/tiny-terminal), from its own clone."
 
 
 def _text(value: Any, name: str, most: int) -> str:

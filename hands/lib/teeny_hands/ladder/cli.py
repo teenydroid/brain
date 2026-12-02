@@ -30,7 +30,7 @@ from .. import hand
 LABEL = "fence-proposal"
 #: One proposal a week at most (DIRECTIVE.md, Level 5; docs/roadmap.md, G3).
 PROPOSAL_DAYS = 7
-DEFAULT_REPO = "teenydroid/brain"
+DEFAULT_REPO = "tiny-terminal/brain"
 FIELDS = {"fence": 60, "title": 120, "ask": 1500, "evidence": 3000, "would_do": 1500, "risk": 1500}
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS fence_proposals (

@@ -138,10 +138,17 @@ class PrMergedTest(Scratch):
     def test_solved_by_a_pr_merged_inside_the_window_and_defaults_to_teenys_login(self):
         out = self.propose_pr()
         with mock.patch.object(checks, "merged_prs", return_value=[pr("2026-09-15T00:00:00Z")]) as search, \
-                mock.patch.object(checks, "github_user", return_value="teenydroid"):
+                mock.patch.object(checks, "github_user", return_value="tiny-terminal"):
             moved = ledger.check()["moved"]
-        search.assert_called_once_with("tinyhumansai/openhuman", "teenydroid", T0)
+        search.assert_called_once_with("tinyhumansai/openhuman", "tiny-terminal", T0)
         self.assertEqual((moved[0]["id"], moved[0]["status"]), (out["goal_id"], "solved"))
+
+    def test_a_goal_from_before_my_rename_means_the_account_i_have_now(self):
+        self.propose_pr(author="teenydroid", repo="teenydroid/brain")
+        with mock.patch.object(checks, "merged_prs", return_value=[]) as search, \
+                mock.patch.object(checks, "github_user", return_value="tiny-terminal"):
+            ledger.check()
+        search.assert_called_once_with("tiny-terminal/brain", "tiny-terminal", T0)
 
     def test_a_pr_merged_before_the_goal_or_elsewhere_does_not_count(self):
         self.propose_pr(author="someone")
@@ -152,7 +159,7 @@ class PrMergedTest(Scratch):
     def test_a_github_error_leaves_it_open(self):
         self.propose_pr()
         with mock.patch.object(checks, "merged_prs", side_effect=hand.HandError("GITHUB_TOKEN is not set")), \
-                mock.patch.object(checks, "github_user", return_value="teenydroid"):
+                mock.patch.object(checks, "github_user", return_value="tiny-terminal"):
             result = ledger.check()
         self.assertEqual(result["moved"], [])
         self.assertIn("GITHUB_TOKEN", result["open"][0]["evidence"]["unavailable"])
@@ -509,7 +516,7 @@ class RepeatOfFailedTest(Scratch):
 
     def test_a_pr_check_with_no_author_is_the_default_logins_for_a_repeat(self):
         pr_goal = dict(component="capability", channel="github", family="upstream-pr")
-        with mock.patch.object(checks, "github_user", return_value="teenydroid"):
+        with mock.patch.object(checks, "github_user", return_value="tiny-terminal"):
             first = self.propose(instruction="land a pull request in openhuman", deadline_days=1, **pr_goal,
                                  check={"kind": "pr_merged", "params": {"repo": "tinyhumansai/openhuman"}})
             self.at(T0 + 2 * DAY)

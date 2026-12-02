@@ -155,7 +155,7 @@ class Routed(EvolveCase):
         wants._append("filed.jsonl", {"want": route["want"], "hash": "h", "text": "t", "at": T0, "request_id": 1,
                                       "kind": "finding", "check": route["check"]})
         self.ledger.sql("INSERT INTO build_jobs (kind, request_id, slug, status, pr_url, rubric) VALUES "
-                        "('self', 1, 'self-1', 'shipped', 'https://github.com/teenydroid/brain/pull/9', ?)",
+                        "('self', 1, 'self-1', 'shipped', 'https://github.com/tiny-terminal/brain/pull/9', ?)",
                         json.dumps({"ok": True, "kind": "fix", "hands": [], "tests": ["hands/tests/test_x.py"]}))
         os.environ["EVOLVE_NOW"] = str(T0 + 9 * DAY)  # merged T0 + 1 day, seven days on
         with unittest.mock.patch("teeny_hands.stimuli.add") as told:
@@ -236,7 +236,7 @@ class Routed(EvolveCase):
         evolve.route_findings(cfg, self.entries(), evolve.read_findings(cfg), publisher)
         self.assertEqual(len(publisher.issues), 1)
         issue = publisher.issues[0]
-        self.assertEqual(issue["repo"], "teenydroid/brain")
+        self.assertEqual(issue["repo"], "tiny-terminal/brain")
         self.assertTrue(issue["judge"])
         self.assertEqual(issue["labels"], ["help wanted"])
         self.assertIn("`refusals:x:duplicate`", issue["title"])

@@ -22,7 +22,7 @@ FROZEN_FILES = [
 
 class FrozenBranchTest(AllScratch):
     def frozen_pr(self, **overrides):
-        values = {"author": "teenydroid", "branch": FROZEN_BRANCH, "reviews": [], "statuses": [],
+        values = {"author": "tiny-terminal", "branch": FROZEN_BRANCH, "reviews": [], "statuses": [],
                   "checks": green(), "files": [{"filename": "docs/mind.md", "status": "modified", "additions": 1,
                                                 "deletions": 0, "patch": patch("a line")}]}
         values.update(overrides)

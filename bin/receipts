@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Teeny's public receipts: a hash-chained, append-only ledger of what it did,
 # as checkable references and salted commitments, never logs or text
-# (bin/lib/receipts.py). Pushed to teenydroid/diary by the pinned `receipts`
+# (bin/lib/receipts.py). Pushed to tiny-terminal/diary by the pinned `receipts`
 # job. Under DRY_RUN the chain goes to state/receipts-preview/ instead.
 #
 #   bin/receipts [--preview DIR]

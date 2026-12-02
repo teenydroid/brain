@@ -54,7 +54,7 @@ class EventsTest(LoreScratch):
 
     def test_a_generation_merged_today_comes_with_its_chronicle_and_who_merged_it(self):
         self.archive({"id": "g3c1", "gen": 3, "title": "open with what shipped", "component": "attention",
-                      "pr_url": "https://github.com/teenydroid/brain/pull/5"},
+                      "pr_url": "https://github.com/tiny-terminal/brain/pull/5"},
                      {"id": "g3c1", "merged_at": iso(T0 - 3600)},
                      {"id": "g2c1", "gen": 2, "merged_at": iso(T0 - 3 * DAY)},   # too old for a day
                      {"id": "g4c1", "gen": 4, "verdict": "lost"})                 # never merged
@@ -82,7 +82,7 @@ class EventsTest(LoreScratch):
         self.github(merged=[
             {"repository_url": "https://api.github.com/repos/someone/tool", "number": 4, "title": "fix a typo",
              "html_url": "https://github.com/someone/tool/pull/4", "pull_request": {"merged_at": iso(T0 - 600)}},
-            {"repository_url": "https://api.github.com/repos/teenydroid/brain", "number": 9, "title": "own",
+            {"repository_url": "https://api.github.com/repos/tiny-terminal/brain", "number": 9, "title": "own",
              "pull_request": {"merged_at": iso(T0 - 600)}},
         ])
         got = events.recent(1)["events"]

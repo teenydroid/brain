@@ -15,7 +15,7 @@ from teeny_hands.build import mindclone
 
 FROZEN_BRANCH = "teeny/frozen-fix-attest"
 MIND_BRANCH = "teeny/mind-fix-attest"
-LABELS = "/repos/teenydroid/brain/issues/9/labels"
+LABELS = "/repos/tiny-terminal/brain/issues/9/labels"
 
 
 class FrozenRouteTest(MindScratch):

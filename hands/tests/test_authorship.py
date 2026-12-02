@@ -19,7 +19,7 @@ from teeny_hands import authorship  # noqa: E402
 from teeny_hands.babysit import actions  # noqa: E402
 
 GITHUB_COMMENT = {"field": "body", "fields": ["body"], "number": 368, "post_kind": "comment",
-                  "repo": "teenydroid/brain", "surface": "github"}
+                  "repo": "tiny-terminal/brain", "surface": "github"}
 
 
 def audit_comment(**over):
@@ -65,7 +65,7 @@ class BabysitterAuditComment(unittest.TestCase):
     def test_evolves_own_pull_request_text_is_teenys(self):
         """The proposer model wrote it: a hold on it is Teeny's to change."""
         context = {"field": "body", "fields": ["title", "body"], "head": "teeny/gen-19-c3", "post_kind": "pr",
-                   "repo": "teenydroid/brain", "surface": "github"}
+                   "repo": "tiny-terminal/brain", "surface": "github"}
         text = json.dumps({"title": "gen-19: SOUL rule widened", "body": "**What my ledgers show** ..."})
         self.assertTrue(authorship.teenys_own("outbound", json.dumps(context), text))
 

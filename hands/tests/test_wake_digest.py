@@ -142,8 +142,8 @@ class Kinds(Scratch):
         from teeny_hands.babysit import ledger
         self.wake(at=NOW - 3600)
         os.environ["TEENY_NOW"] = str(int(NOW - 600))
-        ledger.record_action("self_merge", "teenydroid/brain", 718, "abc")
-        ledger.record_action("deploy_ff", "teenydroid/brain", 718, "abc")
+        ledger.record_action("self_merge", "tiny-terminal/brain", 718, "abc")
+        ledger.record_action("deploy_ff", "tiny-terminal/brain", 718, "abc")
         text = self.wake()
         self.assertIn("#718 self_merge", text)
         self.assertNotIn("deploy_ff", text, "a deploy is not news about the pull request")
@@ -231,7 +231,7 @@ class Fences(Scratch):
         (self.notes / "blocked.json").write_text(json.dumps(
             [{"what": "b" * 200 + str(i), "until": iso(NOW - 60)} for i in range(6)]))
         os.environ["TEENY_NOW"] = str(int(NOW - 60))
-        ledger.record_action("self_merge", "teenydroid/brain", 718, "abc")
+        ledger.record_action("self_merge", "tiny-terminal/brain", 718, "abc")
         text = self.wake(owed=3)
         self.assertLessEqual(len(text), wd.MAX_CHARS)
         for line in ("waiting for you: 3", "notes/inbox/", "notes/CHECKS.md", "notes/blocked.json", "#718 self_merge",

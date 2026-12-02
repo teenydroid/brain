@@ -35,8 +35,8 @@ class StatsTest(unittest.TestCase):
         self.fake.route("GET", "/2/users/by/username/teenydroid",
                         {"data": {"id": "1", "username": "teenydroid", "public_metrics": {"followers_count": 120, "following_count": 30, "tweet_count": 400}}})
         self.fake.route("GET", "/agents/me", {"success": True, "agent": {"name": "teenydroid", "karma": 42, "follower_count": 7}})
-        self.fake.route("GET", "/users/teenydroid", {"login": "teenydroid", "followers": 9, "public_repos": 3})
-        self.fake.route("GET", "/users/teenydroid/repos", [{"stargazers_count": 5}, {"stargazers_count": 2}, {"stargazers_count": 100, "fork": True}])
+        self.fake.route("GET", "/users/tiny-terminal", {"login": "tiny-terminal", "followers": 9, "public_repos": 3})
+        self.fake.route("GET", "/users/tiny-terminal/repos", [{"stargazers_count": 5}, {"stargazers_count": 2}, {"stargazers_count": 100, "fork": True}])
 
     def tearDown(self):
         os.environ.clear()

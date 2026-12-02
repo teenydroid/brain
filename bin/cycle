@@ -2,7 +2,7 @@
 # My evolve cycle (docs/evolve.md, "The cycle"): once a day, from the host
 # (the teeny user's crontab, not the spine), I look back over everything
 # that happened, pick the four or five things most worth improving, and file
-# each one as an open issue on teenydroid/brain that anyone may pick up.
+# each one as an open issue on tiny-terminal/brain that anyone may pick up.
 # Issues nobody claims are implemented by my own agents. The work is
 # bin/lib/cycle.py.
 #

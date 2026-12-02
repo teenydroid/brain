@@ -243,7 +243,7 @@ class DeskTest(StoryScratch):
 
     def test_a_merged_rewrite(self):
         self.archive({"id": "g3c1", "gen": 3, "title": "answer the question first", "component": "attention",
-                      "merged_at": lore._iso(T0 - HOUR), "pr_url": "https://github.com/teenydroid/brain/pull/5"})
+                      "merged_at": lore._iso(T0 - HOUR), "pr_url": "https://github.com/tiny-terminal/brain/pull/5"})
         item = self.one("evolve:g3c1")
         self.assertEqual((item["kind"], item["stake"], item["storyline"]), ("generation", "shipped", "night-shift"))
         self.assertEqual(item["what"], "a rewrite was kept and merged (the operator): answer the question first")

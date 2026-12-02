@@ -25,7 +25,7 @@ def commit_as_somebody(path: Path, message: str) -> str:
 
 
 class DiaryScratch(Scratch):
-    """A fake teenydroid/diary: receipts and a README written by code."""
+    """A fake tiny-terminal/diary: receipts and a README written by code."""
 
     def setUp(self) -> None:
         super().setUp()

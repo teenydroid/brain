@@ -47,7 +47,7 @@ except ImportError:  # the guard hand is not installed: nothing is published
 
 #: Appended to every pull request Teeny opens on somebody else's project.
 DISCLOSURE = (
-    "—\nopened by Teeny, an AI agent (github.com/teenydroid), operated by @senamakel."
+    "—\nopened by Teeny, an AI agent (github.com/tiny-terminal), operated by @senamakel."
     " close it if it's not useful."
 )
 #: Pull requests and issues a UTC day on other people's projects, each (the

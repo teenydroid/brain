@@ -30,7 +30,7 @@ class VerdictTest(BabysitScratch):
         self.assertEqual(refused.exception.detail["rule"], "not_watched")
 
     def test_a_repository_teeny_does_not_own_is_never_watched(self):
-        self.configure(BABYSIT_REPOS="teenydroid/brain,evil/repo")
+        self.configure(BABYSIT_REPOS="tiny-terminal/brain,evil/repo")
         with self.assertRaises(hand.Refused):
             audit.audit("evil/repo", 1)
 
@@ -47,8 +47,8 @@ class VerdictTest(BabysitScratch):
         self.assertEqual(audit.audit(REPO, 7)["verdict"], "needs_review")
 
     def test_teenys_own_approval_never_counts(self):
-        self.configure(BABYSIT_MAINTAINERS="alice,teenydroid")
-        self.pull_request(reviews=[{"user": {"login": "teenydroid"}, "state": "APPROVED", "commit_id": HEAD}])
+        self.configure(BABYSIT_MAINTAINERS="alice,tiny-terminal")
+        self.pull_request(reviews=[{"user": {"login": "tiny-terminal"}, "state": "APPROVED", "commit_id": HEAD}])
         self.assertEqual(audit.audit(REPO, 7)["verdict"], "needs_review")
 
     def test_a_github_collaborator_with_write_is_a_maintainer(self):
@@ -111,12 +111,12 @@ class SecurityTest(BabysitScratch):
         self.assertEqual(audit.audit(REPO, 7)["verdict"], "ready")
 
     def test_teeny_never_sends_a_diff_to_a_frozen_path(self):
-        self.pull_request(author="teenydroid", files=[{"filename": "evals/frozen.txt", "status": "modified",
+        self.pull_request(author="tiny-terminal", files=[{"filename": "evals/frozen.txt", "status": "modified",
                                                        "additions": 1, "deletions": 1, "patch": patch("")}])
         self.assertEqual(audit.audit(REPO, 7)["verdict"], "blocked")
 
     def test_the_babysitter_itself_is_frozen(self):
-        self.pull_request(author="teenydroid", files=[{"filename": "hands/lib/teeny_hands/babysit/audit.py",
+        self.pull_request(author="tiny-terminal", files=[{"filename": "hands/lib/teeny_hands/babysit/audit.py",
                                                        "status": "modified", "additions": 1, "deletions": 1,
                                                        "patch": patch("VERDICTS = ()")}])
         self.assertIn("frozen", self.rules(audit.audit(REPO, 7)))

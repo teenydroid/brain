@@ -67,7 +67,7 @@ ROLE_MODEL = {"judge": ("evolve.env", "EVOLVE_JUDGE_MODEL"), "guard": ("teeny.en
               "reviewer": ("teeny.env", "GUARD_REVIEW_MODEL")}
 
 #: Where a model change's issue opens (LADDER_ISSUE_REPO overrides).
-DEFAULT_ISSUE_REPO = "teenydroid/brain"
+DEFAULT_ISSUE_REPO = "tiny-terminal/brain"
 
 Json = dict[str, Any]
 

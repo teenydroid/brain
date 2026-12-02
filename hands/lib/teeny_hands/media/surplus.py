@@ -21,7 +21,7 @@ from typing import Any
 from .. import hand
 
 BASE = "https://api.surplusintelligence.ai"
-AGENT = "teeny-hands/1 (+https://github.com/teenydroid/brain)"
+AGENT = "teeny-hands/1 (+https://github.com/tiny-terminal/brain)"
 _MESSAGE_CHARS = 200
 
 

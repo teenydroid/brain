@@ -2672,7 +2672,7 @@ the run. Settings that no longer exist (`EVOLVE_MAX_WINRATE_JUMP`,
 | `EVOLVE_PROPOSER`, `EVOLVE_PROPOSER_AGENT` | `ask`, `act` | the proposer backend |
 | `EVOLVE_QUERY_AGENT` | `querier` | the tool-less, memoryless agent the research query turn runs on, for every proposer |
 | `EVOLVE_CONTEXT_CHARS` | `60000` | how much file text a proposer turn is shown, then cut to fit the core's 64 KiB prompt screen |
-| `EVOLVE_ISSUE_REPO` | `teenydroid/brain` | where a problem's issue, and a frozen learning's, opens |
+| `EVOLVE_ISSUE_REPO` | `tiny-terminal/brain` | where a problem's issue, and a frozen learning's, opens |
 | `EVOLVE_EVALUATOR` | `lab` | `lab`: a lab spine measures what a task reaches; `none`: nothing boots |
 | `EVOLVE_LAB_PORT`, `EVOLVE_LAB_BOOT_SECS` | `7800`, `180` | the labs' first port (they count up from it, skipping the core's and `BROKER_PORT`; a lab refuses to start on a port anything listens on), and how long a lab may take |
 | `EVOLVE_EVOLVER_AGENT` | `evolver` | the agent `EVOLVE_PROPOSER=evolver` runs |

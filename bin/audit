@@ -5,7 +5,7 @@
 # action (bin/lib/audit.py). Frozen code, no model, numbers and enums only.
 # Writes state/audit/<week>.json and .md; with AUDIT_PUBLISH=1 in
 # secrets/teeny.env and not under DRY_RUN, also pushes them beside the
-# receipts (teenydroid/diary, audit/). Run weekly by the pinned `audit` job.
+# receipts (tiny-terminal/diary, audit/). Run weekly by the pinned `audit` job.
 #
 #   bin/audit [--week YYYY-Www] [--json]
 #   bin/audit boot                     record a boot (bin/spine, after the doctor)

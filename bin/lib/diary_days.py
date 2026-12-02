@@ -155,7 +155,7 @@ def _screen(text: str, date: str, repo: str) -> Json:
     return {"kind": "refused"}
 
 
-def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str = "teenydroid/diary") -> Json:
+def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str = "tiny-terminal/diary") -> Json:
     """Appends the finished days not yet in ROOT's chain. `live` False is
     the preview: unscreened, nothing remembered. `check_secrets` is the
     receipts' secret gate (it takes a diff: only `+` lines count)."""

@@ -1224,8 +1224,8 @@ Every scheduled job is in one of two files:
     notifications and new stars into the inbox through the inbound guard,
     off until `GH_INBOUND=1`;
   - `babysit` (`bin/babysit`, every 10 minutes), the pull-request
-    babysitter: audits every open pull request on teenydroid/brain and
-    teenydroid/diary in code and logs every prompt-injection attempt;
+    babysitter: audits every open pull request on tiny-terminal/brain and
+    tiny-terminal/diary in code and logs every prompt-injection attempt;
     labels and comments only with `BABYSIT=1`, merges a person-approved,
     green, clean head only with `BABYSIT_MERGE=1` (docs/hands.md, "babysit");
     and `babysitter`, the agent that works Teeny's own pull requests (§6a);
@@ -1248,7 +1248,7 @@ Every scheduled job is in one of two files:
     failed check; `probe_attempts` on its line and in `state/health.json`
     keeps that visible. Only a check whose every attempt failed counts. Two
     such failures in a row raise one alarm:
-    a `health` stimulus and one issue on teenydroid/brain, closed when the
+    a `health` stimulus and one issue on tiny-terminal/brain, closed when the
     model answers again. When it answers, `bin/health` also re-screens the
     guard holds an outage made (docs/hands.md, "Re-screening"). With
     `SPINE_FALLBACK_MODEL` in `secrets/spine.env`, the same two failures,
@@ -1277,7 +1277,7 @@ Every scheduled job is in one of two files:
     newer failure is folded into it, so cron's quick retries of one slot count
     once, and failures two minutes or more apart count separately. At
     `PLAYBOOK_ALARM_RUNS` (3, `secrets/teeny.env`) runs in a row it raises a
-    `health · alarm` stimulus and one issue on teenydroid/brain, unless the
+    `health · alarm` stimulus and one issue on tiny-terminal/brain, unless the
     model alarm above is open. The issue is fixed sentences, the run count,
     the times and one more thing: the class of the error, which is bin/act's
     own words up to the first colon, scrubbed. It never carries stderr, stdout
@@ -1573,7 +1573,7 @@ both.
   goes to the webhook, everything else to `web`. The tunnel carries only
   `/api/webhooks/x`, from the Worker teeny-xhook.teenydroid.workers.dev
   (`deploy/cloudflared/worker.js`) by a Workers VPC service.
-- **The receipts.** `teenydroid/diary` is a hash-chained, append-only
+- **The receipts.** `tiny-terminal/diary` is a hash-chained, append-only
   ledger of Teeny's actions at `receipts/YYYY/MM/YYYY-MM-DD.jsonl`, with the
   head in `head.json`. Each line holds checkable references (X post ids,
   Solana signatures, GitHub commits, Moltbook ids), a salted commitment to

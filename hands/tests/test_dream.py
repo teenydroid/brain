@@ -389,7 +389,7 @@ class DreamTest(unittest.TestCase):
         conn = hand.open_db(ledger.SCHEMA)
         conn.execute("INSERT INTO build_jobs (kind, slug, repo, text, workdir, status, claimed_at, finished_at,"
                      " summary, repo_url) VALUES ('daily', 'd4', 'csvstat', 't', 'w', 'shipped', ?, ?,"
-                     " 'csvstat: a stdlib-only CSV stats CLI', 'https://github.com/teenydroid/csvstat')",
+                     " 'csvstat: a stdlib-only CSV stats CLI', 'https://github.com/tiny-terminal/csvstat')",
                      (T0 - 40 * 86400, T0 - 40 * 86400))
         conn.execute("INSERT INTO build_jobs (kind, slug, repo, text, workdir, status, claimed_at, finished_at,"
                      " summary) VALUES ('self', 's3', 'brain', 't', 'w', 'failed', ?, ?, 'cannot ship')",
@@ -399,7 +399,7 @@ class DreamTest(unittest.TestCase):
         self.dream()
         message = self.message()
         self.assertIn("## where the builder stands", message)
-        self.assertIn("build #1 csvstat: shipped, https://github.com/teenydroid/csvstat", message)
+        self.assertIn("build #1 csvstat: shipped, https://github.com/tiny-terminal/csvstat", message)
         self.assertIn("build #2 brain: failed (cannot ship)", message)
 
     def test_it_goes_over_the_learnings_the_core_holds_and_never_conversations(self):

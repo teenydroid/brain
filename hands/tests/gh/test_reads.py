@@ -11,7 +11,7 @@ from teeny_hands.gh.client import GitHubApi, GitHubError, split_repo, where
 class ClientTest(Scratch):
     def test_sends_the_token_as_a_bearer(self):
         self.me()
-        self.assertEqual(reads.whoami()["login"], "teenydroid")
+        self.assertEqual(reads.whoami()["login"], "tiny-terminal")
         self.assertEqual(self.gh.requests("GET", "/user")[0].headers["authorization"], f"Bearer {TOKEN}")
 
     def test_an_error_names_neither_the_url_nor_the_token(self):
@@ -60,7 +60,7 @@ class ReadsTest(Scratch):
     def test_whoami_says_whether_the_token_is_teenys(self):
         self.me("someoneelse")
         out = reads.whoami()
-        self.assertEqual((out["login"], out["expected"], out["matches"]), ("someoneelse", "teenydroid", False))
+        self.assertEqual((out["login"], out["expected"], out["matches"]), ("someoneelse", "tiny-terminal", False))
 
     def test_reads_are_cached(self):
         self.me()
@@ -100,10 +100,10 @@ class ReadsTest(Scratch):
         self.gh.route(
             "GET",
             "/repos/a/b/pulls/7",
-            {"number": 7, "state": "open", "merged": False, "head": {"label": "teenydroid:fix"}, "base": {"ref": "main"}},
+            {"number": 7, "state": "open", "merged": False, "head": {"label": "tiny-terminal:fix"}, "base": {"ref": "main"}},
         )
         out = reads.pr("a/b", 7)["pr"]
-        self.assertEqual((out["number"], out["head"], out["base"]), (7, "teenydroid:fix", "main"))
+        self.assertEqual((out["number"], out["head"], out["base"]), (7, "tiny-terminal:fix", "main"))
 
     def test_a_merged_pr_says_when_and_at_which_commit(self):
         """bin/evolve credit reads `merged_at`: a merged pull request is also
@@ -113,7 +113,7 @@ class ReadsTest(Scratch):
             "GET",
             "/repos/a/b/pulls/8",
             {"number": 8, "state": "closed", "merged": True, "merged_at": "2026-11-15T10:00:00Z",
-             "merge_commit_sha": "c" * 40, "head": {"label": "teenydroid:teeny/gen-9-c1"}, "base": {"ref": "main"}},
+             "merge_commit_sha": "c" * 40, "head": {"label": "tiny-terminal:teeny/gen-9-c1"}, "base": {"ref": "main"}},
         )
         out = reads.pr("a/b", 8)["pr"]
         self.assertEqual((out["merged_at"], out["merge_sha"]), ("2026-11-15T10:00:00Z", "c" * 40))
@@ -128,30 +128,30 @@ class ReadsTest(Scratch):
         self.gh.route(
             "GET",
             "/search/commits",
-            {"items": [{"sha": "abcdef1234567890", "repository": {"full_name": "teenydroid/hello"},
+            {"items": [{"sha": "abcdef1234567890", "repository": {"full_name": "tiny-terminal/hello"},
                         "commit": {"message": "first\n\nmore", "committer": {"date": "2026-09-13"}}}]},
         )
         out = reads.activity(7)
         self.assertEqual(out["since"], "2026-09-07")
         self.assertEqual(out["prs"][0]["repo"], "a/b")
         self.assertEqual(out["merged"][0]["merged_at"], "2026-09-13T00:00:00Z")
-        self.assertEqual(out["commits"][0], {"repo": "teenydroid/hello", "sha": "abcdef123456", "message": "first",
+        self.assertEqual(out["commits"][0], {"repo": "tiny-terminal/hello", "sha": "abcdef123456", "message": "first",
                                              "date": "2026-09-13", "html_url": None})
         queries = [s.query["q"] for s in self.gh.requests("GET", "/search/issues")]
-        self.assertIn("author:teenydroid type:pr created:>=2026-09-07", queries)
+        self.assertIn("author:tiny-terminal type:pr created:>=2026-09-07", queries)
 
 
 class FeedbackTest(Scratch):
     def test_threads_reviews_and_comments_come_back_shaped_and_clipped(self):
         long = "y" * (reads.FEEDBACK_CLIP + 50)
         self.gh.route("POST", "/graphql", {"data": {"repository": {"pullRequest": {
-            "number": 4, "state": "OPEN", "headRefName": "teeny/mind-x", "author": {"login": "teenydroid"},
+            "number": 4, "state": "OPEN", "headRefName": "teeny/mind-x", "author": {"login": "tiny-terminal"},
             "reviewThreads": {"nodes": [{"isResolved": False, "isOutdated": False, "path": "a.md", "line": 3,
                                          "opening": {"nodes": [{"author": {"login": "bot"}, "body": long}]}}]},
             "reviews": {"nodes": [{"author": {"login": "op"}, "state": "APPROVED", "body": ""}]},
             "comments": {"nodes": []}}}}})
-        out = reads.pr_feedback("teenydroid/brain", 4)
-        self.assertEqual((out["author"], out["branch"], out["open_threads"]), ("teenydroid", "teeny/mind-x", 1))
+        out = reads.pr_feedback("tiny-terminal/brain", 4)
+        self.assertEqual((out["author"], out["branch"], out["open_threads"]), ("tiny-terminal", "teeny/mind-x", 1))
         (thread,) = out["threads"]
         self.assertEqual((thread["path"], thread["line"], thread["resolved"]), ("a.md", 3, False))
         self.assertEqual(thread["comments"][0]["body"], "y" * reads.FEEDBACK_CLIP + "…")
@@ -167,23 +167,23 @@ class FeedbackTest(Scratch):
 
         # newest last in GitHub's order: b.md is read first, a.md second
         self.gh.route("POST", "/graphql", {"data": {"repository": {"pullRequest": {
-            "number": 4, "state": "OPEN", "headRefName": "teeny/mind-x", "author": {"login": "teenydroid"},
+            "number": 4, "state": "OPEN", "headRefName": "teeny/mind-x", "author": {"login": "tiny-terminal"},
             "reviewThreads": {"totalCount": 2, "nodes": [thread("a.md", "o" * 50, "short"), thread("b.md", "f" * 90, "")]},
             "reviews": {"nodes": []}, "comments": {"nodes": []}}}}})
         with mock.patch.object(reads, "FEEDBACK_BUDGET", 100):
-            out = reads.pr_feedback("teenydroid/brain", 4)
+            out = reads.pr_feedback("tiny-terminal/brain", 4)
         self.assertEqual([t["path"] for t in out["threads"]], ["b.md"])
         self.assertEqual(out["omitted"]["threads"], 1)
 
     def test_no_such_pull_request_or_a_graphql_error(self):
         self.gh.route("POST", "/graphql", {"data": {"repository": {"pullRequest": None}}})
-        self.assertIsNone(reads.pr_feedback("teenydroid/brain", 4))
+        self.assertIsNone(reads.pr_feedback("tiny-terminal/brain", 4))
         self.gh.route("POST", "/graphql", {"data": {"repository": {"pullRequest": None}},
                                            "errors": [{"type": "NOT_FOUND", "message": "Could not resolve"}]})
-        self.assertIsNone(reads.pr_feedback("teenydroid/brain", 4))
+        self.assertIsNone(reads.pr_feedback("tiny-terminal/brain", 4))
         self.gh.route("POST", "/graphql", {"errors": [{"message": "secret query text"}]})
         with self.assertRaises(GitHubError) as caught:
-            reads.pr_feedback("teenydroid/brain", 4)
+            reads.pr_feedback("tiny-terminal/brain", 4)
         self.assertNotIn("secret", str(caught.exception))
 
 

@@ -104,7 +104,7 @@ class PostTest(Scratch, Refusing):
         self.refused(actions.post, {"submolt": "general", "title": "look", "url": "https://evil.example/x"}, "link")
         self.assertEqual(self.mb.seen, [])
         self.created()
-        actions.post({"submolt": "general", "title": "my code", "url": "https://github.com/teenydroid/hello"})
+        actions.post({"submolt": "general", "title": "my code", "url": "https://github.com/tiny-terminal/hello"})
         self.assertEqual(self.mb.requests("POST", "/posts")[0].json()["type"], "link")
 
     def test_one_post_per_30_minutes_when_established(self):

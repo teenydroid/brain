@@ -1,8 +1,8 @@
 """Stage 3 of my evolve cycle (bin/cycle; docs/evolve.md, "The cycle"): the
-synthesizer's plan becomes open issues on teenydroid/brain that anyone may
+synthesizer's plan becomes open issues on tiny-terminal/brain that anyone may
 pick up.
 
-teenydroid/brain is public, and the audit behind the plan read my private
+tiny-terminal/brain is public, and the audit behind the plan read my private
 state (people's messages, my wallet, my notes). So every item goes through
 `private()` before it is filed, and an item that fails is refused whole, never
 edited: a half-scrubbed issue reads as if it were complete. A refused item is
@@ -44,7 +44,8 @@ LABELS = {
 CODE_HANDLES = {"property", "staticmethod", "classmethod", "dataclass", "abstractmethod", "cached_property",
                 "override", "overload", "wraps", "contextmanager", "lru_cache", "cache", "fixture", "mark",
                 "patch", "types", "param", "returns", "return", "see", "since", "deprecated"}
-OWN_HANDLES = {"teenydroid", "teeny", "tinyhumanai", "tinyhumansai", "tinyhumans"}
+# teenydroid is still my X handle, so the word stays; tiny-terminal is my GitHub login.
+OWN_HANDLES = {"teenydroid", "tiny-terminal", "teeny", "tinyhumanai", "tinyhumansai", "tinyhumans"}
 
 
 # --- the plan ------------------------------------------------------------------
@@ -90,7 +91,7 @@ _EVM = re.compile(r"\b0x[0-9a-fA-F]{40}\b")
 _BASE58 = re.compile(r"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b")
 _TOKEN = re.compile(r"\b(?:sk-[\w-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abpr]-[\w-]{10,}|"
                     r"AKIA[0-9A-Z]{16}|eyJ[\w-]{10,}\.[\w-]{10,})")
-_HANDLE = re.compile(r"(?<![\w.@/])@([A-Za-z0-9_]{2,30})\b")
+_HANDLE = re.compile(r"(?<![\w.@/])@(tiny-terminal(?![\w-])|[A-Za-z0-9_]{2,30})\b")
 _URL = re.compile(r"https?://[^\s)>\]\"'`]+")
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _WORDS = re.compile(r"[a-z0-9']+")
@@ -101,7 +102,7 @@ def _allowlist() -> tuple[str, ...]:
         from teeny_hands.guard.links import DEFAULT_LINK_ALLOWLIST
         return tuple(DEFAULT_LINK_ALLOWLIST)
     except Exception:  # noqa: BLE001 - without the guard, only my own repos
-        return ("github.com/teenydroid",)
+        return ("github.com/tiny-terminal",)
 
 
 def _url_allowed(url: str, allow: Iterable[str]) -> bool:
@@ -262,7 +263,7 @@ def render(item: Json, cycle: str, frozen: bool) -> str:
         "",
         "## Working on it",
         "- `python3 -m unittest discover -s hands/tests -t hands/tests` runs my Python tests; "
-        "`bin/test/<name>_test.sh` the scripts. [AGENTS.md](https://github.com/teenydroid/brain/blob/main/AGENTS.md) "
+        "`bin/test/<name>_test.sh` the scripts. [AGENTS.md](https://github.com/tiny-terminal/brain/blob/main/AGENTS.md) "
         "is the map of the repository.",
         "- Every fix comes with a regression test beside the existing ones.",
     ]
