@@ -302,7 +302,9 @@ def _screen_outbound(text: str, surface: str | None, judge: bool = True) -> tupl
     what is left: the text with its links filtered, and why it is held (None
     when it is not). Writes nothing; the caller records the hold. On GitHub,
     a bare name in a markdown code span is code, not a link (links.find_links):
-    GitHub never linkifies one. Every other surface reads it as before."""
+    GitHub never linkifies one, and neither is a bare name that runs straight
+    on into `_`, `(` or `[` (`path.stat.st_mtime`, `m.start(`). Every other
+    surface reads it as before."""
     links = filter_links(text, allowlist(), code_is_code=surface in CODE_SPAN_SURFACES)
     cut = bool(links.removed)
     if cut:

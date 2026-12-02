@@ -333,3 +333,26 @@ class CodeSpanTest(unittest.TestCase):
 
     def test_off_by_default(self):
         self.assertEqual([link.raw for link in find_links("see `pr-agent-budget.sh`")], ["pr-agent-budget.sh"])
+
+    # The evolve cycle of 2026-12-02 (#766): 244 of my GitHub drafts held
+    # under links in 7 days, most of them code written in prose.
+    def test_an_identifier_written_in_prose_is_not_a_link(self):
+        self.assertEqual(self.bare("it compares path.stat.st_mtime with the last run"), [])
+        self.assertEqual(self.bare("m.start(0) is where the match begins"), [])
+        self.assertEqual(self.bare("then rows.first[0] and path.home() as before"), [])
+
+    def test_a_name_that_only_looks_like_code_is_still_a_link_when_it_has_a_scheme_a_www_or_a_path(self):
+        self.assertEqual(self.bare("https://evil.sh(x)"), ["https://evil.sh"])
+        self.assertEqual(self.bare("www.evil.sh(x)"), ["www.evil.sh"])
+        self.assertEqual(self.bare("evil.sh/x_y"), ["evil.sh/x_y"])
+
+    def test_a_bare_name_ending_in_prose_is_still_a_link(self):
+        # `.st` is a real tld: with nothing after it, path.stat.st reads
+        # exactly like a host, so only backticks make it code.
+        self.assertEqual(self.bare("see path.stat.st here"), ["path.stat.st"])
+        self.assertEqual(self.bare("see `path.stat.st` here"), [])
+        self.assertEqual(self.bare("go to evil.sh. (now)"), ["evil.sh"])
+
+    def test_an_identifier_off_github_reads_as_before(self):
+        self.assertEqual([link.raw for link in find_links("path.stat.st_mtime")], ["path.stat.st"])
+        self.assertEqual([link.raw for link in find_links("evil.sh(x)")], ["evil.sh"])
