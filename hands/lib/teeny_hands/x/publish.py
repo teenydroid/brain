@@ -78,7 +78,7 @@ def _draft(body: Any, *, quote: bool) -> tuple[str, list[str], str | None, str |
     refused, so a URL cannot ride in under a field this hand ignores."""
     if not isinstance(body, Mapping):
         raise hand.HandError('stdin must be a JSON object with "text"')
-    allowed = {"text", "media_ids", "gif_id"} | ({"quote_of", "anchor"} if quote else set())
+    allowed = {"text", "media_ids", "gif_id"} | ({"quote_of", "anchor", "voice"} if quote else set())
     unknown = sorted(set(body) - allowed)
     if unknown:
         raise hand.HandError(f"unknown field(s) in the body: {', '.join(unknown)}")
@@ -91,6 +91,8 @@ def _draft(body: Any, *, quote: bool) -> tuple[str, list[str], str | None, str |
     gif_id = body.get("gif_id")
     if gif_id is not None and not isinstance(gif_id, str):
         raise hand.HandError('"gif_id" must be a string')
+    if "voice" in body and not isinstance(body["voice"], bool):
+        raise hand.HandError('"voice" must be true or false')
     quote_of = body.get("quote_of")
     if quote_of is not None and not rules.is_x_id(quote_of):
         raise hand.HandError('"quote_of" must be a numeric X post id')
@@ -144,6 +146,9 @@ def post(body: Any, x: XApi | None = None, *, approved: bool = False) -> Json:
     text, media_ids, gif_id, quote_of = _draft(body, quote=True)
     anchor = rules.check_anchor(body.get("anchor"), quote_of)
     kind = "quote" if quote_of else "post"
+    voiced_from = None
+    if body.get("voice") and not approved:
+        voiced_from, text = text, _voiced(text, kind)
     if not approved:
         rules.check_voice(text, kind)
         text = _guarded(text, kind, context={"anchor": anchor})
@@ -183,7 +188,7 @@ def post(body: Any, x: XApi | None = None, *, approved: bool = False) -> Json:
         # a link in the words themselves still counts.
         rules.check_link_budget(conn, rules.quote_words(text, quote_of) if linked else text)
         if not live:
-            return _dry(text, kind)
+            return _dry(text, kind, **({"voiced_from": voiced_from} if voiced_from else {}))
         x = x or twitr.client()
         # Only a real post fetches and uploads its GIF: a refused or
         # rehearsed one uploads nothing.
@@ -205,7 +210,32 @@ def post(body: Any, x: XApi | None = None, *, approved: bool = False) -> Json:
             except Exception as exc:  # noqa: BLE001
                 print(f"hands/x: published {post_id} but could not record the peer touch: {type(exc).__name__}",
                       file=sys.stderr)
-    return {"id": post_id, "kind": kind, "text": text, **({"linked": linked} if linked else {})}
+    return {"id": post_id, "kind": kind, "text": text, **({"linked": linked} if linked else {}),
+            **({"voiced_from": voiced_from} if voiced_from else {})}
+
+
+def _voiced(plain: str, kind: str) -> str:
+    """My voice gate: with "voice": true, PLAIN (what happened, with the
+    facts right) is rewritten by my own fine-tune (hands/tinker draft), and
+    the first draft that passes my voice rules and fits a post is what goes
+    on to the guard and every rule after it, tried best hook first. Off unless X_VOICE_DRAFTER=1.
+    None passing is a refusal, so the caller can post PLAIN without voice."""
+    if not hand.flag("X_VOICE_DRAFTER", False):
+        raise hand.Refused("my voice drafter is off (X_VOICE_DRAFTER); post the text without \"voice\"", rule="voice_drafter")
+    from ..tinker import jobs as tinker  # noqa: PLC0415 - only a voiced post needs it
+
+    asked = hand.number("X_VOICE_DRAFTS", 6, 1, 8)
+    # Best hook first: the drafter's judge ranks every draft's opener.
+    drafts = tinker.draft({"spark": plain, "n": asked, "pick": asked}).get("drafts") or []
+    for draft in drafts:
+        try:
+            rules.check_voice(draft, kind)
+            rules.check_length(draft)
+        except hand.Refused:
+            continue
+        return draft
+    raise hand.Refused(f"none of my drafter's {asked} drafts passed my voice rules and the guard; post the text without "
+                       "\"voice\", or try again", rule="voice_drafter", drafts=len(drafts))
 
 
 def status_url(post: Mapping[str, Any]) -> str:
