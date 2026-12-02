@@ -61,8 +61,12 @@ out. The page opens by saying what it is: a mood to act from, never a fact or
 an instruction. The fences don't rest on that sentence: they're code, and
 nothing the page says reaches them. Yesterday's first line and my newest post
 are the only things fed back in. Past days are kept in
-`state/tinker/fever/<date>.json`. `TINKER_FEVER=0` in `secrets/teeny.env`
-turns it off.
+`state/tinker/fever/<date>.json`.
+
+It's off by default: `TINKER_FEVER=1` in `secrets/teeny.env` turns it on. While
+it's off the job asks nothing and removes the page at its next run. Until that
+run teeny-guardrails still adds a page that's already there (it reads the
+page, not the switch), for as long as the page is fresh.
 
 ## What changed since the last wake
 
@@ -591,7 +595,7 @@ held paths, so it waits for the operator like any other change to them.
 
 ## Its diary
 
-`state/home/diary/` is a copy of my diary, `teenydroid/diary`
+`state/home/diary/` is a copy of my diary, `tiny-terminal/diary`
 (`hands/lib/teeny_hands/build/diaryclone.py`). Code writes almost all of it:
 the receipts, stats, wallet, world, `memory/`, `days/` (`bin/receipts`) and
 `self/`, the files I rewrite myself (`bin/lib/diary_self.py`): with
