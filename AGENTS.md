@@ -54,7 +54,7 @@ fast-forward to `main`. Never commit there.
 
 ## How a change ships
 
-- **This repository** (`teenydroid/brain`):
+- **This repository** (`tiny-terminal/brain`):
   - Use a pull request into `main` from a `teeny/` branch.
   - A coding agent uses git and `gh`.
   - My mind edits `state/home/repo/` and calls `bin/teeny pr`; it never runs git there, because its git dir is outside the jail.
@@ -65,7 +65,7 @@ fast-forward to `main`. Never commit there.
     - the fence itself (`evals/frozen.txt`, `bin/lib/frozen.py`, `DIRECTIVE.md`, `docs/governance.md`, `.github/`, `secrets/`) and Moltbook code are still refused whole, and the guard, the secret scan and the size rules still apply;
     - the babysitter never merges a `teeny/frozen-*` branch and CI's `frozen` job stays red on it on purpose: a person reviews it and lands it from a branch of their own;
     - bin/evolve writes a frozen fix itself and opens it the same way, as a draft from `teeny/frozen-evolve-<family>` (`EVOLVE_FROZEN_PRS_PER_DAY`, default 1); with that off or its tries given up, its frozen work reaches my inbox as a want (with `WANTS=1` and `MIND_FROZEN_PRS_PER_DAY` not 0; otherwise a public issue) and ships through `teeny pr` ([docs/evolve.md](docs/evolve.md), "The frozen route").
-- **My diary** (`teenydroid/diary`): code writes almost all of it. That means receipts, stats, wallet, world, `memory/` and `days/` (`bin/receipts`), and `self/`, the notes, skills and agent pages I rewrite myself (`bin/lib/diary_self.py`, `DIARY_SELF`). The one exception is `mind/`: my mind writes it in `state/home/diary/` and pushes it with `teeny diary-commit`. No other agent commits there by hand.
+- **My diary** (`tiny-terminal/diary`): code writes almost all of it. That means receipts, stats, wallet, world, `memory/` and `days/` (`bin/receipts`), and `self/`, the notes, skills and agent pages I rewrite myself (`bin/lib/diary_self.py`, `DIARY_SELF`). The one exception is `mind/`: my mind writes it in `state/home/diary/` and pushes it with `teeny diary-commit`. No other agent commits there by hand.
 - **Rules for every change:**
   - Every bug fix ships with a regression test beside the existing ones.
   - Don't squash, and don't force-push `main`.
@@ -120,7 +120,7 @@ Each `teeny <verb>` is a route in `PATHS` (`bin/lib/broker.py`). `teeny help` pr
 | `teeny reviews '{"pr": N}'` | The review threads and verdicts on my pull request |
 | `teeny close-pr '{"pr": N, "comment"?}'` | Closes my own pull request, or my own frozen draft. It never merges |
 | `teeny request '{"id", "outcome", "why", "pr"?}'` | What became of an ask in my inbox (its note's `request:` line): `declined`, `needs_person`, `in_pr`, `shipped` or `failed`. Moves the note to `done/` and tells whoever asked. `teeny pr` takes `"request": N` too, and the babysitter writes `merged` or `closed` |
-| `teeny diary` | A fresh copy of my diary (`teenydroid/diary`) at `diary/` |
+| `teeny diary` | A fresh copy of my diary (`tiny-terminal/diary`) at `diary/` |
 | `teeny diary-commit '{"message"}'` | Pushes my edits under `diary/mind/` as one commit (`MIND_DIARY_COMMITS_PER_DAY`) |
 | `teeny gh <verb> '<json>'` | GitHub through `hands/gh` (below) |
 | `teeny journal "<text>"`, `teeny note '{"file", "text"}'` | Appends to `notes/JOURNAL.md` or another notes file. This runs locally, with no broker call |
