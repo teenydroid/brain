@@ -263,7 +263,7 @@ SETTINGS: dict[str, tuple[str, type, float | None, float | None]] = {
     # The agent the research query turn runs on, for every proposer: no
     # tools, no memory (brain/agents/querier.toml), never the proposer's own.
     "EVOLVE_QUERY_AGENT": ("querier", str, None, None),
-    "EVOLVE_ISSUE_REPO": ("teenydroid/brain", str, None, None),
+    "EVOLVE_ISSUE_REPO": ("tiny-terminal/brain", str, None, None),
     "EVOLVE_EVALUATOR": ("lab", str, None, None),
     "EVOLVE_LAB_PORT": ("7800", int, 1024, 65000),
     "EVOLVE_LAB_BOOT_SECS": ("180", int, 10, 1800),
@@ -5397,12 +5397,14 @@ def refresh_problems(cfg: Config, publisher: "Publisher | None") -> list[int]:
     ask = getattr(publisher, "issue_state", None)
     if ask is None:
         return []
+    from teeny_hands.gh.client import current_slug
+
     closed = []
     for item in problem_issues():
         # The repository the issue was filed on (its link), should
-        # EVOLVE_ISSUE_REPO have moved since.
+        # EVOLVE_ISSUE_REPO have moved since; mine by the name it has now.
         filed_on = re.match(r"https://github\.com/([^/]+/[^/]+)/issues/\d+", str(item.get("url") or ""))
-        repo = filed_on.group(1) if filed_on else cfg["EVOLVE_ISSUE_REPO"]
+        repo = current_slug(filed_on.group(1)) if filed_on else cfg["EVOLVE_ISSUE_REPO"]
         try:
             state = ask(repo, int(item["issue"]))
         except Exception as exc:  # noqa: BLE001 - an unanswered question keeps the issue listed

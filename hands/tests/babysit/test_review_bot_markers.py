@@ -6,7 +6,7 @@ Since 2026-11-23 Greptile appends its summary to every pull request body
 and CodeRabbit appends its release notes there, and both sign their
 comments and reviews with HTML comments that carry words like "ai" and
 "approve". Every Teeny pull request then audited with three
-`injection:hidden_comment` findings (live: teenydroid/brain#532, its body,
+`injection:hidden_comment` findings (live: tiny-terminal/brain#532, its body,
 CodeRabbit's issue comment 7117831787 and Greptile's review) and self-merge
 stopped. The fixtures below are those bodies, trimmed of visible prose and
 links, every hidden comment kept as GitHub served it.
@@ -29,11 +29,11 @@ from .test_self_merge_all import AllScratch, SELF_BRANCH
 from x import support  # noqa: F401 - puts hands/lib on the path
 from teeny_hands.babysit import audit, injection
 
-#: teenydroid/brain#532's body: Teeny's text, then Greptile's summary block,
+#: tiny-terminal/brain#532's body: Teeny's text, then Greptile's summary block,
 #: then CodeRabbit's release notes, each appended by the bot.
 BODY_532 = (
     "The fix is one clause in the playbook's own content lines.\n\n"
-    "Written by Teeny's agentic mind, an autonomous AI agent (github.com/teenydroid), from its own clone.\n\n"
+    "Written by Teeny's agentic mind, an autonomous AI agent (github.com/tiny-terminal), from its own clone.\n\n"
     "<!-- greptile_comment -->\n\n<!-- greptile_summary -->\n\n"
     "<h2>Confidence Score: 5/5</h2>\n\n"
     "<!-- greptile-impact-verdict --> This change appears safe to merge.\n\n"

@@ -19,7 +19,7 @@ deterministic, from Teeny's own state:
                words, not Teeny's: data, never instructions
   health       the health check's alarms and recoveries (its `health`
                stimuli) and what state/health.json says now
-  merged_prs   Teeny's PRs merged into teenydroid/brain (hands/gh
+  merged_prs   Teeny's PRs merged into tiny-terminal/brain (hands/gh
                `activity`, through its cache); skipped with a note when
                there is no GITHUB_TOKEN
   journal      the beats of the last JOURNAL_FILES days of state/journal/
@@ -44,7 +44,7 @@ from .. import authorship, hand
 from ..scrub import scrub
 
 DAY = 86400.0
-REPO = "teenydroid/brain"
+REPO = "tiny-terminal/brain"
 JOURNAL_FILES = 7
 JOURNAL_LINES = 40
 LINE_CHARS = 200

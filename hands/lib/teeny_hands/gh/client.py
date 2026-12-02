@@ -28,7 +28,14 @@ from .. import hand
 #: Where GitHub's API lives. `GITHUB_API_BASE` moves it (the tests' fake).
 GITHUB_API_BASE = "https://api.github.com"
 #: The account Teeny codes as.
-DEFAULT_USER = "teenydroid"
+DEFAULT_USER = "tiny-terminal"
+#: The name that account had until I renamed it (#793). Anyone may claim it
+#: now, so nothing here trusts it. It is only how my own ledgers spell the
+#: repositories they recorded before the rename.
+FORMER_USER = "teenydroid"
+#: A row recorded from here on (2026-12-02 18:00 UTC) under the former name is
+#: about whoever took it: the name was still unclaimed then.
+RENAMED_AT = 1796234400.0
 TIMEOUT_SECONDS = 30.0
 _MESSAGE_CHARS = 200
 #: The most of a job's log that is kept, and how many times that is read.
@@ -42,7 +49,7 @@ _OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 
 
 def user() -> str:
-    """The account Teeny codes as: `GITHUB_USER`, default teenydroid."""
+    """The account Teeny codes as: `GITHUB_USER`, default tiny-terminal."""
     return (hand.setting("GITHUB_USER", DEFAULT_USER) or DEFAULT_USER).lstrip("@")
 
 
@@ -54,6 +61,22 @@ def split_repo(value: Any) -> tuple[str, str]:
     if not _OWNER.match(owner) or not _NAME.match(name) or name in (".", "..") or name.endswith(".git"):
         raise hand.HandError(f"not a repository name: {value!r}")
     return owner, name
+
+
+def current_slug(slug: str) -> str:
+    """A repository my own ledgers recorded, by the name it has now. Only for
+    records I wrote, never for a name GitHub or a person gives: the old login
+    may be somebody else's by then."""
+    owner, sep, name = slug.partition("/")
+    return f"{DEFAULT_USER}/{name}" if sep and owner.lower() == FORMER_USER else slug
+
+
+def recorded_slugs(slug: str) -> tuple[str, str]:
+    """Both names my ledgers may have recorded `slug` under: now and before
+    the rename. The same name twice for a repository that was not renamed."""
+    owner, sep, name = slug.partition("/")
+    renamed = sep and owner.lower() in (DEFAULT_USER, FORMER_USER)
+    return (f"{DEFAULT_USER}/{name}", f"{FORMER_USER}/{name}") if renamed else (slug, slug)
 
 
 def is_own(owner: str) -> bool:

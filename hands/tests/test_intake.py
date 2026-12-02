@@ -265,10 +265,10 @@ class IntakeTest(unittest.TestCase):
             ]},
             # `github`: the day's activity, four merged items.
             "github": {"prs": [
-                {"number": 740, "title": "T" * 100, "repo": "teenydroid/brain"},
-                {"number": 739, "title": "T" * 100, "repo": "teenydroid/brain"},
-                {"number": 738, "title": "T" * 100, "repo": "teenydroid/brain"},
-                {"number": 737, "title": "T" * 100, "repo": "teenydroid/brain"},
+                {"number": 740, "title": "T" * 100, "repo": "tiny-terminal/brain"},
+                {"number": 739, "title": "T" * 100, "repo": "tiny-terminal/brain"},
+                {"number": 738, "title": "T" * 100, "repo": "tiny-terminal/brain"},
+                {"number": 737, "title": "T" * 100, "repo": "tiny-terminal/brain"},
             ]},
             # `accounts`: the accounts opened, three rows.
             "accounts": {"accounts": [
@@ -331,10 +331,10 @@ class IntakeTest(unittest.TestCase):
             ]},
             # `github`: the day's activity, four merged items.
             "github": {"prs": [
-                {"number": 759, "title": "T" * 100, "repo": "teenydroid/brain"},
-                {"number": 758, "title": "T" * 100, "repo": "teenydroid/brain"},
-                {"number": 757, "title": "T" * 100, "repo": "teenydroid/brain"},
-                {"number": 756, "title": "T" * 100, "repo": "teenydroid/brain"},
+                {"number": 759, "title": "T" * 100, "repo": "tiny-terminal/brain"},
+                {"number": 758, "title": "T" * 100, "repo": "tiny-terminal/brain"},
+                {"number": 757, "title": "T" * 100, "repo": "tiny-terminal/brain"},
+                {"number": 756, "title": "T" * 100, "repo": "tiny-terminal/brain"},
             ]},
             # `accounts`: the accounts opened, three rows.
             "accounts": {"accounts": [

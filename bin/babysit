@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The pull-request babysitter (evals/cron.pinned.toml, babysit; docs/hands.md,
 # "babysit"): `hands/babysit sweep` audits every open pull request on
-# teenydroid/brain and teenydroid/diary (BABYSIT_REPOS) in code, with no
+# tiny-terminal/brain and tiny-terminal/diary (BABYSIT_REPOS) in code, with no
 # model: prompt-injection attempts, secrets, frozen and sensitive paths, the
 # diary's append-only layout, who wrote it, CI and approvals. Every attempt
 # at injection is logged (babysit_injections), never its text. It labels and

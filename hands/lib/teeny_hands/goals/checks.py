@@ -102,6 +102,16 @@ def github_user() -> str:
     return user()
 
 
+def pr_target(params: Mapping[str, Any]) -> tuple[str, str]:
+    """(author, repo) of a `pr_merged` check. A goal from before I renamed my
+    GitHub account means the account it is now: the old login is not mine, so
+    a stranger who takes it must not be able to pass my goal."""
+    from ..gh.client import FORMER_USER, current_slug
+
+    author = params.get("author") or github_user()
+    return (github_user() if author.lower() == FORMER_USER else author), current_slug(params["repo"])
+
+
 def shipped_builds(since: float, until: float) -> list[Json]:
     from ..build import ledger as jobs
 
@@ -284,15 +294,15 @@ def _ts(text: Any) -> float | None:
 
 def _pr_eval(goal: Mapping[str, Any], _base: Any) -> Result:
     p = goal["params"]
-    author = p.get("author") or github_user()
+    author, repo = pr_target(p)
     try:
-        prs = merged_prs(p["repo"], author, goal["proposed_at"])
+        prs = merged_prs(repo, author, goal["proposed_at"])
     except hand.HandError as exc:
         raise Unavailable(f"GitHub search: {exc}") from None
     inside = [pr for pr in prs
               if (at := _ts(pr.get("merged_at"))) is not None and goal["proposed_at"] <= at <= goal["deadline_at"]
-              and str(pr.get("repo") or p["repo"]).lower() == p["repo"].lower()]
-    return {"passed": bool(inside), "evidence": {"repo": p["repo"], "author": author,
+              and str(pr.get("repo") or repo).lower() == repo.lower()]
+    return {"passed": bool(inside), "evidence": {"repo": repo, "author": author,
                                                   "merged": [pr.get("html_url") or pr.get("number") for pr in inside][:5]}}
 
 

@@ -67,7 +67,7 @@ CREATE TABLE build_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NUL
                          slug TEXT NOT NULL UNIQUE, repo TEXT, text TEXT, status TEXT NOT NULL DEFAULT 'claimed',
                          summary TEXT, ship_error TEXT, pr_url TEXT, rubric TEXT);
 """
-PR_URL = "https://github.com/teenydroid/brain/pull/401"
+PR_URL = "https://github.com/tiny-terminal/brain/pull/401"
 
 
 def pr_page(item_id, text):
@@ -466,7 +466,7 @@ class Standing(WantsCase):
         self.pr = gh_pr_answer("closed", True, evolve.iso(T0))
         self.assertEqual(self.standing()["state"], "merged")
         self.assertEqual(self.file(), {"ok": True, "skipped": "no open want"})
-        self.assertIn(("gh", ["pr", "teenydroid/brain", "401"], {}), self.calls)
+        self.assertIn(("gh", ["pr", "tiny-terminal/brain", "401"], {}), self.calls)
 
     def test_github_unreadable_is_in_flight_not_open(self):
         self.filed_then("shipped", "shipped", pr_url=PR_URL)

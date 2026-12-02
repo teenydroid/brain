@@ -1,6 +1,6 @@
 """The self-merge path (docs/hands.md, "babysit"; the operator's decision of
 2026-11-15, "if the internal babysitter checks out, we merge"): Teeny's own
-evolve pull request (a teeny/gen-* branch on teenydroid/brain) is `ready`
+evolve pull request (a teeny/gen-* branch on tiny-terminal/brain) is `ready`
 without a person's approval when BABYSIT_SELF_MERGE=1, nothing in the audit
 is block, fail or operator, every check is green, and the `teeny/eval`
 commit status passed at the exact head. Everyone else still needs a person."""
@@ -17,14 +17,14 @@ from teeny_hands.babysit import actions, audit, deploy, ledger
 GEN_BRANCH = "teeny/gen-12-c1"
 
 
-def eval_status(state: str = "success", creator: str = "teenydroid") -> dict:
+def eval_status(state: str = "success", creator: str = "tiny-terminal") -> dict:
     return {"context": "teeny/eval", "state": state, "creator": {"login": creator}}
 
 
 class SelfMergeScratch(WriteScratch):
     def evolve_pr(self, **overrides):
         """Teeny's evolve PR with no review: by default green, with teeny/eval passed."""
-        values = {"author": "teenydroid", "branch": GEN_BRANCH, "reviews": [], "statuses": [eval_status()]}
+        values = {"author": "tiny-terminal", "branch": GEN_BRANCH, "reviews": [], "statuses": [eval_status()]}
         values.update(overrides)
         self.pull_request(**values)
 
@@ -76,7 +76,7 @@ class SelfMergeVerdictTest(SelfMergeScratch):
     def test_a_strangers_newer_eval_status_is_not_masked_by_an_older_trusted_one(self):
         self.configure(BABYSIT_SELF_MERGE="1")
         self.evolve_pr(statuses=[eval_status(creator="mallory")],
-                       status_list=[eval_status(creator="mallory"), eval_status(creator="teenydroid")])
+                       status_list=[eval_status(creator="mallory"), eval_status(creator="tiny-terminal")])
         result = audit.audit(REPO, 7)
         self.assertEqual((result["verdict"], self.rules(result)["eval_untrusted"]), ("waiting", "wait"))
         self.assertFalse(result["self_merge"])

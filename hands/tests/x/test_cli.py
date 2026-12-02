@@ -109,7 +109,7 @@ class ReadVerbsTest(Cli):
         self.assertEqual((out["cap"], out["sent_today"], out["left"]), (1, 0, 1))
         conn = hand.db()
         posting_rules.ensure_schema(conn)
-        posting_rules.record_post(conn, "101", "post", "shipped it: github.com/teenydroid/thing", created_at=T0)
+        posting_rules.record_post(conn, "101", "post", "shipped it: github.com/tiny-terminal/thing", created_at=T0)
         conn.commit()
         code, out, _ = self.run_x("links")
         self.assertEqual(code, 0)

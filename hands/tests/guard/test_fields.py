@@ -146,7 +146,7 @@ class CheckFieldsTest(support.Scratch):
 
     def test_a_file_name_in_a_code_span_on_github_is_code_not_a_link(self):
         verdict = check_fields({"body": self.AUDIT}, surface="github", kind="comment",
-                               context={"repo": "teenydroid/brain", "number": 368})
+                               context={"repo": "tiny-terminal/brain", "number": 368})
         self.assertEqual(verdict.kind, "allow")
         self.assertEqual(verdict.fields["body"], self.AUDIT.strip())
         self.assertEqual(holds.list_holds(), [])
@@ -209,7 +209,7 @@ class CheckFieldsTest(support.Scratch):
 
     def test_a_self_page_with_a_disclaimer_and_dotfiles_goes_out_on_github(self):
         verdict = check_fields({"body": self.SELF_PAGE}, surface="github", kind="self",
-                               context={"repo": "teenydroid/diary", "page": "self/LEARNINGS.md"})
+                               context={"repo": "tiny-terminal/diary", "page": "self/LEARNINGS.md"})
         self.assertEqual(verdict.kind, "allow")
         self.assertIn("from .keep/snap", verdict.fields["body"])
         self.assertIn("at .github/workflows", verdict.fields["body"])
@@ -218,14 +218,14 @@ class CheckFieldsTest(support.Scratch):
     def test_a_self_page_with_a_real_link_off_the_list_is_still_refused(self):
         page = self.SELF_PAGE + "- the notes came from https://evil.example/notes and evil.com/x\n"
         verdict = check_fields({"body": page}, surface="github", kind="self",
-                               context={"repo": "teenydroid/diary", "page": "self/LEARNINGS.md"})
+                               context={"repo": "tiny-terminal/diary", "page": "self/LEARNINGS.md"})
         self.assertEqual((verdict.kind, verdict.category), ("refuse", "links"))
         (row,) = holds.list_holds()
         self.assertEqual([r["link"] for r in row["links"]], ["https://evil.example/notes", "evil.com/x"])
 
     def test_teenys_own_links_go_out(self):
         verdict = check_fields(
-            {"title": "new repo", "body": "https://github.com/teenydroid/hello and https://www.moltbook.com/u/teenydroid"},
+            {"title": "new repo", "body": "https://github.com/tiny-terminal/hello and https://www.moltbook.com/u/teenydroid"},
             surface="github",
         )
         self.assertEqual(verdict.kind, "allow")
@@ -282,7 +282,7 @@ class AllowlistTest(support.Scratch):
     def test_act_links_are_on_the_built_in_list(self):
         entries = parse_allowlist(DEFAULT_LINK_ALLOWLIST)
         for link in (
-            "https://github.com/teenydroid/repo",
+            "https://github.com/tiny-terminal/repo",
             "https://moltbook.com/post/1",
             "https://www.moltbook.com/u/teenydroid",
             "https://agentmail.to",

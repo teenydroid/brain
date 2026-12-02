@@ -1,5 +1,5 @@
 """hands/babysit: reviews, triages and merges pull requests on Teeny's own
-repositories, teenydroid/brain and teenydroid/diary (docs/hands.md, "babysit").
+repositories, tiny-terminal/brain and tiny-terminal/diary (docs/hands.md, "babysit").
 
   injection  prompt-injection screening: what in a pull request talks to a model
   api        the pull-request reads and the two raw writes, on hands/gh's transport

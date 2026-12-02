@@ -507,8 +507,8 @@ class ReflectTest(unittest.TestCase):
             CREATE TABLE x_posts (id TEXT, kind TEXT, text TEXT, created_at REAL);
             CREATE TABLE people_promises (id INTEGER PRIMARY KEY, surface TEXT, who TEXT, what TEXT, made_at REAL, status TEXT, closed_at REAL);
         """)
-        conn.execute("INSERT INTO build_jobs VALUES (4, 'csvstat', 'csvstat: a CSV column profiler', 'shipped', ?, 'https://github.com/teenydroid/csvstat')", (T0 - 3600,))
-        conn.execute("INSERT INTO build_jobs VALUES (1, 'old', 'old thing', 'shipped', ?, 'https://github.com/teenydroid/old')", (T0 - 9 * 86400,))
+        conn.execute("INSERT INTO build_jobs VALUES (4, 'csvstat', 'csvstat: a CSV column profiler', 'shipped', ?, 'https://github.com/tiny-terminal/csvstat')", (T0 - 3600,))
+        conn.execute("INSERT INTO build_jobs VALUES (1, 'old', 'old thing', 'shipped', ?, 'https://github.com/tiny-terminal/old')", (T0 - 9 * 86400,))
         conn.execute("INSERT INTO x_posts VALUES ('1', 'reply', 'gm', ?)", (T0 - 60,))
         conn.execute("INSERT INTO people_promises VALUES (1, 'moltbook', 'nyna', 'show the receipt', ?, 'open', NULL)", (T0 - 7200,))
         conn.commit()
@@ -517,8 +517,8 @@ class ReflectTest(unittest.TestCase):
         self.reflect()
         message = self.chats()[0]["message"]
         self.assertIn("## what your ledgers say", message)
-        self.assertIn("https://github.com/teenydroid/csvstat", message)
-        self.assertNotIn("teenydroid/old", message)
+        self.assertIn("https://github.com/tiny-terminal/csvstat", message)
+        self.assertNotIn("tiny-terminal/old", message)
         self.assertIn("nyna", message)
         self.assertIn("1 repl", message)
 

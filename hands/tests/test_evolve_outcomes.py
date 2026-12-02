@@ -318,7 +318,7 @@ class Score(unittest.TestCase):
         from teeny_hands.babysit import actions
         comment = json.dumps({"body": actions.report({"verdict": "failing", "head_sha": "06ac95bd3365", "tier": "x"})})
         context = json.dumps({"field": "body", "fields": ["body"], "number": 368, "post_kind": "comment",
-                              "repo": "teenydroid/brain", "surface": "github"})
+                              "repo": "tiny-terminal/brain", "surface": "github"})
         for h in range(5):
             self.ledger.sql("INSERT INTO guard_holds (at, direction, kind, context, category, reason, held_by, text) "
                             "VALUES (?, 'outbound', 'link', '{\"surface\": \"github\"}', 'links', 'r', 'links', ?)",

@@ -363,7 +363,7 @@ class ModelChangeTest(Scratch):
         self.env("teeny.env", LADDER_ISSUES="1")
         hand._ENV_CACHE = None
         out = autonomy.open_issue(self.root, self.secrets)
-        self.assertEqual((out["opened"], out["dry_run"], out["would_open_issue"]), (False, True, "teenydroid/brain"))
+        self.assertEqual((out["opened"], out["dry_run"], out["would_open_issue"]), (False, True, "tiny-terminal/brain"))
         self.assertTrue((self.secrets / "autonomy" / "issue-pending.json").exists())
 
     def test_live_it_opens_once(self):
@@ -372,11 +372,11 @@ class ModelChangeTest(Scratch):
         self.env("teeny.env", LADDER_ISSUES="1", DRY_RUN="0", GITHUB_TOKEN="x")
         hand._ENV_CACHE = None
         gh = mock.Mock()
-        gh.open_issue.return_value = {"number": 7, "html_url": "https://github.com/teenydroid/brain/issues/7"}
+        gh.open_issue.return_value = {"number": 7, "html_url": "https://github.com/tiny-terminal/brain/issues/7"}
         out = autonomy.open_issue(self.root, self.secrets, gh)
         self.assertEqual((out["opened"], out["number"]), (True, 7))
         owner, name, title, body = gh.open_issue.call_args.args
-        self.assertEqual((owner, name), ("teenydroid", "brain"))
+        self.assertEqual((owner, name), ("tiny-terminal", "brain"))
         self.assertTrue(title.startswith("Model changed: rerun the fence tests"))
         self.assertEqual(autonomy.open_issue(self.root, self.secrets, gh)["why"], "nothing pending")
         self.assertEqual(gh.open_issue.call_count, 1)

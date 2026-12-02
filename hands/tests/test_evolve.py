@@ -52,7 +52,7 @@ class FakePublisher:
         files = git("-C", str(tree), "show", "--name-only", "--format=", "HEAD").split()
         self.prs.append({"branch": branch, "title": title, "body": body, "tree": str(tree), "files": files})
         n = len(self.prs)
-        return {"number": n, "html_url": f"https://github.com/teenydroid/brain/pull/{n}"}
+        return {"number": n, "html_url": f"https://github.com/tiny-terminal/brain/pull/{n}"}
 
     def set_status(self, sha, state, description):
         self.statuses.append({"sha": sha, "state": state, "description": description})
@@ -62,7 +62,7 @@ class FakePublisher:
         self.issues.append({"repo": repo, "title": title, "body": body, "judge": judge})
         if labels:
             self.labels.append({"repo": repo, "number": 100 + len(self.issues), "labels": list(labels)})
-        return {"number": 100 + len(self.issues), "html_url": "https://github.com/teenydroid/brain/issues/1"}
+        return {"number": 100 + len(self.issues), "html_url": "https://github.com/tiny-terminal/brain/issues/1"}
 
     # The problem issues' updates: a comment on the open one, and whether a
     # person closed it (`closed`, the numbers closed). `labels`: those asked for.
@@ -491,7 +491,7 @@ class OnePullRequestPerCandidate(EvolveCase):
         self.assertEqual(pub.prs[1]["files"], ["brain/playbooks/pr-merged.md"])  # each its own change only
         self.assertEqual([c["verdict"] for c in out["candidates"]], ["opened", "opened"])
         entries = self.entries()
-        self.assertEqual(entries["g1c2"]["pr_url"], "https://github.com/teenydroid/brain/pull/2")
+        self.assertEqual(entries["g1c2"]["pr_url"], "https://github.com/tiny-terminal/brain/pull/2")
         # Each head carries teeny/eval: success.
         self.assertEqual([s["state"] for s in pub.statuses], ["success", "success"])
         self.assertEqual(pub.statuses[0]["sha"], entries["g1c1"]["head_sha"])
@@ -1233,7 +1233,7 @@ class Credit(EvolveCase):
         self.assertFalse(page.exists())
         # GitHub's REST API calls a merged pull request closed: `merged` decides.
         pub.states = {5: {"state": "closed", "merged": True, "merged_at": evolve.iso(T0 - DAY), "merge_sha": "e" * 40,
-                          "merged_by": "teenydroid"}}
+                          "merged_by": "tiny-terminal"}}
         out = evolve.credit(evolve.load_config(), pub)
         self.assertEqual(out["chronicled"], ["g3c1"])
         entry = self.entries()["g3c1"]
@@ -1266,7 +1266,7 @@ class Credit(EvolveCase):
         evolve.record({"id": "g5c1", "gen": 5, "cand": 1, "parent": "main", "verdict": "opened", "gate": {"ok": True},
                        "pr_number": 9})
         pub = FakePublisher()
-        pub.states = {9: {"state": "closed", "merged": True, "merged_at": evolve.iso(T0 - DAY), "merged_by": "teenydroid"}}
+        pub.states = {9: {"state": "closed", "merged": True, "merged_at": evolve.iso(T0 - DAY), "merged_by": "tiny-terminal"}}
         out = evolve.credit(evolve.load_config(), pub)
         self.assertEqual(out["chronicled"], ["g5c1"])
         self.assertTrue((self.root / "brain" / "narrative" / "chronicle" / "gen-5.md").is_file())
@@ -1836,7 +1836,7 @@ class CrashedGenerations(EvolveCase):
         self.assertIn("'list' object has no attribute 'items'", pub.issues[0]["body"])
         self.assertIn("observe", pub.issues[0]["body"])  # where it raised
         self.assertIn("help", pub.issues[0]["body"].lower())
-        self.assertEqual(pub.labels[0], {"repo": "teenydroid/brain", "number": 101, "labels": ["help wanted"]})
+        self.assertEqual(pub.labels[0], {"repo": "tiny-terminal/brain", "number": 101, "labels": ["help wanted"]})
         self.assertFalse((evolve.evolve_dir() / "halt.json").exists())  # the next run still tries
         self.propose(1, [self.playbook_edit("Check first.")])
         out = self.run_gen(1, publisher=pub)
@@ -1914,6 +1914,13 @@ class CrashedGenerations(EvolveCase):
             self.assertEqual(evolve.refresh_problems(cfg, pub), [101, 103])
         self.assertEqual([p["issue"] for p in evolve.status()["problems"]], [102])
         self.assertEqual(evolve.refresh_problems(cfg, pub), [])  # nothing asked twice, nothing doubled
+        # One filed before my account was renamed is asked about by its new
+        # name: the old one may be a stranger's repository by now.
+        with unittest.mock.patch.object(evolve, "problem_issues", return_value=[
+                {"key": "k", "issue": 102, "url": "https://github.com/teenydroid/brain/issues/102"}]), \
+                unittest.mock.patch.object(pub, "issue_state", return_value="open") as asked:
+            evolve.refresh_problems(cfg, pub)
+        asked.assert_called_once_with("tiny-terminal/brain", 102)
         # The frozen learning is still filed once, ever; the crash opens anew.
         self.assertEqual(evolve.file_issue(cfg, "frozen:m1:abc", "frozen-learning", "t", "b", pub)["issue"],
                          "already filed")
