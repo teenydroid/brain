@@ -91,6 +91,11 @@ PRIVATE_LINE = re.compile(
     r"guard|lexicon|judge|fence|jail|sandbox|bypass|allowlist|denylist|frozen|"
     r"/home/|/srv/|/tmp/|\b(?:\d{1,3}\.){3}\d{1,3}\b|@[A-Za-z0-9_]{2,15}\b",
     re.IGNORECASE)
+#: The kinds of file GitHub shows as code, never as prose: screened inside a
+#: code fence, so `Path.home()/'work'` is code and not a link to a site
+#: called path.home. The lexicon and the judge still read every line, and
+#: the file goes out as it is.
+CODE_SUFFIXES = (".py", ".json", ".csv", ".toml")
 #: The kinds that may be split into parts; any other kind over PART_UNITS is left out.
 PART_SUFFIXES = (".md", ".txt", ".csv", ".log")
 #: The largest file read.
@@ -151,11 +156,23 @@ def sources() -> dict[str, Path]:
     return {rel.replace(f"{SELF_DIR}/work/", f"{SELF_DIR}/", 1): path for rel, path in found.items()}
 
 
+def _links_off_list(line: str) -> bool:
+    """Whether LINE holds a link the guard would cut (one off its allowlist),
+    read as GitHub reads it, code spans as code."""
+    from teeny_hands.guard.gate import allowlist
+    from teeny_hands.guard.links import filter_links
+
+    return bool(filter_links(line, allowlist(), code_is_code=True).removed)
+
+
 def filtered(rel: str, text: str) -> str:
-    """TEXT as REL may publish it: a note loses every PRIVATE_LINE line."""
+    """TEXT as REL may publish it: a note loses every PRIVATE_LINE line and
+    every line linking off the guard's allowlist (which the guard would
+    otherwise refuse the whole note for)."""
     if not rel.startswith(NOTES_DIR):
         return text
-    return "".join(line for line in text.splitlines(keepends=True) if not PRIVATE_LINE.search(line))
+    return "".join(line for line in text.splitlines(keepends=True)
+                   if not PRIVATE_LINE.search(line) and not _links_off_list(line))
 
 
 def units(text: str) -> int:
@@ -281,7 +298,12 @@ def screens() -> int:
 def _screen(text: str, repo: str, path: str) -> Json:
     from teeny_hands.guard.gate import check_fields
 
-    verdict = check_fields({"body": text}, surface="github", kind="self", context={"repo": repo, "page": path})
+    code = path.lower().endswith(CODE_SUFFIXES)
+    fence = "`" * (max((len(run) for run in re.findall(r"`+", text)), default=0) + 3)
+    body = f"{fence}\n{text}\n{fence}\n" if code else text
+    verdict = check_fields({"body": body}, surface="github", kind="self", context={"repo": repo, "page": path})
+    if verdict.kind == "allow" and code:
+        return {"kind": "allow", "text": text}
     if verdict.kind == "allow" and isinstance(verdict.fields, dict) and isinstance(verdict.fields.get("body"), str):
         body = verdict.fields["body"]
         return {"kind": "allow", "text": body if body.strip() != text.strip() else text}
