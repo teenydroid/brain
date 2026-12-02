@@ -166,6 +166,11 @@ class FilterLinksTest(unittest.TestCase):
         self.assertEqual(result.removed, [])
         self.assertEqual(result.kept, ["github.com/tinyhumansai"])
 
+    def test_tidying_after_a_cut_never_glues_a_word_into_a_new_link(self):
+        result = filter_links("see example.org/guide; recovered the notes from .keep snapshots", allowlist())
+        self.assertEqual(result.text, "see ; recovered the notes from .keep snapshots")
+        self.assertEqual(find_links(result.text), [])
+
     def test_cuts_a_disallowed_link_and_tidies_the_sentence(self):
         result = filter_links("claim your tokens at https://claim-tiny.xyz/go , quick!", allowlist())
         self.assertEqual(result.text, "claim your tokens at, quick!")
