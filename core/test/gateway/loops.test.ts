@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -90,21 +90,22 @@ describe("LoopAborter", () => {
     expect(gw.calls).toHaveLength(1);
   });
 
-  it("tries the run id alone, then the key alone, when the Gateway finds no run for the pair", async () => {
+  it("keeps the abort on the recorded run: the pair, then the run id alone, never the key alone", async () => {
     const file = scratch();
     writeFileSync(file, "");
-    const gw = gateway(["no-active-run", "no-active-run", "aborted"]);
+    const gw = gateway(["no-active-run", "aborted"]);
     const logs: string[] = [];
     const a = aborter(file, gw.exec, logs);
     a.start();
     appendFileSync(file, line({ agent: "babysitter", runId: "r3", sessionKey: "k3" }));
     await a.check();
+    await a.check();
     await a.stop();
-    expect(gw.calls.map((c) => c.params)).toEqual([{ key: "k3", runId: "r3" }, { runId: "r3" }, { key: "k3" }]);
+    expect(gw.calls.map((c) => c.params)).toEqual([{ key: "k3", runId: "r3" }, { runId: "r3" }]);
     expect(logs).toContain("ended a looping turn");
   });
 
-  it("says so when no try ends the turn, and skips a line with neither a run id nor a key", async () => {
+  it("settles a turn that had already ended, and skips a line with neither a run id nor a key", async () => {
     const file = scratch();
     writeFileSync(file, "");
     const gw = gateway(["no-active-run"]);
@@ -113,12 +114,68 @@ describe("LoopAborter", () => {
     a.start();
     appendFileSync(file, line({ agent: "babysitter", run: "" }) + line({ agent: "babysitter", runId: "r4" }));
     await a.check();
+    await a.check();
     await a.stop();
     expect(gw.calls.map((c) => c.params)).toEqual([{ runId: "r4" }]);
-    expect(logs).toContain("could not end a looping turn");
+    expect(logs).toContain("a looping turn had already ended");
   });
 
-  it("starts over when the file is replaced", async () => {
+  it("tries a failed abort again later, and gives up after three rounds", async () => {
+    const file = scratch();
+    writeFileSync(file, "");
+    let now = 0;
+    const calls: Record<string, unknown>[] = [];
+    const exec: Exec = async (_cmd, args) => {
+      calls.push(JSON.parse(args[args.indexOf("--params") + 1] ?? "{}") as Record<string, unknown>);
+      return { stdout: "", stderr: "gateway closed", code: 1 };
+    };
+    const logs: string[] = [];
+    const a = new LoopAborter({ file, env: () => ({}), exec, command: { cmd: "openclaw", args: [] }, log: (_l, m) => void logs.push(m), intervalMs: 60_000, now: () => now });
+    a.start();
+    appendFileSync(file, line({ agent: "babysitter", runId: "r5" }));
+    await a.check();
+    expect(calls).toHaveLength(1);
+    await a.check(); // not yet: the retry waits
+    expect(calls).toHaveLength(1);
+    now += 10_000;
+    await a.check();
+    expect(calls).toHaveLength(2);
+    now += 20_000;
+    await a.check();
+    now += 60_000;
+    await a.check();
+    await a.stop();
+    expect(calls).toHaveLength(3);
+    expect(logs).toContain("gave up ending a looping turn");
+  });
+
+  it("aborts each loop of a session recorded without a run id, by its key", async () => {
+    const file = scratch();
+    writeFileSync(file, "");
+    const gw = gateway();
+    const a = aborter(file, gw.exec);
+    a.start();
+    appendFileSync(file, line({ sessionKey: "k6", at: "2026-12-02T01:00:00Z" }));
+    await a.check();
+    appendFileSync(file, line({ sessionKey: "k6", at: "2026-12-02T02:00:00Z" }));
+    await a.check();
+    await a.stop();
+    expect(gw.calls.map((c) => c.params)).toEqual([{ key: "k6" }, { key: "k6" }]);
+  });
+
+  it("starts no abort once it is stopping", async () => {
+    const file = scratch();
+    writeFileSync(file, "");
+    const gw = gateway();
+    const a = aborter(file, gw.exec);
+    a.start();
+    appendFileSync(file, line({ runId: "r7" }));
+    await a.stop();
+    await a.check();
+    expect(gw.calls).toHaveLength(0);
+  });
+
+  it("starts over when the file is cut or replaced, even by one of the same size", async () => {
     const file = scratch();
     writeFileSync(file, line({ runId: "a" }) + line({ runId: "b" }));
     const gw = gateway();
@@ -126,8 +183,12 @@ describe("LoopAborter", () => {
     a.start();
     writeFileSync(file, line({ runId: "c" }));
     await a.check();
+    const next = `${file}.new`;
+    writeFileSync(next, line({ runId: "d" }));
+    renameSync(next, file);
+    await a.check();
     await a.stop();
-    expect(gw.calls.map((c) => c.params)).toEqual([{ runId: "c" }]);
+    expect(gw.calls.map((c) => c.params)).toEqual([{ runId: "c" }, { runId: "d" }]);
   });
 });
 

@@ -17,6 +17,7 @@ import { openclawCommand } from "./cli.js";
 import type { Exec } from "./client.js";
 
 export interface LoopLine {
+  at?: string;
   agent?: string;
   runId?: string;
   sessionKey?: string;
@@ -34,6 +35,7 @@ export interface LoopAborterOptions {
   command?: { cmd: string; args: string[] };
   /** How often the file is checked (default 1 s). */
   intervalMs?: number;
+  now?: () => number;
 }
 
 const MAX_SEEN = 500;
@@ -60,31 +62,53 @@ export function abortStatus(out: { stdout: string; stderr: string; code: number 
   return out.code === 0 ? "unknown" : `exit ${out.code}: ${(out.stderr || out.stdout).trim().slice(0, 200)}`;
 }
 
+/** The answers that settle a loop: the turn was ended, or it had already ended. Anything else is tried again. */
+const SETTLED = new Set(["aborted", "no-active-run"]);
+/** Tries per loop before it is given up; the n-th retry waits n x RETRY_MS. */
+const MAX_TRIES = 3;
+const RETRY_MS = 10_000;
+
+interface Pending {
+  line: LoopLine;
+  tries: number;
+  notBefore: number;
+}
+
 export class LoopAborter {
   private offset = 0;
+  private inode = 0;
   private timer: NodeJS.Timeout | undefined;
   private busy: Promise<void> | undefined;
+  private stopping = false;
+  /** Loops that are settled or given up, by run id (or, without one, by session key and time). */
   private readonly seen = new Set<string>();
+  private readonly pending = new Map<string, Pending>();
 
   constructor(private readonly opts: LoopAborterOptions) {}
 
   /** Starts at the file's end: a loop recorded before the core started belongs to a turn that is already over. */
   start(): void {
-    this.offset = this.size();
+    const st = this.stat();
+    this.offset = st.size;
+    this.inode = st.ino;
+    this.stopping = false;
     this.timer = setInterval(() => void this.check(), this.opts.intervalMs ?? 1000);
     this.timer.unref();
   }
 
+  /** No abort starts after this; one already sent finishes (each is bounded by its 30 s timeout). */
   async stop(): Promise<void> {
+    this.stopping = true;
     clearInterval(this.timer);
     this.timer = undefined;
     await this.busy;
   }
 
-  /** Reads the lines added since the last check and aborts each one's turn. One check runs at a time. */
+  /** Reads the lines added since the last check, and aborts each new loop's turn and any still owed a retry. One check runs at a time. */
   check(): Promise<void> {
     if (!this.busy) {
       this.busy = this.read()
+        .then(() => this.drain())
         .catch((e: unknown) => this.opts.log("warn", "could not read the loop records", { error: e instanceof Error ? e.message : String(e) }))
         .finally(() => {
           this.busy = undefined;
@@ -93,17 +117,26 @@ export class LoopAborter {
     return this.busy;
   }
 
-  private size(): number {
+  private stat(): { size: number; ino: number } {
     try {
-      return statSync(this.opts.file).size;
+      const st = statSync(this.opts.file);
+      return { size: st.size, ino: st.ino };
     } catch {
-      return 0;
+      return { size: 0, ino: 0 };
     }
   }
 
+  private now(): number {
+    return (this.opts.now ?? Date.now)();
+  }
+
   private async read(): Promise<void> {
-    const size = this.size();
-    if (size < this.offset) this.offset = 0; // the file was replaced or cut
+    const { size, ino } = this.stat();
+    // A replaced file (another inode) or a cut one is read from its start.
+    if (ino !== this.inode || size < this.offset) {
+      this.offset = 0;
+      this.inode = ino;
+    }
     if (size === this.offset) return;
     const len = Math.min(size - this.offset, MAX_READ);
     const buf = Buffer.alloc(len);
@@ -128,23 +161,44 @@ export class LoopAborter {
       } catch {
         continue;
       }
-      await this.abort(line);
+      const id = loopId(line);
+      if (id && !this.seen.has(id) && !this.pending.has(id)) this.pending.set(id, { line, tries: 0, notBefore: 0 });
     }
   }
 
-  /** Asks the Gateway to abort the line's turn, once per turn. */
-  async abort(line: LoopLine): Promise<void> {
-    const runId = typeof line.runId === "string" && line.runId ? line.runId : undefined;
-    const key = typeof line.sessionKey === "string" && line.sessionKey ? line.sessionKey : undefined;
-    const id = runId ?? key;
-    if (!id || this.seen.has(id)) return;
+  private settle(id: string): void {
+    this.pending.delete(id);
     this.seen.add(id);
     if (this.seen.size > MAX_SEEN) this.seen.delete(this.seen.values().next().value as string);
-    // Both together first (the Gateway checks they belong to each other); then each alone, in case one is stale.
-    const tries: Record<string, string>[] = [];
-    if (runId && key) tries.push({ key, runId });
-    if (runId) tries.push({ runId });
-    if (key) tries.push({ key });
+  }
+
+  private async drain(): Promise<void> {
+    for (const [id, p] of [...this.pending]) {
+      if (this.stopping) return;
+      if (p.notBefore > this.now()) continue;
+      const answers = await this.abort(p.line);
+      if (answers.some((a) => SETTLED.has(a))) {
+        this.settle(id);
+        continue;
+      }
+      p.tries += 1;
+      if (p.tries >= MAX_TRIES) {
+        this.opts.log("warn", "gave up ending a looping turn", { agent: p.line.agent, runId: p.line.runId, sessionKey: p.line.sessionKey, answers });
+        this.settle(id);
+      } else {
+        p.notBefore = this.now() + RETRY_MS * p.tries;
+      }
+    }
+  }
+
+  /** One round of sessions.abort for the line's turn; returns the Gateway's answers. */
+  async abort(line: LoopLine): Promise<string[]> {
+    const runId = typeof line.runId === "string" && line.runId ? line.runId : undefined;
+    const key = typeof line.sessionKey === "string" && line.sessionKey ? line.sessionKey : undefined;
+    // With a run id the abort stays on that run: the pair first (the Gateway checks they belong together), then the
+    // run id alone in case the key is not the one the Gateway files the run under. Never the key alone, which would
+    // stop whatever turn holds that session now. A loop recorded without a run id has only its key.
+    const tries: Record<string, string>[] = runId ? [...(key ? [{ key, runId }] : []), { runId }] : key ? [{ key }] : [];
     const { cmd, args: lead } = this.opts.command ?? openclawCommand();
     const answers: string[] = [];
     for (const params of tries) {
@@ -157,9 +211,18 @@ export class LoopAborter {
       answers.push(status);
       if (status === "aborted") {
         this.opts.log("info", "ended a looping turn", { agent: line.agent, ...params });
-        return;
+        return answers;
       }
     }
-    this.opts.log("warn", "could not end a looping turn", { agent: line.agent, runId, sessionKey: key, answers });
+    if (answers.every((a) => a === "no-active-run")) this.opts.log("info", "a looping turn had already ended", { agent: line.agent, runId, sessionKey: key });
+    else this.opts.log("warn", "could not end a looping turn", { agent: line.agent, runId, sessionKey: key, answers });
+    return answers;
   }
+}
+
+/** Which loop a line is: its run id, or, without one, its session key and time (the guard writes one line per loop). */
+function loopId(line: LoopLine): string | undefined {
+  if (typeof line.runId === "string" && line.runId) return `run:${line.runId}`;
+  if (typeof line.sessionKey === "string" && line.sessionKey) return `key:${line.sessionKey}|${String(line.at ?? "")}`;
+  return undefined;
 }
