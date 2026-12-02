@@ -447,6 +447,19 @@ class AdapterTest(Scratch):
         code, out, asked = self.go()
         self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "card", [], []))
 
+    def test_a_card_naming_a_longer_model_with_the_same_prefix_does_not_name_the_base(self):
+        folder = self.adapter(nameless=True)
+        card = folder / "README.md"
+        card.write_text(card.read_text() + "\nBase: thinkingmachines/Inkling-2-Mini-Other.\n")
+        code, out, asked = self.go()
+        self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "card", [], []))
+
+    def test_a_card_may_name_its_base_in_any_case_with_punctuation_around_it(self):
+        folder = self.adapter(nameless=True)
+        card = folder / "README.md"
+        card.write_text(card.read_text() + "\nBase (THINKINGMACHINES/inkling-2-mini).\n")
+        self.assertEqual(self.go()[0], 0)
+
     def test_a_sampler_checkpoint_that_is_not_the_exported_save_is_not_published(self):
         self.adapter(state="tinker://run-7/weights/000200")
         code, out, asked = self.go()

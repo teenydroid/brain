@@ -476,7 +476,8 @@ def check(staged: Path, names: list[str]) -> Checked:
     got.option = check_card((staged / "README.md").read_text(encoding="utf-8"))
     if adapter and got.option != "fine-tuned":
         raise hand.Refused("an adapter's model card must say \"fine-tuned\"", rule="card")
-    if adapter and got.adapter_of.lower() not in (staged / "README.md").read_text(encoding="utf-8").lower():
+    if adapter and not re.search(r"(?<![\w./-])" + re.escape(got.adapter_of) + r"(?![\w/-]|\.\w)",
+                                 (staged / "README.md").read_text(encoding="utf-8"), re.IGNORECASE):
         raise hand.Refused(f"an adapter's model card must name its base, {got.adapter_of}, so people know what to load "
                            "it on and under which licence", rule="card")
     got.sources, got.data_files = check_manifest(_json(staged / DATA_DIR / MANIFEST))
