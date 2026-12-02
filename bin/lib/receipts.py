@@ -157,6 +157,10 @@ KEY_SHAPES = re.compile(
     r"|\bAKIA[0-9A-Z]{16}\b"
 )
 MIN_SECRET = 12
+#: Settings that name a public thing, not a secret: which model a job runs on
+#: (SPINE_MODEL, SAFETY_JUDGE_MODEL, ...). A model's manifest or card names
+#: the model it learned from, and that is no leak. KEY_SHAPES still applies.
+NOT_SECRET = ("_MODEL",)
 
 ISSUED_SCHEMA = """
 CREATE TABLE IF NOT EXISTS receipts_issued (
@@ -713,7 +717,7 @@ def secret_values() -> list[str]:
             parsed = hand._parse_env_file(path.read_text(encoding="utf-8"))
         except OSError:
             continue
-        values.update(v for v in parsed.values() if len(v) >= MIN_SECRET)
+        values.update(v for k, v in parsed.items() if len(v) >= MIN_SECRET and not k.endswith(NOT_SECRET))
     return sorted(values)
 
 
