@@ -173,6 +173,22 @@ class CheckFieldsTest(support.Scratch):
         verdict = check_outbound("the budget lives in `pr-agent-budget.sh`", surface="x")
         self.assertEqual(verdict.kind, "refuse")
         self.assertEqual([r["kind"] for r in holds.list_holds()], ["link"])
+
+    def test_a_code_identifier_on_github_is_not_a_link(self):
+        for body in ("the flag is path.stat.st_mode here",
+                     "call x.io( to fetch",
+                     "take x.io[0] first",
+                     "see `path.stat.st` here",
+                     "the value lives in path.home today"):
+            with self.subTest(body=body):
+                verdict = check_fields({"body": body}, surface="github", kind="comment")
+                self.assertEqual(verdict.kind, "allow")
+                self.assertEqual(holds.list_holds(), [])
+
+    def test_the_same_identifier_off_github_is_still_a_link(self):
+        verdict = check_outbound("the flag is path.stat.st_mode here", surface="x")
+        self.assertEqual(verdict.kind, "refuse")
+        self.assertEqual([r["kind"] for r in holds.list_holds()], ["link"])
         self.assertEqual(check_fields({"title": "budget", "body": "see `pr-agent-budget.sh`"},
                                       surface="moltbook").kind, "refuse")
 

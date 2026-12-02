@@ -333,3 +333,43 @@ class CodeSpanTest(unittest.TestCase):
 
     def test_off_by_default(self):
         self.assertEqual([link.raw for link in find_links("see `pr-agent-budget.sh`")], ["pr-agent-budget.sh"])
+
+
+class CodeIdentifierTest(unittest.TestCase):
+    """GitHub's markdown code, continued (issue #766): a dotted token that reads
+    as a call or an identifier is code, not a host — on GitHub only."""
+
+    def bare(self, text):
+        return [link.raw for link in find_links(text, code_is_code=True)]
+
+    def test_a_call_or_a_subscript_is_not_a_host(self):
+        self.assertEqual(self.bare("call x.io( to fetch"), [])
+        self.assertEqual(self.bare("take x.io[0] first"), [])
+        self.assertEqual(self.bare("call m.start( to begin"), [])
+
+    def test_an_identifier_label_after_the_tld_is_not_a_host(self):
+        self.assertEqual(self.bare("the flag is path.stat.st_mode here"), [])
+        self.assertEqual(self.bare("a.st_mode.b is set"), [])
+        self.assertEqual(self.bare("the value lives in path.home today"), [])
+
+    def test_the_identifiers_in_backticks_are_code_too(self):
+        self.assertEqual(self.bare("see `path.stat.st` here"), [])
+        self.assertEqual(self.bare("see `m.start(` here"), [])
+
+    def test_a_bare_identifier_with_no_continuation_is_still_a_host(self):
+        # `st` is a real tld, so a bare `path.stat.st` with nothing after it is
+        # byte-identical to a real .st name: no reading of the token can tell
+        # them apart, and the guard keeps holding it.
+        self.assertEqual(self.bare("path.stat.st is a field"), ["path.stat.st"])
+
+    def test_a_real_bare_host_on_github_is_still_a_link(self):
+        self.assertEqual(self.bare("a real bare evil.com here"), ["evil.com"])
+
+    def test_a_scheme_in_code_is_still_a_link(self):
+        self.assertEqual(self.bare("see `https://evil.example/x` here"), ["https://evil.example/x`"])
+
+    def test_the_same_identifier_text_off_github_is_still_a_link(self):
+        self.assertEqual(raws("call x.io( to fetch"), ["x.io"])
+        self.assertEqual(raws("take x.io[0] first"), ["x.io"])
+        self.assertEqual(raws("the flag is path.stat.st_mode here"), ["path.stat.st"])
+        self.assertEqual(raws("path.stat.st is a field"), ["path.stat.st"])

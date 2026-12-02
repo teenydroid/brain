@@ -294,6 +294,35 @@ def _inline_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
     return spans
 
 
+def _is_code_identifier(text: str, match: re.Match[str]) -> bool:
+    """Whether a bare dotted token is code, not a host: it is immediately
+    followed by `(` or `[` (a call or a subscript), or the token runs on into
+    an identifier — the matched tld is the start of a longer label
+    (`path.stat.st_mode`), or a later dotted label starts with or contains an
+    underscore (`a._b`, `a.b_c`). A bare `path.stat.st` with nothing after it
+    is still a host: it is byte-identical to a real .st name, and no reading
+    of the token can tell them apart."""
+    after = match.end()
+    if after < len(text) and text[after] in "([":
+        return True
+    i = after
+    # The matched tld is the prefix of a longer identifier label.
+    if i < len(text) and text[i] == "_" and i + 1 < len(text) and (text[i + 1].isalnum() or text[i + 1] == "_"):
+        return True
+    # Later dotted labels with identifier shape.
+    while i < len(text) and text[i] == ".":
+        j = i + 1
+        while j < len(text) and (text[j].isalnum() or text[j] in "_-"):
+            j += 1
+        label = text[i + 1 : j]
+        if not label:
+            break
+        if "_" in label:
+            return True
+        i = j
+    return False
+
+
 def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
     """Every link in the text, obfuscated ones included. A bare "name.tld" counts
     only when the tld is one people actually get links on, so "node.js" and
@@ -302,7 +331,10 @@ def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
     `code_is_code` is for GitHub's markdown, where a code span or fenced block
     is never linkified: a bare name inside one (`pr-agent-budget.sh`, a file
     whose extension is a tld) is code, not a link. Anything with a scheme or a
-    www is a link wherever it sits, code or not."""
+    www is a link wherever it sits, code or not. On GitHub a dotted token that
+    reads as a call or an identifier (`m.start(`, `path.stat.st_mode`) is code
+    too, not a host: the token is followed by `(` or `[`, or runs on into an
+    identifier label."""
     found = []
     plain = deobfuscate(text)
     code = code_spans(plain) if code_is_code else []
@@ -313,6 +345,8 @@ def find_links(text: str, code_is_code: bool = False) -> list[FoundLink]:
         explicit = _has_scheme(raw) or raw[:4].lower() == "www."
         if not explicit:
             if any(start <= match.start() and match.start() + len(raw) <= end for start, end in code):
+                continue
+            if code_is_code and _is_code_identifier(plain, match):
                 continue
             host = re.split(r"[/:?#]", raw)[0]
             tld = host.rsplit(".", 1)[-1].lower()
