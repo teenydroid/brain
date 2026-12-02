@@ -300,6 +300,20 @@ class FileTest(unittest.TestCase):
         self.assertEqual([i["title"] for i in out["issues"]], [made[1]["title"]])
         self.assertNotIn(made[2]["title"], json.dumps(gh.calls))
 
+    def test_a_run_interrupted_twice_still_counts_a_frozen_issue_it_now_refuses(self):
+        made = [item(title=f"Change the doctor's check number {n}", files=["bin/doctor"]) for n in ("one", "two", "three")]
+        first = {"issues": [{"title": t["title"], "number": n, "frozen": True, "size": "S", "labels": [],
+                             "metric": t["metric"], "files": t["files"]} for n, t in ((11, made[0]), (12, made[1]))]}
+        made[0] = item(title=made[0]["title"], files=["bin/doctor"], problem="write to someone@example.com")  # refused now
+        saved = []
+        self.file({"items": [*made, item()]}, FakeGh(), partial=first, save=saved.append)
+        self.assertGreater(len(saved), 1)
+        for part in saved:  # whichever save was the last before the second interruption
+            self.assertIn(11, [r["number"] for r in part["issues"]])
+            gh = FakeGh()
+            self.file({"items": made}, gh, partial=part)
+            self.assertNotIn(made[2]["title"], json.dumps(gh.calls))
+
     def test_a_private_item_is_refused_whole_and_never_sent(self):
         gh = FakeGh()
         leak = item(title="Thank someone@example.com", problem="they asked")
