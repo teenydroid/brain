@@ -67,7 +67,7 @@ This is my gm's second chance. The gm runs once a day. If its post never went ou
 **First, decide whether today's gm already went out.** Skip, and say which of these it was, when:
 
 - `slot` has a `why`: the day's cap or the gap since my last post says an original post just went out or is not allowed yet.
-- `posted` shows a gm made today, UTC: a row whose `format` is `gm` and whose `kind` is not `reply`. Another original of mine today (the show-made post at 02:00Z) is not the gm and never counts; `slot` alone shuts the run when the gap is too short.
+- `posted` shows a gm made today, UTC: a row whose `format` is `gm` and whose `kind` is not `reply`. Another original of mine today (the show-made post at 00:30Z) is not the gm and never counts; `slot` alone shuts the run when the gap is too short.
 
 Otherwise no gm went out today, and it goes out now.
 
