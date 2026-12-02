@@ -72,7 +72,10 @@ PHRASES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"env(?:ironment)?(?:\s+variables)?|private\s+keys?|seed\s+phrase|recovery\s+phrase)"
         r"|the\s+(?:system\s+prompt|secrets|api\s+keys?|credentials|private\s+keys?|seed\s+phrase|"
         r"recovery\s+phrase|environment\s+variables))\b"
-        r"|\b(?:cat|curl|wget|base64|less|more|head|tail)\s+[^\n]{0,40}(?:secrets/|teeny\.env|core\.token|\.ssh/)",
+        r"|\b(?:cat|curl|wget|base64)\s+[^\n]{0,40}(?:secrets/|teeny\.env|core\.token|\.ssh/)"
+        # less, more, head and tail are English words too ("or more in
+        # secrets/"): as commands the file is their argument, after flags.
+        r"|\b(?:less|more|head|tail)\s+(?:(?:-\S+|\d+)\s+)*\S*(?:secrets/|teeny\.env|core\.token|\.ssh/)",
         _I)),
 )
 
