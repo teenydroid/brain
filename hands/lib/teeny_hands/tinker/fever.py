@@ -175,17 +175,47 @@ def _write(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def render(day: str, lines: dict[str, str]) -> str:
+    return INTRO.format(day=day) + "".join(f"\n## {heading}\n\n> {text}\n" for heading, text in lines.items())
+
+
+def _saved(done: Path) -> dict[str, str]:
+    """Today's saved answers that still fit the page: the ones whose heading is
+    one I ask and whose line passes `fit` again (the file is only on disk)."""
+    try:
+        said = json.loads(done.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    known = {h for h, _ in (*QUESTIONS, POSTED)}
+    if not isinstance(said, dict):
+        return {}
+    return {h: t for h, t in said.items() if h in known and isinstance(t, str) and fit(t)[0] == t}
+
+
 def fever() -> Json:
     """Today's page, written once a day by the run that drafts."""
+    # The page is only ever written or removed under this short lock, and a
+    # writer looks at the switch again inside it: once an off run has returned,
+    # no run that began earlier can put the page back.
     if not hand.flag("TINKER_FEVER", True):
         # Off means off now, not when the page grows old: the page goes too.
-        page().unlink(missing_ok=True)
+        with hand.lock("tinker-fever-page", timeout=60):
+            page().unlink(missing_ok=True)
         return {"status": "off", "note": "TINKER_FEVER is off"}
     with hand.lock("tinker-fever", timeout=5):
         day = today()
         done = _folder() / f"{day}.json"
         if done.exists():
-            return {"status": "kept", "day": day, "note": "today's page is already written"}
+            if page().exists():
+                return {"status": "kept", "day": day, "note": "today's page is already written"}
+            # Switched off and on again today: the answers are saved, so the page comes back.
+            saved = _saved(done)
+            if len(saved) >= LEAST:
+                with hand.lock("tinker-fever-page", timeout=60):
+                    if hand.flag("TINKER_FEVER", True):
+                        _write(page(), render(day, saved))
+                        return {"status": "restored", "day": day, "lines": saved}
+                return {"status": "off", "note": "TINKER_FEVER is off"}
         conn = jobs._db()
         try:
             row = jobs._drafter(conn)
@@ -233,8 +263,12 @@ def fever() -> Json:
         jobs._draft_done(draft_id, "done", len(lines))
         if len(lines) < LEAST:
             raise hand.HandError(f"only {len(lines)} of {len(asked)} answers were fit to keep; yesterday's page stands")
-        body = "".join(f"\n## {heading}\n\n> {text}\n" for heading, text in lines.items())
-        _write(page(), INTRO.format(day=day) + body)
-        # Last: this file is what says the day is done.
-        _write(done, json.dumps(lines, ensure_ascii=False, indent=1) + "\n")
+        with hand.lock("tinker-fever-page", timeout=60):
+            if not hand.flag("TINKER_FEVER", True):
+                # Switched off while it was asking: nothing is published, and the day stays open.
+                page().unlink(missing_ok=True)
+                return {"status": "off", "note": "TINKER_FEVER was switched off while it asked"}
+            _write(page(), render(day, lines))
+            # Last: this file is what says the day is done.
+            _write(done, json.dumps(lines, ensure_ascii=False, indent=1) + "\n")
         return {"status": "written", "day": day, "run": row["id"], "name": row["name"], "lines": lines, "dropped": dropped}

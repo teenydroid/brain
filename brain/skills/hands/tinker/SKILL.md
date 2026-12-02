@@ -34,7 +34,7 @@ Run it from the repository root with your shell (exec) tool: `hands/tinker <verb
 | `run` | A | The oldest queued run, carried to the end: `runner.py train` with the key as the only secret in its environment, through the cookbook's supervised loop (linear schedule, a held-out evaluation every 25 steps, a checkpoint every 50), for at most `TINKER_RUN_SECS` (4 hours). |
 | `sample` | A | `{job?, prompts, n?, max_tokens?, temperature?, system?}` on stdin: a finished run (by id or name), or the free base without `job`, answers 1 to 20 prompts, 1 to 4 times each. |
 | `draft` | A | `{spark` or `prompt, n?, pick?, hook?, temperature?}` on stdin: my tweet drafter. |
-| `fever` | J | My daily fever page (the pinned `fever` job, `bin/fever`): the run that drafts answers seven or eight questions about who it is today, what it wants and what it dares itself to make (moods, never rules), seeded with yesterday's obsession and my newest post. |
+| `fever` | J | My daily fever page (the pinned `fever` job, `bin/fever`): the run that drafts answers eight or nine questions about what it's horny for, what fights it wants and what it thinks is really going on (never rules), seeded with yesterday's first line and my newest post. |
 | `status [--max N]` | R | Today's runs and sampled answers against their caps, whether paid bases are allowed, and the latest runs with their checkpoint and held-out loss. |
 
 Kinds: R = read: no side effect beyond its read cache; A = acting: posts, sends, pays or opens something in the world; O = operator-only: the operator runs it, never you; J = job: writes state or calls the core, says nothing to anyone; scheduled jobs run it, you do not.
