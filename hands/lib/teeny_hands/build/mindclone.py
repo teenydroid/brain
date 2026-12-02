@@ -44,8 +44,9 @@ A new change whose only refusal is frozen paths is not lost (`_frozen_route`,
 request labelled FROZEN_LABEL, its body naming every frozen path it touches,
 for a person to land. It still passes every other rule and the push's own
 scans, ALLOW("frozen") is asked first (the broker's MIND_FROZEN_PRS_PER_DAY),
-and one that touches the fence itself (frozen.FENCE: the list, its checker,
-DIRECTIVE.md, the charter, .github/, secrets/) is refused whole (`fence`),
+and one that touches the fence itself (frozen.FENCE: evals/, the checker,
+DIRECTIVE.md, the charter, .github/, secrets/, and the code that holds the
+mind's caps or decides what merges) is refused whole (`fence`),
 as before. The babysitter never merges a teeny/frozen-* branch, and the mind
 cannot update one (`_update` takes teeny/mind-* only); an update to a
 teeny/mind-* pull request that touches a frozen path is refused as before.
@@ -836,8 +837,9 @@ def _check_branch(branch: str, frozen_ok: bool = False) -> None:
 
 
 def _fence_refusal(fence: list[str]) -> hand.Refused:
-    return hand.Refused(f"it touches the fence itself: {', '.join(fence)}. The frozen list, its checker, "
-                        "DIRECTIVE.md, the charter, CI and secrets/ are the operator's alone, and no change of yours "
+    return hand.Refused(f"it touches the fence itself: {', '.join(fence)}. evals/, the frozen list's "
+                        "checker, DIRECTIVE.md, the charter, CI, secrets/ and the code that holds your caps or "
+                        "decides what merges (FENCE in bin/lib/frozen.py) are the operator's alone, and no change of yours "
                         "that touches them is sent, not even as a draft: take those files out of the change",
                         rule="fence", paths=fence)
 
