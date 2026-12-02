@@ -12,6 +12,13 @@
                        a CAPTCHA the browser's own tries did not pass,
                        anything that asks for money or a secret
 
+A needs_human task stays so until a person settles it: `hands/tasks resolve
+ID --by-person --note "..."` (`--failed` when they could not do it either)
+records ok or failed, `resolved_by` person and their note, closes hands/reddit's
+row for a reddit_ task, and tells whoever queued it with one `operator ·
+report` (nobody when the operator queued it themselves). Before it, 40 such
+tasks sat needs_human with no way to say a person had done them.
+
 A site that mails Teeny a one-time code or a verification link: the operator
 ends its run with outcome needs_code and the sender's domain (code_from). The
 task goes back to pending, and the next offer reads Teeny's inbox
@@ -207,6 +214,7 @@ _CODE_COLUMNS = (
     ("code_asked_at", "REAL"),
     ("code_waits", "INTEGER NOT NULL DEFAULT 0"),
     ("text", "TEXT"),
+    ("resolved_by", "TEXT"),
 )
 
 
@@ -681,6 +689,73 @@ def done(body: Any) -> Json:
         if told:
             out["stimulus"] = told
     return out
+
+
+#: The most of a person's note on a task they finished by hand that is kept.
+RESOLVE_NOTE_CHARS = 1000
+
+
+def resolve(task_id: int, note: str, failed: bool = False) -> Json:
+    """A task that stopped at needs_human, settled by a person by hand: ok
+    (they did it) or failed (they could not either), with their note. Tells
+    whoever queued it, once."""
+    if isinstance(task_id, bool) or not isinstance(task_id, int) or task_id < 1:
+        raise hand.HandError("the task id is a number")
+    note = " ".join(str(note or "").split())
+    if not note:
+        raise hand.HandError("--note says what the person did, in a sentence")
+    note = note[:RESOLVE_NOTE_CHARS]
+    outcome = "failed" if failed else "ok"
+    conn = db()
+    try:
+        with hand.transaction(conn):
+            row = conn.execute("SELECT status, kind, source, notes FROM browser_tasks WHERE id = ?",
+                               (task_id,)).fetchone()
+            if row is None:
+                raise hand.Refused("unknown task", task_id=task_id)
+            if row["status"] != "needs_human":
+                raise hand.Refused(f"task {task_id} is {row['status']}, not needs_human: only a task that waits on a "
+                                   "person is settled by one", rule="not_needs_human", task_id=task_id,
+                                   status=row["status"])
+            notes = ((row["notes"] or "").rstrip() + "\n\n" if row["notes"] else "") + f"A person, by hand: {note}"
+            conn.execute("UPDATE browser_tasks SET status = ?, notes = ?, finished_at = ?, resolved_by = 'person'"
+                         " WHERE id = ? AND status = 'needs_human'", (outcome, notes, hand.now(), task_id))
+    finally:
+        conn.close()
+    out: Json = {"task_id": task_id, "status": outcome, "resolved_by": "person"}
+    if row["kind"].startswith(REDDIT_PREFIX):
+        settled = _settle_reddit(task_id, outcome, note, None)
+        if settled is not None:
+            out["reddit"] = settled
+    told = _tell_resolved(task_id, row["kind"], row["source"], outcome, note)
+    if told:
+        out["stimulus"] = told
+    return out
+
+
+def _tell_resolved(task_id: int, kind: str, source: str | None, outcome: str, note: str) -> str | None:
+    """Whoever queued a task hears a person settled it: one `operator ·
+    report` into the inbox the beat reads (the beat, the mind's `teeny do`,
+    hands/reddit and the playbooks all queue under a name of their own and
+    hear there). The operator, who queued it themselves, is told nothing. A
+    side channel: a failure is logged, the task stays settled."""
+    import sys
+
+    from .. import stimuli
+
+    if source == "operator":
+        return None
+    what = "they did it" if outcome == "ok" else "they could not do it either"
+    text = (f"a person settled browser task {task_id} ({kind}, queued by {source or 'nobody named'}) by hand, where "
+            f"it had stopped for one: {outcome}, {what}. Their note: {note}")
+    ref = f"task:{task_id}:resolved"
+    try:
+        stimuli.add("operator", "report", ref, text,
+                    payload={"task_id": task_id, "status": outcome, "resolved_by": "person", "source": source})
+    except (hand.HandError, OSError, sqlite3.Error) as exc:
+        print(f"tasks: could not tell who queued task {task_id} that a person settled it: {exc}", file=sys.stderr)
+        return None
+    return f"operator:report:{ref}"
 
 
 def _reddit_settle(task_id: int, outcome: str, notes: str, report: Mapping[str, Any] | None) -> Json:
