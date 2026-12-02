@@ -343,6 +343,34 @@ class DraftTest(Scratch):
         self.assertEqual(len(fake.requests), 1)
 
 
+class PickTest(unittest.TestCase):
+    """runner.pick: the saved checkpoint with the lowest held-out loss, because
+    a second epoch can learn the lines by heart and lose the facts."""
+
+    def log(self, losses: dict[int, float], saved: list[int]) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        log = Path(tmp.name)
+        (log / "metrics.jsonl").write_text("".join(json.dumps({"step": s, "test/nll": v}) + "\n" for s, v in losses.items())
+                                            + json.dumps({"step": 501, "train_mean_nll": 1.3}) + "\n")
+        (log / "checkpoints.jsonl").write_text("".join(json.dumps({"name": f"{s:06d}", "batch": s,
+                                                                  "sampler_path": f"tinker://r/sampler_weights/{s:06d}"}) + "\n" for s in saved))
+        return log
+
+    def test_keeps_the_lowest_held_out_loss(self):
+        from teeny_hands.tinker import runner
+
+        got = runner.pick(self.log({0: 4.3, 250: 2.03, 500: 2.08}, [250, 500]), "tinker://r/sampler_weights/final", None)
+        self.assertEqual((got["sampler_path"], got["picked"]), ("tinker://r/sampler_weights/000250", "step 250"))
+        self.assertEqual(got["holdout"], {"step": 250, "test/nll": 2.03})
+
+    def test_without_a_held_out_score_it_keeps_the_last(self):
+        from teeny_hands.tinker import runner
+
+        got = runner.pick(self.log({}, [250]), "tinker://r/sampler_weights/final", None)
+        self.assertEqual((got["sampler_path"], got["picked"]), ("tinker://r/sampler_weights/final", "final"))
+
+
 class StatusTest(Scratch):
     def test_status_reads_without_the_key(self):
         self.configure(TINKER_API_KEY=None)

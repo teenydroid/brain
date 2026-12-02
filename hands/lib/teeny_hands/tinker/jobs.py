@@ -365,10 +365,11 @@ def run() -> Json:
             _finish(row["id"], "error", "no checkpoint came back")
             _note(row, "error", "The run ended without a checkpoint I can sample.")
             raise hand.HandError("the run ended without a checkpoint")
-        result = {"steps": answer.get("steps"), "holdout": answer.get("holdout") or {}}
+        result = {"steps": answer.get("steps"), "holdout": answer.get("holdout") or {}, "picked": answer.get("picked") or "final"}
         _finish(row["id"], "done", None, sampler_path=sampler, state_path=str(answer.get("state_path") or ""),
                 result=json.dumps(result))
-        _note(row, "done", f"It trained {result['steps']} steps. Held-out: {json.dumps(result['holdout'])}.\n"
+        _note(row, "done", f"It trained {result['steps']} steps and kept the checkpoint at {result['picked']}, the lowest "
+                           f"held-out loss. Held-out: {json.dumps(result['holdout'])}.\n"
                            f"Ask it something: hands/tinker sample with {{\"job\": {row['id']}, \"prompts\": [...]}}.")
         return {"run": row["id"], "status": "done", "sampler_path": sampler, **result}
 

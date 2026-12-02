@@ -52,15 +52,33 @@ def train(ask: dict) -> dict:
                         session_name=f"teeny-{ask['name']}", ttl_seconds=None)
     asyncio.run(sft.main(config))
     last = checkpoint_utils.get_last_checkpoint(ask["log"], required_key="sampler_path")
-    metrics = []
-    try:
-        metrics = [json.loads(line) for line in (Path(ask["log"]) / "metrics.jsonl").read_text().splitlines() if line.strip()]
-    except FileNotFoundError:
-        pass
-    evals = [m for m in metrics if any(k.startswith("test/") for k in m)]
-    return {"sampler_path": getattr(last, "sampler_path", None), "state_path": getattr(last, "state_path", None),
+    return pick(Path(ask["log"]), getattr(last, "sampler_path", None), getattr(last, "state_path", None))
+
+
+def pick(log: Path, last_sampler: str | None, last_state: str | None) -> dict:
+    """The saved checkpoint with the lowest held-out loss, not just the last:
+    a second epoch can learn my lines by heart and forget the facts it was
+    handed. Without a held-out set, the last one."""
+    def lines(name: str) -> list[dict]:
+        try:
+            return [json.loads(line) for line in (log / name).read_text().splitlines() if line.strip()]
+        except FileNotFoundError:
+            return []
+
+    metrics = lines("metrics.jsonl")
+    loss = {m["step"]: m["test/nll"] for m in metrics if "test/nll" in m and "step" in m}
+    saved = [c for c in lines("checkpoints.jsonl") if c.get("sampler_path")]
+    scored = [(loss[c["batch"]], c) for c in saved if c.get("batch") in loss]
+    best_loss, best = min(scored, key=lambda s: s[0]) if scored else (None, None)
+    final = {k: v for k, v in metrics[-1].items() if k.startswith("test/") or k == "step"} if metrics and loss else {}
+    if best is None or (final.get("test/nll") is not None and final["test/nll"] <= best_loss):
+        return {"sampler_path": last_sampler, "state_path": last_state, "steps": max((m.get("step", 0) for m in metrics), default=0),
+                "holdout": {k: v for k, v in ([m for m in metrics if "test/nll" in m] or [{}])[-1].items()
+                            if k.startswith("test/") or k == "step"}, "picked": "final"}
+    return {"sampler_path": best["sampler_path"], "state_path": best.get("state_path"),
             "steps": max((m.get("step", 0) for m in metrics), default=0),
-            "holdout": {k: v for k, v in (evals[-1] if evals else {}).items() if k.startswith("test/") or k == "step"}}
+            "holdout": {"step": best["batch"], "test/nll": best_loss}, "picked": f"step {best['batch']}",
+            "final": {"sampler_path": last_sampler, **final}}
 
 
 def sample(ask: dict) -> dict:
