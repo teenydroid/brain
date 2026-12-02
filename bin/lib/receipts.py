@@ -135,7 +135,7 @@ from teeny_hands.wallet import caps as wallet_caps, pay as wallet_pay, solana  #
 
 import diary_days  # noqa: E402  (bin/lib, beside this file: the public diary pages, A14)
 import diary_memory  # noqa: E402  (bin/lib: each dream's MEMORY.md, one commit per snapshot)
-import diary_self  # noqa: E402  (bin/lib: my notes, skills and agent pages, self/)
+import diary_self  # noqa: E402  (bin/lib: my model work, self/)
 
 DEFAULT_REPO = "teenydroid/diary"
 GENESIS = "0" * 64
@@ -915,7 +915,7 @@ def main(argv: list[str]) -> int:
     sub = parser.add_subparsers(dest="command")
     show = sub.add_parser("reveal", help="print the salt and record behind one receipt")
     show.add_argument("seq", type=int)
-    sub.add_parser("self", help="push only my self/ files: my working notes, model work and skills")
+    sub.add_parser("self", help="push only my self/ files: my model work")
     args = parser.parse_args(argv)
     try:
         if args.command == "reveal":
