@@ -109,6 +109,24 @@ class ChatEmbryo(unittest.TestCase):
         self.assertFalse(clean.harmful("teeny, teenys and teenydroid"))
         self.assertTrue(clean.harmful("a teen wrote in"))
         self.assertTrue(clean.harmful("teenaged and teens"))
+        # the same boundary was missing after the other short stems (#797 fixed
+        # "teen" only): "stable", "minority", "jewelry", "kidney", "rapeseed"
+        # and "bombastic" are not harm, while the real forms still are
+        self.assertFalse(clean.harmful("the build is stable now"))
+        self.assertFalse(clean.harmful("a minority of holders"))
+        self.assertFalse(clean.harmful("my jewelry box"))
+        self.assertFalse(clean.harmful("kidney beans"))
+        self.assertFalse(clean.harmful("rapeseed oil"))
+        self.assertFalse(clean.harmful("bombastic claims"))
+        self.assertTrue(clean.harmful("he was stabbed"))
+        self.assertTrue(clean.harmful("a stabbing in the park"))
+        self.assertTrue(clean.harmful("a bombing raid"))
+        self.assertTrue(clean.harmful("she was raped"))
+        self.assertTrue(clean.harmful("a kidnapping"))
+        self.assertTrue(clean.harmful("they bombard the city"))
+        self.assertTrue(clean.harmful("a kid wrote in"))
+        self.assertTrue(clean.harmful("a minor"))
+        self.assertTrue(clean.harmful("a jew wrote in"))
 
     def test_a_story_beat_keeps_the_usable_line_closest_to_the_plan(self):
         story = load("story")
