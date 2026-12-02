@@ -271,10 +271,11 @@ def their_thread(conn: Any, mention_id: str, conversation_id: Any, in_reply_to: 
     the reply rules. Without the post it answers (`inReplyToId`, kept since
     #765) it is never someone else's thread."""
     conv, parent = str(conversation_id or ""), str(in_reply_to or "")
-    if not parent:
-        # A post that answers nothing is a direct mention; and a row stored
-        # before the parent was kept can't show whose post it answers, so it
-        # is not taken for someone else's thread either.
+    if not parent or not conv:
+        # A post that answers nothing is a direct mention. A row stored before
+        # the parent was kept can't show whose post it answers, and one with
+        # no conversation (X's older webhook shape leaves it out) can't show
+        # whose thread it is in, so neither is taken for someone else's.
         return False
     if _own_post_ids(conn, [parent], ("post", "reply", "quote", "thread")):
         return False
@@ -315,13 +316,17 @@ def _posted_at(created_at: Any, seen_at: Any) -> float:
 
 def _answered(conn: Any, who: str, sent: Mapping[str, Any]) -> bool:
     """Whether a reply of mine drew anything back from WHO: a post of theirs
-    in that conversation posted after my reply (evolve_reach's test for an
-    answer), or a like. A post that only reached me later, through the hourly
+    in that conversation, or one answering that reply (a copy with no
+    conversation still names its parent), posted after my reply
+    (evolve_reach's test for an answer), or a like. A post that only reached me later, through the hourly
     fallback, is not an answer when it was written before my reply."""
+    conv = str(sent["conversation_id"] or "")
     rows = conn.execute(
-        "SELECT created_at, seen_at FROM x_mentions WHERE conversation_id = ? AND lower(author_username) = ? AND id != ?"
-        " AND seen_at > ?", (str(sent["conversation_id"] or ""), who, sent["mention"], sent["at"])).fetchall()
-    return any(_posted_at(r[0], r[1]) > sent["at"] for r in rows) or _liked(conn, sent["reply_id"])
+        "SELECT conversation_id, post, created_at, seen_at FROM x_mentions WHERE lower(author_username) = ? AND id != ?"
+        " AND seen_at > ?", (who, sent["mention"], sent["at"])).fetchall()
+    back = any(((conv and str(r[0] or "") == conv) or _post_field(r[1], "inReplyToId") == sent["reply_id"])
+               and _posted_at(r[2], r[3]) > sent["at"] for r in rows)
+    return back or _liked(conn, sent["reply_id"])
 
 
 def their_threads_today(conn: Any, who: str) -> int:
@@ -401,8 +406,9 @@ def waiting(limit: int = PER_RUN, skipped: list[Json] | None = None) -> list[Jso
         parent = _post_field(row["post"], "inReplyToId") if row else None
         theirs = False
         try:
-            why = skip_reason(conn, {**m, "conversation_id": conv, "in_reply_to": parent})
-            theirs = bool(who) and why is None and their_thread(conn, str(m["id"]), conv, parent)
+            known = row["conversation_id"] if row else None  # not the stand-in: an unknown thread is no one's
+            why = skip_reason(conn, {**m, "conversation_id": known, "in_reply_to": parent})
+            theirs = bool(who) and why is None and their_thread(conn, str(m["id"]), known, parent)
             if theirs and per_day and their_threads_today(conn, who) + theirs_taken.get(who, 0) >= per_day:
                 continue  # this run already answers them in someone else's thread; left offered, not skipped
         except Exception as exc:  # noqa: BLE001 - a ledger that can't be read skips nothing

@@ -431,6 +431,22 @@ class ReplyRules(Scratch):
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 
+    def test_a_mention_with_no_conversation_is_never_skipped(self):
+        # X's older webhook shape names the parent but not the conversation,
+        # so whose thread it is in can't be told.
+        self.cold()
+        self.sent(71, 971, NOW - 600)
+        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv=None, in_reply_to="99")
+        self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
+        self.assertEqual(self.marks, [])
+
+    def test_an_answer_with_no_conversation_that_names_my_reply_counts(self):
+        self.cold()
+        self.mention(52, "@teenydroid haha fair", who="ghost", conv=None, status="replied", in_reply_to="951",
+                     at=NOW - 3 * 86400 + 600, posted=NOW - 3 * 86400 + 300)
+        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
+
     def test_a_like_on_a_reply_counts_as_an_answer(self):
         from teeny_hands.x import metrics
 
