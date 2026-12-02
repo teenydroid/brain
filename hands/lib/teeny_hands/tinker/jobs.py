@@ -504,6 +504,28 @@ def complete(model: str, messages: list[Json], temperature: float, max_tokens: i
         raise hand.HandError("Tinker answered no completion") from None
 
 
+_NUMBER = re.compile(r"\d[\d,.]*\d|\d")
+_WORD = re.compile(r"[a-z][a-z0-9'-]{3,}")
+_COMMON = frozenset("""this that with from have will your about what when they them their there were been more than into
+only also just like some over such very most many much each other which would could should after before because said says
+today news announced new study people""".split())
+ARTIFACTS = ("[link]", "a holder", "[email]", "[price]")
+
+
+def on_spark(spark: str, said: str) -> bool:
+    """A draft from a spark keeps every number in it and some of its words:
+    a great hook about something else is not my post about this."""
+    numbers = {n.replace(",", "").rstrip(".") for n in _NUMBER.findall(spark)}
+    said_numbers = {n.replace(",", "").rstrip(".") for n in _NUMBER.findall(said)}
+    if not numbers <= said_numbers:
+        return False
+    words = {w for w in _WORD.findall(spark.lower()) if w not in _COMMON}
+    if not words:
+        return True
+    lowered = said.lower()
+    return sum(1 for w in words if w in lowered) >= max(1, round(0.3 * len(words)))
+
+
 def judge(texts: list[str]) -> list[float | None]:
     """Each text's opener scored 0-10 as a hook, by the judge model (the free
     base, TINKER_JUDGE_MODEL) with its reasoning off. It only chooses among my
@@ -562,12 +584,18 @@ def draft(body: Any) -> Json:
     finally:
         conn.close()
     messages = [{"role": "system", "content": DRAFT_SYSTEM}, {"role": "user", "content": ask}]
-    kept, dropped = [], {"guard": 0, "secret": 0, "empty": 0}
+    kept, dropped = [], {"guard": 0, "secret": 0, "empty": 0, "off_spark": 0, "artifact": 0}
     try:
         for _ in range(n):
             said = complete(row["sampler_path"], messages, float(temperature), 160, 60)
             if not said:
                 dropped["empty"] += 1
+                continue
+            if any(mark in said.lower() for mark in ARTIFACTS):
+                dropped["artifact"] += 1
+                continue
+            if spark and not on_spark(text, said):
+                dropped["off_spark"] += 1
                 continue
             try:
                 scan.scan_text(said, "a draft")

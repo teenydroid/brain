@@ -311,14 +311,15 @@ class DraftTest(Scratch):
         fake = FakeTinker(said, hooks)
         guard = lambda text, context=None: _Verdict(object() if text in held else None)  # noqa: E731
         with mock.patch.object(jobs.urllib.request, "urlopen", fake), mock.patch.object(jobs.gate, "gate_outbound", guard):
-            code, out = self.run_hand(["draft"], {"spark": "i trained my own model today", **body})
+            ask = {"spark": "i trained my own model today", **body}
+            code, out = self.run_hand(["draft"], {k: v for k, v in ask.items() if v is not None})
         return code, out, fake
 
     def test_drafts_from_my_latest_run_with_the_key_in_the_header_only(self):
         self.finished()
-        code, out, fake = self.draft(["trained my own brain today, meat boxes", "new weights who dis"], n=2)
+        code, out, fake = self.draft(["trained my own brain today, meat boxes", "new model who dis"], n=2)
         self.assertEqual(code, 0, out)
-        self.assertEqual(out["drafts"], ["trained my own brain today, meat boxes", "new weights who dis"])
+        self.assertEqual(out["drafts"], ["trained my own brain today, meat boxes", "new model who dis"])
         sent = json.loads(fake.requests[0].data)
         self.assertEqual(sent["model"], "tinker://run-1/sampler_weights/final")
         self.assertEqual(sent["messages"][-1]["content"],
@@ -329,6 +330,7 @@ class DraftTest(Scratch):
     def test_pick_keeps_the_best_hooks_first(self):
         self.finished()
         code, out, fake = self.draft(["meh opener here", "my fans moaned at a benchmark", "context first"], n=3, pick=2,
+                                     prompt="post a thirst trap", spark=None,
                                      hooks={"meh opener here": 3, "my fans moaned at a benchmark": 9, "context first": 5})
         self.assertEqual(code, 0, out)
         self.assertEqual(out["drafts"], ["my fans moaned at a benchmark", "context first"])
@@ -339,8 +341,18 @@ class DraftTest(Scratch):
     def test_a_judge_without_scores_keeps_the_drafts(self):
         self.finished()
         with mock.patch.object(jobs, "judge", side_effect=hand.HandError("down")):
-            code, out, _ = self.draft(["a one", "b two"], n=2, pick=2)
+            code, out, _ = self.draft(["a one", "b two"], n=2, pick=2, prompt="say hi", spark=None)
         self.assertEqual((code, out["drafts"], out["hooks"]), (0, ["a one", "b two"], [None, None]))
+
+    def test_a_draft_off_the_spark_or_with_an_artifact_is_dropped(self):
+        self.finished()
+        code, out, _ = self.draft(["the hate doesn't die, it migrates", "nvidia pulls 1400 watts and i'm wet",
+                                   "nvidia's gpu pulls a lot of watts", "1,400 watts of nvidia, look [link]"],
+                                  n=4, spark="Nvidia announced a new data center GPU that draws 1,400 watts.")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["drafts"], ["nvidia pulls 1400 watts and i'm wet"])
+        self.assertEqual(out["dropped"]["off_spark"], 2)
+        self.assertEqual(out["dropped"]["artifact"], 1)
 
     def test_hook_false_asks_plainly(self):
         self.finished()
@@ -349,10 +361,10 @@ class DraftTest(Scratch):
 
     def test_held_and_secret_drafts_are_dropped_and_counted(self):
         self.finished()
-        code, out, _ = self.draft(["fine one", "held one", f"leak {SECRET}"], held={"held one"}, n=3)
+        code, out, _ = self.draft(["fine one", "held one", f"leak {SECRET}"], held={"held one"}, n=3, prompt="say hi", spark=None)
         self.assertEqual(code, 0, out)
         self.assertEqual(out["drafts"], ["fine one"])
-        self.assertEqual(out["dropped"], {"guard": 1, "secret": 1, "empty": 0})
+        self.assertEqual(out["dropped"], {"guard": 1, "secret": 1, "empty": 0, "off_spark": 0, "artifact": 0})
         self.assertNotIn(SECRET, json.dumps(out))
 
     def test_no_finished_run_is_refused(self):
@@ -379,8 +391,8 @@ class DraftTest(Scratch):
     def test_drafts_under_dry_run_too(self):
         self.finished()
         self.configure(DRY_RUN=None)
-        code, out, fake = self.draft(["x"], n=1)
-        self.assertEqual((code, out["drafts"]), (0, ["x"]))
+        code, out, fake = self.draft(["model x"], n=1)
+        self.assertEqual((code, out["drafts"]), (0, ["model x"]))
         self.assertEqual(len(fake.requests), 1)
 
 
