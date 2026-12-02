@@ -751,10 +751,9 @@ class PublishedAccountsTest(ReceiptsCase):
 
 
 class SelfFilesTest(ReceiptsCase):
-    """The files I rewrite myself (my mind's notes and skills, and the pages
-    OpenClaw lets an agent rewrite) mirrored into the diary's self/, one
-    commit when anything changed: redacted, then the secret gate and the
-    guard. Off unless DIARY_SELF=1 (bin/lib/diary_self.py)."""
+    """My model work mirrored into the diary's self/: only the files ALLOW
+    names, one commit when anything changed, redacted, then the secret gate
+    and the guard. Off unless DIARY_SELF=1 (bin/lib/diary_self.py)."""
 
     def on(self, bare, extra=""):
         self.live(bare, f"DIARY_SELF=1\nSAFETY_JUDGE=0\n{extra}")
@@ -765,14 +764,22 @@ class SelfFilesTest(ReceiptsCase):
         path.write_text(text)
         return path
 
+    def model(self, rel, text):
+        return self.write(f"home/work/models/{rel}", text)
+
     def mine(self):
-        self.write("home/notes/SELF.md", "# self\n\ni like small tools.\n")
+        self.model("baby/README.md", "# baby\n\ni like small tools.\n")
+        self.model("baby/loss.csv", "step,loss\n1,3.2\n")
+        self.model("baby/train.py", "print('train')\n")
+        self.model("baby/train.py.bak-1820", "old\n")
+        self.write("home/notes/SELF.md", "# self\n")
         self.write("home/notes/JOURNAL.md", "private working notes\n")
-        self.write("home/notes/SELF.md.bak-1910", "old\n")
         self.write("home/skills/INDEX.md", "- crab-count: count crabs\n")
         self.write("home/skills/crab-count/SKILL.md", "count the crabs, then stop.\n")
-        self.write("openclaw/workspaces/mind/SOUL.md", "soft spoken\n")
-        self.write("openclaw/workspaces/mind/AGENTS.md", "the built prompt\n")
+        self.write("openclaw/workspaces/mind/USER.md", "about my operator\n")
+
+    def published(self, clone):
+        return sorted(p.relative_to(clone / "self").as_posix() for p in (clone / "self").rglob("*") if p.is_file())
 
     def log(self, clone):
         return subprocess.run(["git", "log", "--format=%s", "--", "self"], cwd=clone, check=True,
@@ -787,20 +794,65 @@ class SelfFilesTest(ReceiptsCase):
         self.assertIn("off", out["self"]["skipped"])
         self.assertFalse((self.clone(bare) / "self").exists())
 
-    def test_my_own_files_are_published_and_nothing_else(self):
+    def test_only_the_files_allow_names_are_published(self):
         bare = self.remote()
         self.mine()
-        (self.root / "state" / "home" / "notes" / "MEMORY.md").symlink_to(self.root / "secrets" / "teeny.env")
+        self.model("baby/MANIFEST.json", "")
+        (self.root / "state" / "home" / "work" / "models" / "baby" / "MANIFEST.json").unlink()
+        (self.root / "state" / "home" / "work" / "models" / "baby" / "MANIFEST.json").symlink_to(
+            self.root / "secrets" / "teeny.env")
         self.on(bare)
         code, out = self.run_receipts()
         self.assertEqual(code, 0, out)
         self.assertEqual(out["pushed"], 1)  # self/ alone is worth a push
         clone = self.clone(bare)
-        published = sorted(p.relative_to(clone / "self").as_posix() for p in (clone / "self").rglob("*") if p.is_file())
-        self.assertEqual(published, ["notes/JOURNAL.md", "notes/SELF.md", "skills/INDEX.md",
-                                     "skills/crab-count/SKILL.md", "workspaces/mind/SOUL.md"])
-        self.assertEqual((clone / "self" / "notes" / "SELF.md").read_text(), "# self\n\ni like small tools.\n")
-        self.assertEqual(self.log(clone), ["self: 2026-09-15 (+5 ~0 -0)"])
+        self.assertEqual(self.published(clone), ["models/baby/README.md", "models/baby/loss.csv", "models/baby/train.py"])
+        self.assertEqual((clone / "self" / "models" / "baby" / "README.md").read_text(), "# baby\n\ni like small tools.\n")
+        self.assertEqual(self.log(clone), ["self: 2026-09-15 (+3 ~0 -0)"])
+
+    def test_my_notes_inbox_skills_and_workspaces_never_go_out(self):
+        bare = self.remote()
+        self.write("home/notes/PROJECTS.md", "## ACTIVE: baby\n")
+        self.write("home/notes/inbox/operator-host-1-ab.md", "from: operator\n\nstart the baby\n")
+        self.write("home/notes/inbox/done/operator-host-0-aa.md", "from: operator\n\nstart the embryo\n")
+        self.write("home/notes/outbox/reply-draft.md", "a draft to my operator\n")
+        self.write("home/skills/INDEX.md", "- crab-count\n")
+        self.write("openclaw/workspaces/mind/USER.md", "about my operator\n")
+        self.model("baby/loss.csv", "step,loss\n1,3.2\n")
+        self.model("baby/model-card.md", "# baby\n")
+        self.model("baby/data/MANIFEST.json", '{"sources": []}\n')
+        self.model("baby/data/humor.txt", "the training text\n")
+        self.model("baby/prepare_data.log", "/home/someone/state/home/work\n")
+        self.model("baby/release/model.safetensors", "weights")
+        self.model("baby/ckpt/latest.pt", "weights")
+        self.model(".hidden/loss.csv", "step,loss\n")
+        self.on(bare)
+        code, out = self.run_receipts()
+        self.assertEqual(code, 0, out)
+        clone = self.clone(bare)
+        self.assertEqual(self.published(clone), [
+            "models/baby/data/MANIFEST.json", "models/baby/loss.csv", "models/baby/model-card.md"])
+        self.assertNotIn("operator", self.published_text(clone))
+
+    def test_what_self_held_before_the_list_is_taken_out(self):
+        bare = self.remote()
+        self.mine()
+        self.on(bare)
+        self.run_receipts("self")
+        clone = self.clone(bare)
+        for rel in ("self/notes/JOURNAL.part-001.md", "self/notes/inbox/done/operator-host-0-aa.md",
+                    "self/workspaces/mind/USER.md"):
+            (clone / rel).parent.mkdir(parents=True, exist_ok=True)
+            (clone / rel).write_text("published before the list\n")
+        subprocess.run(["git", "add", "-A"], cwd=clone, check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm",
+                        "self: the old mirror"], cwd=clone, check=True)
+        subprocess.run(["git", "push", "-q", "origin", "HEAD"], cwd=clone, check=True)
+        code, out = self.run_receipts("self")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(out["self"]["removed"]), 3, out)
+        self.assertEqual(self.published(self.clone(bare)),
+                         ["models/baby/README.md", "models/baby/loss.csv", "models/baby/train.py"])
 
     def test_an_unchanged_run_commits_nothing_and_a_change_is_one_commit(self):
         bare = self.remote()
@@ -809,100 +861,64 @@ class SelfFilesTest(ReceiptsCase):
         self.run_receipts()
         code, out = self.run_receipts()
         self.assertEqual((out["self"]["committed"], out["pushed"]), (False, 0))
-        self.write("home/notes/SELF.md", "# self\n\ni like smaller tools.\n")
-        (self.root / "state" / "home" / "skills" / "crab-count" / "SKILL.md").unlink()
+        self.model("baby/README.md", "# baby\n\ni like smaller tools.\n")
+        (self.root / "state" / "home" / "work" / "models" / "baby" / "train.py").unlink()
         code, out = self.run_receipts()
         self.assertEqual(code, 0, out)
         clone = self.clone(bare)
         self.assertEqual(self.log(clone)[0], "self: 2026-09-15 (+0 ~1 -1)")
-        self.assertIn("smaller", (clone / "self" / "notes" / "SELF.md").read_text())
-        self.assertFalse((clone / "self" / "skills" / "crab-count").exists())
+        self.assertIn("smaller", (clone / "self" / "models" / "baby" / "README.md").read_text())
+        self.assertFalse((clone / "self" / "models" / "baby" / "train.py").exists())
 
     def test_a_secret_or_a_held_file_is_withheld_and_its_last_copy_kept(self):
         bare = self.remote()
         self.mine()
         self.on(bare, "SOME_KEY=1789000000000000001\n")
         self.run_receipts()
-        self.write("home/notes/SELF.md", "my key is 1789000000000000001\n")
-        self.write("home/notes/LEARNINGS.md", "what a retard\n")
+        self.model("baby/README.md", "my key is 1789000000000000001\n")
+        self.model("baby/eval.csv", "what a retard\n")
         code, out = self.run_receipts()
         self.assertEqual(code, 0, out)
         self.assertEqual(sorted((w["path"], w["why"]) for w in out["self"]["withheld"]),
-                         [("self/notes/LEARNINGS.md", "held"), ("self/notes/SELF.md", "secret")])
+                         [("self/models/baby/README.md", "secret"), ("self/models/baby/eval.csv", "held")])
         clone = self.clone(bare)
-        self.assertEqual((clone / "self" / "notes" / "SELF.md").read_text(), "# self\n\ni like small tools.\n")
-        self.assertFalse((clone / "self" / "notes" / "LEARNINGS.md").exists())
+        self.assertEqual((clone / "self" / "models" / "baby" / "README.md").read_text(), "# baby\n\ni like small tools.\n")
+        self.assertFalse((clone / "self" / "models" / "baby" / "eval.csv").exists())
         self.assertNotIn("1789000000000000001", self.published_text(clone))
 
-    def working_dir(self):
-        self.write("home/notes/PROJECTS.md", "## ACTIVE: baby\nnext: chunk 2\n")
-        self.write("home/notes/inbox/operator-host-1-ab.md", "from: operator\n\nstart the baby\n")
-        self.write("home/notes/inbox/done/operator-host-0-aa.md", "from: operator\n\nstart the embryo\n")
-        self.write("home/notes/outbox/reply-draft.md", "a draft to my operator\n")
-        self.write("home/notes/staged/carrier.json", '{"post": "gm"}\n')
-        self.write("home/notes/.keep/20261130T141508Z/PROJECTS.md", "an old snapshot\n")
-        self.write("home/notes/PROJECTS.md.bak-1910", "old\n")
-        self.write("home/notes/train.py.before-chunking", "old\n")
-        self.write("home/notes/compiled.pyc", "x")
-        self.write("home/notes/inbox/done/deeper/too-deep.md", "three folders down\n")
-        self.write("home/work/models/baby/loss.csv", "step,loss\n1,3.2\n")
-        self.write("home/work/models/baby/train.py", "print('train')\n")
-        self.write("home/work/models/baby/model-card.md", "# baby\n")
-        self.write("home/work/models/baby/data/MANIFEST.json", '{"sources": []}\n')
-        self.write("home/work/models/baby/data/humor.txt", "the training text\n")
-        self.write("home/work/models/baby/release/model.safetensors", "weights")
-        self.write("home/work/models/baby/ckpt/latest.pt", "weights")
-        (self.root / "state" / "home" / "notes" / "linked").symlink_to(self.root / "secrets")
-        (self.root / "state" / "home" / "notes" / "env.md").symlink_to(self.root / "secrets" / "teeny.env")
-
-    def test_my_working_notes_and_model_work_are_published_as_a_working_folder(self):
-        bare = self.remote()
-        self.working_dir()
-        self.on(bare)
-        code, out = self.run_receipts()
-        self.assertEqual(code, 0, out)
-        clone = self.clone(bare)
-        published = sorted(p.relative_to(clone / "self").as_posix() for p in (clone / "self").rglob("*") if p.is_file())
-        self.assertEqual(published, [
-            "models/baby/data/MANIFEST.json", "models/baby/loss.csv", "models/baby/model-card.md",
-            "models/baby/train.py", "notes/PROJECTS.md", "notes/inbox/done/operator-host-0-aa.md",
-            "notes/inbox/operator-host-1-ab.md", "notes/outbox/reply-draft.md", "notes/staged/carrier.json"])
-        self.assertIn("start the baby", (clone / "self" / "notes" / "inbox" / "operator-host-1-ab.md").read_text())
-        self.assertNotIn("fake-token-for-tests", self.published_text(clone))
-
-    def test_a_long_journal_goes_out_in_parts_and_only_its_last_part_changes(self):
+    def test_a_long_loss_curve_goes_out_in_parts_and_only_its_last_part_changes(self):
         import diary_self  # noqa: PLC0415
 
         bare = self.remote()
-        entry = "2026-11-30 wake: trained the baby another chunk and wrote the loss down. " * 3 + "\n"
-        self.write("home/notes/JOURNAL.md", entry * 400)
+        rows = "step,loss\n" + "a step,3.25 and falling\n" * 4000
+        self.model("baby/loss.csv", rows)
         self.on(bare)
         code, out = self.run_receipts()
         self.assertEqual(code, 0, out)
         clone = self.clone(bare)
-        pieces = sorted((clone / "self" / "notes").glob("JOURNAL.part-*.md"))
+        folder = clone / "self" / "models" / "baby"
+        pieces = sorted(folder.glob("loss.part-*.csv"))
         self.assertGreater(len(pieces), 3)
-        self.assertFalse((clone / "self" / "notes" / "JOURNAL.md").exists())
+        self.assertFalse((folder / "loss.csv").exists())
         self.assertTrue(all(diary_self.units(p.read_text()) <= diary_self.PART_UNITS for p in pieces))
-        self.assertEqual("".join(p.read_text() for p in pieces), entry * 400)
-        self.write("home/notes/JOURNAL.md", entry * 400 + "2026-11-30 17:00 the newest line\n")
+        self.assertEqual("".join(p.read_text() for p in pieces), rows)
+        self.model("baby/loss.csv", rows + "the last step,2.5\n")
         code, out = self.run_receipts("self")
-        self.assertEqual((code, out["self"]["changed"]), (0, [f"self/notes/{pieces[-1].name}"]), out)
+        self.assertEqual((code, out["self"]["changed"]), (0, [f"self/models/baby/{pieces[-1].name}"]), out)
 
     def test_a_long_file_of_a_kind_not_split_is_left_out(self):
         bare = self.remote()
-        self.write("home/notes/oh-compare.json", "[" + ", ".join(["1"] * 20000) + "]\n")
-        self.write("home/notes/SELF.md", "short\n")
+        self.model("baby/MANIFEST.json", "[" + ", ".join(["1"] * 20000) + "]\n")
+        self.model("baby/README.md", "short\n")
         self.on(bare)
         code, out = self.run_receipts()
         self.assertEqual(code, 0, out)
-        clone = self.clone(bare)
-        self.assertEqual([p.name for p in (clone / "self" / "notes").iterdir()], ["SELF.md"])
+        self.assertEqual(self.published(self.clone(bare)), ["models/baby/README.md"])
 
     def test_screening_is_capped_a_run_and_spent_only_on_what_changed(self):
         bare = self.remote()
         for name in ("a", "b", "c"):
-            self.write(f"home/notes/{name}.md", f"note {name}\n")
+            self.model(f"{name}/README.md", f"model {name}\n")
         self.on(bare, "DIARY_SELF_SCREENS=2\n")
         code, out = self.run_receipts("self")
         self.assertEqual((code, len(out["self"]["added"])), (0, 2), out)
@@ -910,77 +926,77 @@ class SelfFilesTest(ReceiptsCase):
         first = out["self"]["added"]
         code, out = self.run_receipts("self")
         self.assertEqual((len(out["self"]["added"]), out["self"]["withheld"]), (1, []), out)
-        self.assertEqual(sorted(first + out["self"]["added"]), ["self/notes/a.md", "self/notes/b.md", "self/notes/c.md"])
+        self.assertEqual(sorted(first + out["self"]["added"]),
+                         ["self/models/a/README.md", "self/models/b/README.md", "self/models/c/README.md"])
         # Three published and unchanged: one edit is screened at once, never deferred behind them.
         self.on(bare, "DIARY_SELF_SCREENS=1\n")
-        self.write("home/notes/b.md", "note b, again\n")
+        self.model("b/README.md", "model b, again\n")
         code, out = self.run_receipts("self")
-        self.assertEqual((out["self"]["changed"], out["self"]["withheld"]), (["self/notes/b.md"], []), out)
+        self.assertEqual((out["self"]["changed"], out["self"]["withheld"]), (["self/models/b/README.md"], []), out)
 
-    def test_a_linked_data_folder_or_a_file_named_like_a_part_is_never_read(self):
+    def test_a_linked_model_or_data_folder_is_never_read(self):
         bare = self.remote()
         outside = self.scratch / "outside"
         outside.mkdir()
         (outside / "MANIFEST.json").write_text('{"leak": "from outside my models"}\n')
-        self.write("home/work/models/baby/loss.csv", "step,loss\n")
-        (self.root / "state" / "home" / "work" / "models" / "baby" / "data").symlink_to(outside)
-        self.write("home/notes/JOURNAL.part-001.md", "a file of mine named like a piece\n")
-        self.write("home/notes/SELF.md", "short\n")
+        (outside / "README.md").write_text("from outside my models\n")
+        self.model("baby/loss.csv", "step,loss\n")
+        models = self.root / "state" / "home" / "work" / "models"
+        (models / "baby" / "data").symlink_to(outside)
+        (models / "elsewhere").symlink_to(outside)
         self.on(bare)
         code, out = self.run_receipts("self")
         self.assertEqual(code, 0, out)
-        clone = self.clone(bare)
-        published = sorted(p.relative_to(clone / "self").as_posix() for p in (clone / "self").rglob("*") if p.is_file())
-        self.assertEqual(published, ["models/baby/loss.csv", "notes/SELF.md"])
+        self.assertEqual(self.published(self.clone(bare)), ["models/baby/loss.csv"])
 
     def test_a_key_cut_in_two_by_the_split_still_withholds_the_whole_file(self):
         bare = self.remote()
         token = "ghp_" + "A1b2C3d4E5" * 4
         line = "x" * 8989 + " " + token + " " + "y" * 12000 + "\n"  # parts() cuts a long line at 9,000
-        self.write("home/notes/JOURNAL.md", line)
-        self.write("home/notes/SELF.md", "short\n")
+        self.model("baby/README.md", line)
+        self.model("baby/loss.csv", "short\n")
         self.on(bare)
         code, out = self.run_receipts("self")
         self.assertEqual(code, 0, out)
-        self.assertIn({"path": "self/notes/JOURNAL.md", "why": "secret"}, out["self"]["withheld"])
+        self.assertIn({"path": "self/models/baby/README.md", "why": "secret"}, out["self"]["withheld"])
         clone = self.clone(bare)
-        self.assertEqual(list((clone / "self" / "notes").glob("JOURNAL*")), [])
+        self.assertEqual(list((clone / "self" / "models" / "baby").glob("README*")), [])
         self.assertNotIn("A1b2C3d4E5", self.published_text(clone))
 
     def test_a_file_that_outgrows_one_piece_keeps_its_old_copy_until_its_parts_go_out(self):
         bare = self.remote()
-        self.write("home/notes/JOURNAL.md", "the first line\n")
+        self.model("baby/README.md", "the first line\n")
         self.on(bare)
         self.run_receipts("self")
-        self.write("home/notes/JOURNAL.md", "a wake, and what it did.\n" * 2000)
+        self.model("baby/README.md", "a chunk, and what it did.\n" * 2000)
         self.on(bare, "DIARY_SELF_SCREENS=0\n")
         code, out = self.run_receipts("self")
         self.assertEqual((code, out["self"]["removed"]), (0, []), out)
         self.assertTrue(all(w["why"] == "deferred" for w in out["self"]["withheld"]))
-        clone = self.clone(bare)
-        self.assertEqual((clone / "self" / "notes" / "JOURNAL.md").read_text(), "the first line\n")
+        folder = lambda: self.clone(bare) / "self" / "models" / "baby"  # noqa: E731
+        self.assertEqual((folder() / "README.md").read_text(), "the first line\n")
         self.on(bare)
         code, out = self.run_receipts("self")
-        self.assertEqual(out["self"]["removed"], ["self/notes/JOURNAL.md"], out)
-        clone = self.clone(bare)
-        self.assertFalse((clone / "self" / "notes" / "JOURNAL.md").exists())
-        self.assertEqual("".join(p.read_text() for p in sorted((clone / "self" / "notes").glob("JOURNAL.part-*.md"))),
-                         "a wake, and what it did.\n" * 2000)
+        self.assertEqual(out["self"]["removed"], ["self/models/baby/README.md"], out)
+        done = folder()
+        self.assertFalse((done / "README.md").exists())
+        self.assertEqual("".join(p.read_text() for p in sorted(done.glob("README.part-*.md"))),
+                         "a chunk, and what it did.\n" * 2000)
 
     def test_a_split_file_rewritten_goes_out_whole_never_a_mix_of_old_and_new_parts(self):
         bare = self.remote()
-        old = "an old wake, and what it did.\n" * 2000
-        new = "a new wake, rewritten from the top.\n" * 2000
-        self.write("home/notes/JOURNAL.md", old)
+        old = "an old chunk, and what it did.\n" * 2000
+        new = "a new chunk, rewritten from the top.\n" * 2000
+        self.model("baby/README.md", old)
         self.on(bare)
         self.run_receipts("self")
 
         def published():
-            clone = self.clone(bare)
-            return "".join(p.read_text() for p in sorted((clone / "self" / "notes").glob("JOURNAL.part-*.md")))
+            folder = self.clone(bare) / "self" / "models" / "baby"
+            return "".join(p.read_text() for p in sorted(folder.glob("README.part-*.md")))
 
         self.assertEqual(published(), old)
-        self.write("home/notes/JOURNAL.md", new)
+        self.model("baby/README.md", new)
         self.on(bare, "DIARY_SELF_SCREENS=1\n")
         start = int(float(os.environ["TEENY_NOW"]))
         for hour in range(1, 30):
@@ -996,8 +1012,8 @@ class SelfFilesTest(ReceiptsCase):
 
     def test_a_held_file_cannot_keep_a_safe_one_waiting_run_after_run(self):
         bare = self.remote()
-        self.write("home/notes/a.md", "what a retard\n")
-        self.write("home/notes/b.md", "a safe note\n")
+        self.model("a/README.md", "what a retard\n")
+        self.model("b/README.md", "a safe model\n")
         self.on(bare, "DIARY_SELF_SCREENS=1\n")
         start = int(float(os.environ["TEENY_NOW"]))
         for hour in range(8):
@@ -1006,13 +1022,13 @@ class SelfFilesTest(ReceiptsCase):
             self.assertEqual(code, 0, out)
             if out["self"]["added"]:
                 break
-        self.assertEqual(out["self"]["added"], ["self/notes/b.md"], out)
+        self.assertEqual(out["self"]["added"], ["self/models/b/README.md"], out)
 
     def test_every_waiting_file_gets_a_turn_while_held_ones_keep_failing(self):
         bare = self.remote()
-        self.write("home/notes/a.md", "what a retard\n")
-        self.write("home/notes/b.md", "a safe note\n")
-        self.write("home/notes/c.md", "another safe note\n")
+        self.model("a/README.md", "what a retard\n")
+        self.model("b/README.md", "a safe model\n")
+        self.model("c/README.md", "another safe model\n")
         self.on(bare, "DIARY_SELF_SCREENS=1\n")
         # On an hour a turn by hour % waiting would hand a, b, then a again,
         # since the list shrinks once b is out, and c would miss all three.
@@ -1023,33 +1039,35 @@ class SelfFilesTest(ReceiptsCase):
             code, out = self.run_receipts("self")
             self.assertEqual(code, 0, out)
             published += out["self"]["added"]
-        self.assertEqual(sorted(published), ["self/notes/b.md", "self/notes/c.md"])
+        self.assertEqual(sorted(published), ["self/models/b/README.md", "self/models/c/README.md"])
 
     def test_new_files_arriving_every_run_cannot_keep_a_waiting_one_from_its_turn(self):
         bare = self.remote()
-        self.write("home/notes/a.md", "what a retard\n")
+        self.model("a/README.md", "what a retard\n")
         self.on(bare, "DIARY_SELF_SCREENS=1\n")
         start = int(float(os.environ["TEENY_NOW"]))
         screened_a = 0
         for hour in range(6):
             os.environ["TEENY_NOW"] = str(start + hour * 3600)
-            self.write(f"home/notes/new-{hour}.md", f"a fresh note {hour}\n")
+            self.model(f"new-{hour}/README.md", f"a fresh model {hour}\n")
             code, out = self.run_receipts("self")
             self.assertEqual(code, 0, out)
-            screened_a += any(w["path"] == "self/notes/a.md" and w["why"] == "held" for w in out["self"]["withheld"])
+            screened_a += any(w["path"] == "self/models/a/README.md" and w["why"] == "held"
+                              for w in out["self"]["withheld"])
         self.assertGreaterEqual(screened_a, 2)  # back in line each time, never starved by newcomers
 
     def test_a_waiting_approval_expires_and_a_half_written_one_never_counts(self):
         import diary_self  # noqa: PLC0415
 
         folder = self.root / "state" / "diary-self" / "approved"
-        diary_self._cache(folder, "self/notes/a.md", "text", "text as passed")
-        self.assertEqual(diary_self._cached(folder, "self/notes/a.md", "text"), "text as passed")
-        self.assertEqual([p.name for p in folder.iterdir()], [f"{diary_self._key('self/notes/a.md', 'text')}.txt"])
+        diary_self._cache(folder, "self/models/a/README.md", "text", "text as passed")
+        self.assertEqual(diary_self._cached(folder, "self/models/a/README.md", "text"), "text as passed")
+        self.assertEqual([p.name for p in folder.iterdir()],
+                         [f"{diary_self._key('self/models/a/README.md', 'text')}.txt"])
         os.environ["TEENY_NOW"] = str(float(os.environ["TEENY_NOW"]) + diary_self.APPROVAL_SECS + 1)
-        self.assertIsNone(diary_self._cached(folder, "self/notes/a.md", "text"))
-        (folder / f".{diary_self._key('self/notes/b.md', 'x')}.txt.tmp").write_text("half")
-        self.assertIsNone(diary_self._cached(folder, "self/notes/b.md", "x"))
+        self.assertIsNone(diary_self._cached(folder, "self/models/a/README.md", "text"))
+        (folder / f".{diary_self._key('self/models/b/README.md', 'x')}.txt.tmp").write_text("half")
+        self.assertIsNone(diary_self._cached(folder, "self/models/b/README.md", "x"))
 
     def test_the_hourly_run_pushes_only_self(self):
         bare = self.remote()
@@ -1059,9 +1077,9 @@ class SelfFilesTest(ReceiptsCase):
         code, out = self.run_receipts("self")
         self.assertEqual((code, out["pushed"]), (0, 1), out)
         clone = self.clone(bare)
-        self.assertTrue((clone / "self" / "notes" / "SELF.md").is_file())
+        self.assertTrue((clone / "self" / "models" / "baby" / "README.md").is_file())
         self.assertFalse((clone / "receipts").exists())
-        self.assertEqual(self.log(clone), ["self: 2026-09-15 (+5 ~0 -0)"])
+        self.assertEqual(self.log(clone), ["self: 2026-09-15 (+3 ~0 -0)"])
         code, again = self.run_receipts("self")
         self.assertEqual((code, again["pushed"]), (0, 0), again)
 
@@ -1075,16 +1093,16 @@ class SelfFilesTest(ReceiptsCase):
         self.secrets("DIARY_SELF=1\n")
         code, out = self.run_receipts("self")
         self.assertEqual((code, out["dry_run"]), (0, True), out)
-        self.assertTrue((self.root / "state" / "self-preview" / "self" / "notes" / "SELF.md").is_file())
+        self.assertTrue((self.root / "state" / "self-preview" / "self" / "models" / "baby" / "README.md").is_file())
 
     def test_the_preview_redacts_but_does_not_screen(self):
         self.mine()
-        self.write("home/notes/PROJECTS.md", "mail ana@example.com about the cli\n")
+        self.model("baby/model-card.md", "mail ana@example.com about the cli\n")
         self.secrets("DIARY_SELF=1\n")
         code, out = self.run_receipts("--preview", str(self.scratch / "preview"))
         self.assertEqual(code, 0, out)
         self.assertTrue(out["self"]["would_screen"])
-        text = (self.scratch / "preview" / "self" / "notes" / "PROJECTS.md").read_text()
+        text = (self.scratch / "preview" / "self" / "models" / "baby" / "model-card.md").read_text()
         self.assertNotIn("ana@example.com", text)
 
 

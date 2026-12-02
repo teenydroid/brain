@@ -1,31 +1,17 @@
-"""The files I rewrite myself, in public: my mind's working notes, its model
-work and skills, and any page OpenClaw keeps for an agent, published to the
-diary repository's `self/` beside the receipts, so its history shows how I
-change and anyone can read along as I work.
+"""My model work, in public: an explicit list of files from my mind's home
+(ALLOW, all under work/), published to the diary repository's `self/` beside the receipts,
+so anyone can follow a model I train as it trains.
 
 bin/lib/receipts.py calls `add(root, live, check_secrets, repo, commit)` on
 the checkout it is about to push (or on the preview folder): twice a day
 with the receipts, and every hour on its own (`bin/receipts self`). It
 mirrors:
 
-    self/notes/<path>                 state/home/notes/<path>: my mind's whole
-                                      working folder, the journal, the inbox
-                                      and its done/, the outbox and drafts,
-                                      two folders deep. Not the backups
-                                      (*.bak*, *.before-*), not .keep/ or any
-                                      folder starting with a dot, not
-                                      compiled files
-    self/models/<name>/<file>         state/home/work/models/<name>/<file>:
-                                      the notes, logs, loss curves, scripts
-                                      and data/MANIFEST.json of each model I
-                                      train. Never the weights or the data
-    self/skills/INDEX.md              state/home/skills/INDEX.md
-    self/skills/<name>/SKILL.md       state/home/skills/<name>/SKILL.md
-    self/workspaces/<agent>/<FILE>    state/openclaw/workspaces/<agent>/<FILE>,
-                                      for FILE in WORKSPACE_FILES: the pages
-                                      OpenClaw lets an agent rewrite. Never
-                                      AGENTS.md, which the core builds from
-                                      brain/agents/<agent>.md (already in git)
+    self/<path>    state/home/work/<path>, for each path in ALLOW, where a `*`
+                   is one plainly named folder (never a link, never a dot
+                   folder). Nothing else is read: not my notes, my inbox,
+                   my journal, my skills or any agent's workspace, which
+                   hold the people I work with and my own internals
 
 and, live, commits what changed as one commit, `self: 2026-11-28 (+1 ~3 -0)`.
 A run with nothing changed makes no commit. A source that is gone is
@@ -33,7 +19,7 @@ removed from self/.
 
 A text file longer than the guard judges in one piece (PART_UNITS, under the
 github surface's 20,000) is published in parts at line ends,
-`JOURNAL.part-001.md`, `JOURNAL.part-002.md`, …; the journal only grows, so
+`loss.part-001.csv`, `loss.part-002.csv`, …; a loss curve only grows, so
 only its last part changes. Any other file that long is left out.
 
 Each file takes the memory page's road (bin/lib/diary_memory.py): code
@@ -72,32 +58,31 @@ Json = dict[str, Any]
 
 FLAG = "DIARY_SELF"
 SELF_DIR = "self"
-#: The notes files my mind distils and keeps (brain/agents/mind.md); always
-#: mirrored when present, whatever their folder holds besides.
-NOTES = ("SELF", "MEMORY", "LEARNINGS", "CHECKS", "PROJECTS")
-#: The kinds of working file mirrored from notes/ and work/models/.
-WORK_SUFFIXES = (".md", ".txt", ".csv", ".log", ".py", ".toml", ".yml", ".yaml", ".json", ".patch")
+#: Everything self/ may hold, as paths under state/home/work/. A `*` is one
+#: plainly named folder. A file goes public only by being named here.
+ALLOW = (
+    "models/*/README.md",
+    "models/*/model-card.md",
+    "models/*/MANIFEST.json",
+    "models/*/data/MANIFEST.json",
+    "models/*/loss.csv",
+    "models/*/eval.csv",
+    "models/*/stage2-loss.csv",
+    "models/*/stage2-eval.csv",
+    "models/*/lore-comparison.md",
+    "models/*/train.py",
+    "models/*/train_stage2.py",
+)
 #: The kinds that may be split into parts; any other kind over PART_UNITS is left out.
 PART_SUFFIXES = (".md", ".txt", ".csv", ".log")
-#: How deep under notes/ the mirror reads: notes/inbox/done/ is two folders down.
-NOTES_DEPTH = 2
-#: The pages OpenClaw lets an agent rewrite in its workspace.
-WORKSPACE_FILES = ("SOUL.md", "MEMORY.md", "IDENTITY.md", "USER.md")
-#: The largest file read; the journal is about half of this.
+#: The largest file read.
 MAX_BYTES = 1024 * 1024
 #: The longest piece published whole, in UTF-16 code units: under the guard's
 #: 20,000 for a github body (teeny_hands/guard/gate.py LIMITS), with room for
 #: what redaction adds.
 PART_UNITS = 18_000
-#: A folder's name: lowercase, as a skill or an agent is named.
-NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
-#: A working file's or folder's name: no leading dot, nothing a path could abuse.
+#: A folder or file name as ALLOW's `*` takes it, and as my mind names one.
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-#: Copies my mind keeps of a file before it rewrites it.
-BACKUP = re.compile(r"\.bak|\.before-|\.orig$|~$")
-#: The names parts() gives the pieces of a long file. A file of my own named
-#: so is not read: its name belongs to the pieces.
-PART = re.compile(r"\.part-[0-9]{3}\.[^./]+$")
 
 
 def enabled() -> bool:
@@ -121,53 +106,30 @@ def _read(path: Path) -> str | None:
             return None
 
 
-def _dirs(folder: Path, name: re.Pattern[str] = NAME) -> list[Path]:
-    """FOLDER's own subfolders with a plain name, never through a link."""
+def _expand(folder: Path, parts: list[str], rel: str, out: dict[str, Path]) -> None:
+    """Walk one ALLOW pattern down from FOLDER: a `*` is each plainly named
+    subfolder, any other folder must be a real one, never a link; the last
+    part is the file, opened later without following a link (_read)."""
+    head, rest = parts[0], parts[1:]
+    if not rest:
+        out[f"{rel}/{head}"] = folder / head
+        return
     try:
-        return sorted(p for p in folder.iterdir() if name.fullmatch(p.name) and p.is_dir() and not p.is_symlink())
+        names = sorted(p.name for p in folder.iterdir()) if head == "*" else [head]
     except OSError:
-        return []
-
-
-def _files(folder: Path) -> list[Path]:
-    """FOLDER's own working files: a plain name of a WORK_SUFFIXES kind, not
-    a backup, not a link."""
-    try:
-        found = sorted(folder.iterdir())
-    except OSError:
-        return []
-    return [p for p in found if FILE_NAME.fullmatch(p.name) and p.suffix.lower() in WORK_SUFFIXES
-            and not BACKUP.search(p.name) and not PART.search(p.name) and not p.is_symlink() and p.is_file()]
-
-
-def _tree(folder: Path, rel: str, depth: int, out: dict[str, Path]) -> None:
-    for path in _files(folder):
-        out[f"{rel}/{path.name}"] = path
-    if depth > 0:
-        for sub in _dirs(folder, FILE_NAME):
-            _tree(sub, f"{rel}/{sub.name}", depth - 1, out)
+        return
+    for name in names:
+        sub = folder / name
+        if FILE_NAME.fullmatch(name) and not sub.is_symlink() and sub.is_dir():
+            _expand(sub, rest, f"{rel}/{name}", out)
 
 
 def sources() -> dict[str, Path]:
     """Where each file under self/ comes from (before any is split into parts)."""
-    state = hand.state_dir()
-    home = state / "home"
+    work = hand.state_dir() / "home" / "work"
     out: dict[str, Path] = {}
-    _tree(home / "notes", f"{SELF_DIR}/notes", NOTES_DEPTH, out)
-    for name in NOTES:
-        out[f"{SELF_DIR}/notes/{name}.md"] = home / "notes" / f"{name}.md"
-    for model in _dirs(home / "work" / "models", FILE_NAME):
-        for path in _files(model):
-            out[f"{SELF_DIR}/models/{model.name}/{path.name}"] = path
-        data = model / "data"
-        if not data.is_symlink() and data.is_dir():  # _read refuses a link only at the last step
-            out[f"{SELF_DIR}/models/{model.name}/data/MANIFEST.json"] = data / "MANIFEST.json"
-    out[f"{SELF_DIR}/skills/INDEX.md"] = home / "skills" / "INDEX.md"
-    for skill in _dirs(home / "skills"):
-        out[f"{SELF_DIR}/skills/{skill.name}/SKILL.md"] = skill / "SKILL.md"
-    for agent in _dirs(state / "openclaw" / "workspaces"):
-        for name in WORKSPACE_FILES:
-            out[f"{SELF_DIR}/workspaces/{agent.name}/{name}"] = agent / name
+    for pattern in ALLOW:
+        _expand(work, pattern.split("/"), SELF_DIR, out)
     return out
 
 

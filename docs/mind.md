@@ -495,9 +495,10 @@ held paths, so it waits for the operator like any other change to them.
 (`hands/lib/teeny_hands/build/diaryclone.py`). Code writes almost all of it:
 the receipts, stats, wallet, world, `memory/`, `days/` (`bin/receipts`) and
 `self/`, the files I rewrite myself (`bin/lib/diary_self.py`): with
-`DIARY_SELF=1`, the mind's whole `notes/` folder and its model work under
-`work/models/` go there every hour, redacted and screened, so whatever it
-writes in its notes is public. One folder is the mind's: `mind/`, for what it wants people to read, a project log or a
+`DIARY_SELF=1`, only the model files named in `ALLOW` there (each model's
+card, README, manifests, loss and eval curves and training scripts under
+`work/models/`) go there every hour, redacted and screened. Its notes, inbox
+and journal stay private. One folder is the mind's: `mind/`, for what it wants people to read, a project log or a
 write-up.
 
 ```
