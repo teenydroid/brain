@@ -54,6 +54,7 @@ def fetch(coin: str, days: int) -> dict[str, Any]:
     if not isinstance(payload, list):
         raise hand.HandError(f"chart: expected a list of candles, got {type(payload).__name__}")
     rows: list[tuple] = []
+    seen_ts: set[int] = set()
     for row in payload:
         if (
             not isinstance(row, (list, tuple))
@@ -66,6 +67,9 @@ def fetch(coin: str, days: int) -> dict[str, Any]:
             raise hand.HandError("chart: non-finite candle from the endpoint")
         if not (low <= high and low <= min(open_, close) <= max(open_, close) <= high):
             raise hand.HandError("chart: bad OHLC range from the endpoint")
+        if int(ts) in seen_ts:
+            raise hand.HandError("chart: duplicate candle timestamp from the endpoint")
+        seen_ts.add(int(ts))
         rows.append((int(ts), open_, high, low, close))
     with hand.db() as conn:
         conn.executescript(SCHEMA)

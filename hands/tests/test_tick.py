@@ -1440,17 +1440,22 @@ class TickTest(unittest.TestCase):
         got = self.tick()
         self.assertEqual([r["status"] for r in got["results"]], ["done", "done"], got["results"])
         inbox = self.root / "state" / "home" / "notes" / "inbox"
-        notes = sorted(inbox.glob("self-*.md"))
+        notes = list(inbox.glob("self-*.md"))
         self.assertEqual(len(notes), 2)
-        text = notes[0].read_text()
-        self.assertTrue(text.startswith("from: tick (propose_change)"), text)
-        self.assertIn("> " + self.CHANGE["text"], text)
         import sqlite3
         conn = sqlite3.connect(self.root / "state" / "hands.db")
-        rows = conn.execute("SELECT id, source, author, status FROM build_requests ORDER BY id").fetchall()
+        rows = conn.execute("SELECT id, source, source_id, author, status FROM build_requests ORDER BY id").fetchall()
         conn.close()
-        self.assertEqual([(r[1], r[2], r[3]) for r in rows], [("self", "tick", "pending")] * 2)
-        self.assertIn(f"\nrequest: {rows[0][0]}\n", text)
+        self.assertEqual([(r[1], r[3], r[4]) for r in rows], [("self", "tick", "pending")] * 2)
+        # Two notes filed in one second share a stamp and differ only by a
+        # random suffix, so their file names don't sort in ask order: each
+        # note is matched to its ask by its own name, and carries that id.
+        ask_of = {source_id: rid for rid, _, source_id, _, _ in rows}
+        for note in notes:
+            text = note.read_text()
+            self.assertTrue(text.startswith("from: tick (propose_change)"), text)
+            self.assertIn("> " + self.CHANGE["text"], text)
+            self.assertIn(f"\nrequest: {ask_of[note.stem]}\n", text)
         # The beat hears the ask's id, and that nothing is made yet.
         hand_said = [json.loads(o["payload"]) for o in self.outcomes()]
         self.assertEqual([h["request"] for h in hand_said], [rows[0][0], rows[1][0]])
