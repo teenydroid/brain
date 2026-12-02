@@ -30,6 +30,8 @@ TOP_FILES = (
     re.compile(r"model\.safetensors"),
     re.compile(r"model-\d{5}-of-\d{5}\.safetensors"),
     re.compile(r"model\.safetensors\.index\.json"),
+    re.compile(r"adapter_model\.safetensors"),
+    re.compile(r"adapter_config\.json"),
     re.compile(r"(config|generation_config|tokenizer|tokenizer_config|special_tokens_map|vocab)\.json"),
     re.compile(r"merges\.txt"),
     re.compile(r"README\.md"),
@@ -41,6 +43,9 @@ DATA_DIR = "data"
 MANIFEST = "MANIFEST.json"
 #: Architectures `transformers` loads with no code of mine.
 MODEL_TYPES = frozenset({"gpt2", "llama"})
+#: A LoRA adapter: these two files instead of a whole model's weights and config.
+ADAPTER, ADAPTER_CONFIG = "adapter_model.safetensors", "adapter_config.json"
+DEFAULT_ADAPTER_BASES = "thinkingmachines/Inkling-2-Mini"
 #: Tensor dtypes a safetensors header may name.
 DTYPES = {"F64": 8, "F32": 4, "F16": 2, "BF16": 2, "I64": 8, "I32": 4, "I16": 2, "I8": 1, "U8": 1, "BOOL": 1}
 #: The sections a model card must have (case does not matter).
@@ -69,11 +74,14 @@ class Checked:
     option: str = ""
     data_files: list[str] = field(default_factory=list)
     sources: list[dict[str, str]] = field(default_factory=list)
+    adapter_of: str = ""
+    tinker_run: int = 0
 
     def summary(self) -> dict[str, Any]:
         return {"files": self.files, "bytes": self.bytes, "params": self.params, "model_type": self.model_type,
                 "option": self.option, "data_files": len(self.data_files),
-                "sources": [s["name"] for s in self.sources]}
+                "sources": [s["name"] for s in self.sources],
+                **({"adapter_of": self.adapter_of, "tinker_run": self.tinker_run} if self.adapter_of else {})}
 
 
 def max_bytes() -> int:
@@ -83,6 +91,34 @@ def max_bytes() -> int:
 def max_params() -> int:
     """60M by default: the embryo tier. Raised in secrets/ for the baby."""
     return hand.number("HF_MAX_PARAMS", 60_000_000, 1, 3_000_000_000)
+
+
+def max_adapter_params() -> int:
+    """A rank 32 adapter on Inkling-2-Mini is about 1.5 GB, at 2 bytes a parameter."""
+    return hand.number("HF_MAX_ADAPTER_PARAMS", 800_000_000, 1, 3_000_000_000)
+
+
+def adapter_bases() -> list[str]:
+    raw = hand.setting("HF_ADAPTER_BASES", DEFAULT_ADAPTER_BASES) or DEFAULT_ADAPTER_BASES
+    return [b.strip() for b in raw.split(",") if b.strip()]
+
+
+def check_adapter(config: Any, manifest: Any) -> tuple[str, int]:
+    """adapter_config.json's own rules, and the Tinker run the manifest says
+    the adapter came from. The release proves that claim by its SHA-256."""
+    if not isinstance(config, dict) or config.get("peft_type") != "LORA":
+        raise hand.Refused("adapter_config.json's peft_type must be LORA", rule="config")
+    base = config.get("base_model_name_or_path")
+    if base not in adapter_bases():
+        raise hand.Refused("adapter_config.json's base_model_name_or_path must be one of "
+                           f"{', '.join(adapter_bases())} (HF_ADAPTER_BASES)", rule="config")
+    if config.get("auto_mapping") or config.get("auto_map") or config.get("trust_remote_code"):
+        raise hand.Refused("adapter_config.json asks for remote code; a published adapter loads with none", rule="config")
+    run = manifest.get("tinker_run") if isinstance(manifest, dict) else None
+    if isinstance(run, bool) or not isinstance(run, int) or run < 1:
+        raise hand.Refused("an adapter's data/MANIFEST.json needs \"tinker_run\": the id of the run it came from",
+                           rule="manifest")
+    return base, run
 
 
 def allowed(rel: str) -> bool:
@@ -206,7 +242,7 @@ def stage(dir_name: str, dest: Path) -> list[str]:
 def _allowed_list() -> str:
     return ("model.safetensors (or model-00001-of-0000N.safetensors with model.safetensors.index.json), "
             "config.json, generation_config.json, tokenizer.json, tokenizer_config.json, special_tokens_map.json, "
-            "vocab.json, merges.txt, README.md, loss.csv, samples.txt, *.png, data/MANIFEST.json")
+            "vocab.json, merges.txt, adapter_model.safetensors, adapter_config.json, README.md, loss.csv, samples.txt, *.png, data/MANIFEST.json")
 
 
 # --- the checks on the staged copy ----------------------------------------------------------------
@@ -353,6 +389,23 @@ def declared_params(config: dict) -> int:
     return 2 * vocab * hidden + positions * hidden + layers * (4 * hidden * hidden + 3 * hidden * inner)
 
 
+def _check_config(staged: Path) -> str:
+    """config.json's rules for a whole model. Answers its model_type."""
+    config = _json(staged / "config.json")
+    if not isinstance(config, dict) or config.get("model_type") not in MODEL_TYPES:
+        raise hand.Refused(f"config.json's model_type must be one of {', '.join(sorted(MODEL_TYPES))}, so plain "
+                           "transformers loads it", rule="config")
+    declared = declared_params(config)
+    if declared > max_params():
+        raise hand.Refused(f"config.json declares an architecture of about {declared} parameters, over this "
+                           f"stage's {max_params()} (HF_MAX_PARAMS); the probe builds what the config says",
+                           rule="config")
+    if "auto_map" in config or config.get("trust_remote_code"):
+        raise hand.Refused("config.json asks for remote code (auto_map); a published model loads with none",
+                           rule="config")
+    return config["model_type"]
+
+
 def check(staged: Path, names: list[str]) -> Checked:
     """Every rule on a staged bundle but the data scan and the probe, which
     the release runs (they take longer than a hand call may)."""
@@ -364,7 +417,12 @@ def check(staged: Path, names: list[str]) -> Checked:
         raise hand.Refused("no weights: the bundle needs model.safetensors", rule="weights")
     if len(weights) > 1 and "model.safetensors.index.json" not in names:
         raise hand.Refused("sharded weights need model.safetensors.index.json", rule="weights")
-    for required in ("config.json", "tokenizer.json", "README.md", f"{DATA_DIR}/{MANIFEST}"):
+    adapter = ADAPTER in names
+    if adapter != (ADAPTER_CONFIG in names) or (adapter and (len(weights) > 1 or "config.json" in names)):
+        raise hand.Refused(f"an adapter bundle holds {ADAPTER} and {ADAPTER_CONFIG}, and no other weights or config.json",
+                           rule="weights")
+    model_files = (ADAPTER_CONFIG,) if adapter else ("config.json", "tokenizer.json")
+    for required in (*model_files, "README.md", f"{DATA_DIR}/{MANIFEST}"):
         if required not in names:
             raise hand.Refused(f"the bundle needs {required}", rule="files")
     for name in names:
@@ -384,27 +442,22 @@ def check(staged: Path, names: list[str]) -> Checked:
     for name in weights:
         params, _ = safetensors_params(staged / name)
         got.params += params
-    if got.params > max_params():
-        raise hand.Refused(f"{got.params} parameters is over this stage's {max_params()} (HF_MAX_PARAMS)",
-                           rule="params")
-    config = _json(staged / "config.json")
-    if not isinstance(config, dict) or config.get("model_type") not in MODEL_TYPES:
-        raise hand.Refused(f"config.json's model_type must be one of {', '.join(sorted(MODEL_TYPES))}, so plain "
-                           "transformers loads it", rule="config")
-    declared = declared_params(config)
-    if declared > max_params():
-        raise hand.Refused(f"config.json declares an architecture of about {declared} parameters, over this "
-                           f"stage's {max_params()} (HF_MAX_PARAMS); the probe builds what the config says",
-                           rule="config")
-    if "auto_map" in config or config.get("trust_remote_code"):
-        raise hand.Refused("config.json asks for remote code (auto_map); a published model loads with none",
-                           rule="config")
+    limit, setting = (max_adapter_params(), "HF_MAX_ADAPTER_PARAMS") if adapter else (max_params(), "HF_MAX_PARAMS")
+    if got.params > limit:
+        raise hand.Refused(f"{got.params} parameters is over this stage's {limit} ({setting})", rule="params")
+    if adapter:
+        got.adapter_of, got.tinker_run = check_adapter(_json(staged / ADAPTER_CONFIG),
+                                                      _json(staged / DATA_DIR / MANIFEST))
+        got.model_type = "adapter"
+    else:
+        got.model_type = _check_config(staged)
     tokenizer_config = staged / "tokenizer_config.json"
     if tokenizer_config.exists():
         tok = _json(tokenizer_config)
         if isinstance(tok, dict) and "auto_map" in tok:
             raise hand.Refused("tokenizer_config.json asks for remote code (auto_map)", rule="config")
-    got.model_type = config["model_type"]
     got.option = check_card((staged / "README.md").read_text(encoding="utf-8"))
+    if adapter and got.option != "fine-tuned":
+        raise hand.Refused("an adapter's model card must say \"fine-tuned\"", rule="card")
     got.sources, got.data_files = check_manifest(_json(staged / DATA_DIR / MANIFEST))
     return got

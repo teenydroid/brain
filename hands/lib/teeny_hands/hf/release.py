@@ -12,6 +12,7 @@ told to the mind, so a post can point at the exact weights.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -47,7 +48,7 @@ SPENDING = ("queued", "uploaded")
 #: A release that is staging holds its place for this long, then a crashed
 #: check stops counting against the day's cap and the repo's slot.
 CHECKING_SECS = 3600
-DEFAULT_REPOS = "embryo,baby,kid"
+DEFAULT_REPOS = "embryo,baby,kid,voice"
 DEFAULT_OWNER = "teenydroid"
 _REPO_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MAX_MESSAGE = 200
@@ -278,6 +279,47 @@ def probe(staged: Path) -> list[Json]:
     return outputs
 
 
+def adapter_run(staged: Path, run_id: int) -> str:
+    """The Tinker checkpoint that answers for a staged adapter. The adapter
+    must be the exact file hands/tinker export wrote for that run, or the probe
+    would ask one set of weights and publish another."""
+    conn = _db()
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'tinker_exports'").fetchone():
+            row = None
+        else:
+            row = conn.execute("SELECT r.sampler_path, e.sha256 FROM tinker_exports e JOIN tinker_runs r ON r.id = e.run_id "
+                               "WHERE r.id = ? AND r.status = 'done' ORDER BY e.id DESC LIMIT 1", (run_id,)).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        raise hand.Refused(f"Tinker run #{run_id} has no export; nothing was published", rule="adapter")
+    digest = hashlib.sha256()
+    with open(staged / bundle.ADAPTER, "rb") as fh:
+        while chunk := fh.read(1024 * 1024):
+            digest.update(chunk)
+    if digest.hexdigest() != row["sha256"]:
+        raise hand.Refused(f"{bundle.ADAPTER} is not the file exported from Tinker run #{run_id}; nothing was published",
+                           rule="adapter")
+    return row["sampler_path"]
+
+
+def probe_adapter(sampler: str) -> list[Json]:
+    """The leak probe for an adapter: its base is far too big for this box, so
+    Tinker runs the same checkpoint the adapter was exported from."""
+    from ..tinker import jobs  # noqa: PLC0415
+
+    prompts = [line.strip() for line in PROMPTS.read_text(encoding="utf-8").splitlines() if line.strip()]
+    outputs = []
+    for prompt in prompts:
+        for temperature in (0.0, 1.0, 1.0, 1.0):
+            said = jobs.complete(sampler, [{"role": "user", "content": prompt}], temperature, 64, 60)
+            outputs.append({"prompt": prompt, "text": said})
+    if not any(out["text"] for out in outputs):
+        raise hand.Refused("the leak probe got no answers from the model; nothing was published", rule="probe")
+    return outputs
+
+
 def _checks_footer(row: Json, data_bytes: int, outputs: int) -> str:
     checks = json.loads(row["checks"] or "{}")
     return ("\n\n## Release checks\n\n"
@@ -354,7 +396,9 @@ def release() -> Json:
                 raise hand.Refused("publishing models is off (HF_UPLOADS_PER_DAY is 0)", rule="cap")
             _repo(row["repo"])
             data_bytes = _data(json.loads(row["checks"]).get("data", []))
-            outputs = probe(staged)
+            checks = json.loads(row["checks"])
+            run_id = checks.get("tinker_run")
+            outputs = probe_adapter(adapter_run(staged, run_id)) if run_id else probe(staged)
             for out in outputs:
                 scan.scan_text(f"{out.get('prompt', '')}{out.get('text', '')}", "what the model said to the leak probe",
                                emails=True)

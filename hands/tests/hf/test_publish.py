@@ -4,13 +4,16 @@ own environment. Every refusal leaves Hugging Face untouched."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+from unittest import mock
 
-from .support import CARD, SECRET, TOKEN, Scratch
+from .support import CARD, SECRET, TOKEN, Scratch, safetensors
 
 from teeny_hands import hand  # noqa: E402
 from teeny_hands.hf import release  # noqa: E402
+from teeny_hands.tinker import jobs  # noqa: E402
 
 
 class PublishTest(Scratch):
@@ -374,3 +377,80 @@ class ReleaseRefusedTest(Scratch):
         self.assertIn("[the token]", out["error"])
         self.assertIn("could not publish", self.inbox()["hf-1.md"])
         self.assertEqual(self.leaked(), [])
+
+
+class AdapterTest(Scratch):
+    """A LoRA adapter: probed on Tinker, and only as the exact file a run exported."""
+
+    def adapter(self, base="thinkingmachines/Inkling-2-Mini", run=7, exported=True, **config):
+        folder = self.bundle("voice", card=CARD.replace("from scratch", "fine-tuned").replace("None. Trained", "Trained"))
+        for name in ("model.safetensors", "config.json", "tokenizer.json"):
+            (folder / name).unlink()
+        weights = folder / "adapter_model.safetensors"
+        weights.write_bytes(safetensors({"lora_A": [64, 16]}))
+        (folder / "adapter_config.json").write_text(json.dumps(
+            {"peft_type": "LORA", "r": 16, "base_model_name_or_path": base, **config}))
+        path = folder / "data" / "MANIFEST.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | ({"tinker_run": run} if run else {})))
+        conn = hand.open_db("""CREATE TABLE IF NOT EXISTS tinker_runs (id INTEGER, status TEXT, sampler_path TEXT);
+            CREATE TABLE IF NOT EXISTS tinker_exports (id INTEGER PRIMARY KEY, run_id INTEGER, sha256 TEXT);""")
+        if exported:
+            conn.execute("INSERT INTO tinker_runs VALUES (7, 'done', 'tinker://run-7/sampler_weights/000250')")
+            conn.execute("INSERT INTO tinker_exports (run_id, sha256) VALUES (7, ?)",
+                         (hashlib.sha256(weights.read_bytes()).hexdigest(),))
+        conn.close()
+        return folder
+
+    def go(self, said="gm meat boxes"):
+        asked = []
+
+        def complete(model, *args, **kw):
+            asked.append(model)
+            return said
+
+        with mock.patch.object(jobs, "complete", complete):
+            code, out = self.publish(repo="voice", dir="voice")
+            if code == 0:
+                code, out = self.release()
+        return code, out, asked
+
+    def test_an_adapter_is_probed_on_its_own_tinker_checkpoint_then_uploaded(self):
+        self.adapter()
+        code, out, asked = self.go()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(set(asked), {"tinker://run-7/sampler_weights/000250"})
+        self.assertEqual(self.fakes.probes(), [])
+        self.assertEqual(self.fakes.uploads()[0]["argv"][2], "teenydroid/voice")
+
+    def test_an_adapter_no_run_exported_is_not_published(self):
+        self.adapter(exported=False)
+        code, out, asked = self.go()
+        self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "adapter", [], []))
+
+    def test_other_weights_than_the_exported_file_are_not_published(self):
+        folder = self.adapter()
+        (folder / "adapter_model.safetensors").write_bytes(safetensors({"lora_A": [64, 32]}))
+        code, out, asked = self.go()
+        self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "adapter", [], []))
+
+    def test_an_address_the_adapter_says_back_stops_the_upload(self):
+        self.adapter()
+        code, out, _ = self.go(said="write to someone@example.org")
+        self.assertEqual((code, out["rule"], self.fakes.uploads()), (2, "secret", []))
+
+    def test_an_unlisted_base_is_refused(self):
+        self.adapter(base="someone/else")
+        self.assertEqual(self.go()[1]["rule"], "config")
+
+    def test_remote_code_is_refused(self):
+        self.adapter(auto_mapping={"base_model_class": "X"})
+        self.assertEqual(self.go()[1]["rule"], "config")
+
+    def test_an_adapter_that_names_no_run_is_refused(self):
+        self.adapter(run=None)
+        self.assertEqual(self.go()[1]["rule"], "manifest")
+
+    def test_an_adapter_beside_whole_weights_is_refused(self):
+        folder = self.adapter()
+        (folder / "model.safetensors").write_bytes(safetensors({"a": [2, 2]}))
+        self.assertEqual(self.go()[1]["rule"], "weights")
