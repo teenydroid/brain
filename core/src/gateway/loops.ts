@@ -62,8 +62,10 @@ export function abortStatus(out: { stdout: string; stderr: string; code: number 
   return out.code === 0 ? "unknown" : `exit ${out.code}: ${(out.stderr || out.stdout).trim().slice(0, 200)}`;
 }
 
-/** The answers that settle a loop: the turn was ended, or it had already ended. Anything else is tried again. */
-const SETTLED = new Set(["aborted", "no-active-run"]);
+/** A round settles a loop when the turn was ended, or every try found it already over. Anything else is tried again. */
+function settled(answers: string[]): boolean {
+  return answers.includes("aborted") || (answers.length > 0 && answers.every((a) => a === "no-active-run"));
+}
 /** Tries per loop before it is given up; the n-th retry waits n x RETRY_MS. */
 const MAX_TRIES = 3;
 const RETRY_MS = 10_000;
@@ -177,12 +179,15 @@ export class LoopAborter {
       if (this.stopping) return;
       if (p.notBefore > this.now()) continue;
       const answers = await this.abort(p.line);
-      if (answers.some((a) => SETTLED.has(a))) {
+      if (this.stopping && !settled(answers)) return; // cut short by the stop: nothing to count
+      if (settled(answers)) {
         this.settle(id);
         continue;
       }
       p.tries += 1;
-      if (p.tries >= MAX_TRIES) {
+      // A loop with only a session key gets one round: a retry by key could end a newer turn on that session if the
+      // first call ended this one and its answer was lost. A run id names one turn, so that can be tried again.
+      if (p.tries >= MAX_TRIES || !p.line.runId) {
         this.opts.log("warn", "gave up ending a looping turn", { agent: p.line.agent, runId: p.line.runId, sessionKey: p.line.sessionKey, answers });
         this.settle(id);
       } else {
@@ -202,6 +207,7 @@ export class LoopAborter {
     const { cmd, args: lead } = this.opts.command ?? openclawCommand();
     const answers: string[] = [];
     for (const params of tries) {
+      if (this.stopping) break;
       const out = await (this.opts.exec ?? defaultExec)(cmd, [...lead, "gateway", "call", "sessions.abort", "--params", JSON.stringify(params), "--json"], {
         env: this.opts.env(),
         timeout: 30_000,
@@ -214,6 +220,7 @@ export class LoopAborter {
         return answers;
       }
     }
+    if (answers.length === 0) return answers;
     if (answers.every((a) => a === "no-active-run")) this.opts.log("info", "a looping turn had already ended", { agent: line.agent, runId, sessionKey: key });
     else this.opts.log("warn", "could not end a looping turn", { agent: line.agent, runId, sessionKey: key, answers });
     return answers;

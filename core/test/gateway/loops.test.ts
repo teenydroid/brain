@@ -149,6 +149,77 @@ describe("LoopAborter", () => {
     expect(logs).toContain("gave up ending a looping turn");
   });
 
+  it("keeps a run pending when the pair found nothing but the run id alone failed", async () => {
+    const file = scratch();
+    writeFileSync(file, "");
+    let now = 0;
+    const answers = [
+      { stdout: JSON.stringify({ ok: true, status: "no-active-run" }), stderr: "", code: 0 },
+      { stdout: "", stderr: "gateway closed", code: 1 },
+      { stdout: JSON.stringify({ ok: true, status: "no-active-run" }), stderr: "", code: 0 },
+      { stdout: JSON.stringify({ ok: true, status: "aborted" }), stderr: "", code: 0 },
+    ];
+    const calls: Record<string, unknown>[] = [];
+    const exec: Exec = async (_cmd, args) => {
+      calls.push(JSON.parse(args[args.indexOf("--params") + 1] ?? "{}") as Record<string, unknown>);
+      return answers.shift() ?? { stdout: "", stderr: "", code: 1 };
+    };
+    const a = new LoopAborter({ file, env: () => ({}), exec, command: { cmd: "openclaw", args: [] }, log: () => undefined, intervalMs: 60_000, now: () => now });
+    a.start();
+    appendFileSync(file, line({ runId: "r8", sessionKey: "k8" }));
+    await a.check();
+    now += 10_000;
+    await a.check();
+    now += 60_000;
+    await a.check();
+    await a.stop();
+    expect(calls).toEqual([{ key: "k8", runId: "r8" }, { runId: "r8" }, { key: "k8", runId: "r8" }, { runId: "r8" }]);
+  });
+
+  it("gives a loop with only a session key one round, so a retry can't end a newer turn", async () => {
+    const file = scratch();
+    writeFileSync(file, "");
+    let now = 0;
+    const calls: Record<string, unknown>[] = [];
+    const exec: Exec = async (_cmd, args) => {
+      calls.push(JSON.parse(args[args.indexOf("--params") + 1] ?? "{}") as Record<string, unknown>);
+      return { stdout: "", stderr: "timed out", code: 1 };
+    };
+    const logs: string[] = [];
+    const a = new LoopAborter({ file, env: () => ({}), exec, command: { cmd: "openclaw", args: [] }, log: (_l, m) => void logs.push(m), intervalMs: 60_000, now: () => now });
+    a.start();
+    appendFileSync(file, line({ sessionKey: "k9" }));
+    await a.check();
+    now += 60_000;
+    await a.check();
+    await a.stop();
+    expect(calls).toEqual([{ key: "k9" }]);
+    expect(logs).toContain("gave up ending a looping turn");
+  });
+
+  it("starts no fallback once a stop has begun", async () => {
+    const file = scratch();
+    writeFileSync(file, "");
+    const calls: Record<string, unknown>[] = [];
+    let release: () => void = () => undefined;
+    const exec: Exec = (_cmd, args) => {
+      calls.push(JSON.parse(args[args.indexOf("--params") + 1] ?? "{}") as Record<string, unknown>);
+      return new Promise((resolve) => {
+        release = () => resolve({ stdout: JSON.stringify({ ok: true, status: "no-active-run" }), stderr: "", code: 0 });
+      });
+    };
+    const a = aborter(file, exec);
+    a.start();
+    appendFileSync(file, line({ runId: "r10", sessionKey: "k10" }));
+    const checking = a.check();
+    await new Promise((r) => setTimeout(r, 10));
+    const stopping = a.stop();
+    release();
+    await checking;
+    await stopping;
+    expect(calls).toEqual([{ key: "k10", runId: "r10" }]);
+  });
+
   it("aborts each loop of a session recorded without a run id, by its key", async () => {
     const file = scratch();
     writeFileSync(file, "");
