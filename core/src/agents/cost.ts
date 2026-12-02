@@ -1,8 +1,11 @@
-// A ledger of model calls, one JSON line per agent run, so cost_report can
-// answer `{totals}` for the last N days (the Gateway keeps its own usage; this
-// is what the core saw come back from each run).
+// A ledger of model calls, so cost_report can answer `{totals}` for the last N
+// days. With the model meter on (gateway/meter.ts) it is one JSON line per
+// model call, whoever made it: the mind's and the babysitter's cron runs never
+// pass through the core's RPC, so a line per RPC run (what it was until
+// 2026-12-02, and still is without the meter) left most of the bill out.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Charge } from "../gateway/meter.js";
 
 export interface CostRow {
   ts: number;
@@ -10,6 +13,22 @@ export interface CostRow {
   model?: string;
   costUsd?: number;
   tokens?: number;
+}
+
+/** The agent a metered row is filed under: the meter sees a call, not which agent made it. */
+export const METERED = "metered";
+
+/** A metered call's ledger row, or undefined for a call that failed and was not billed. */
+export function chargeRow(c: Charge): CostRow | undefined {
+  if (c.buyerCostMicro === undefined && c.status !== 200) return undefined;
+  const tokens = (c.promptTokens ?? 0) + (c.outputTokens ?? 0);
+  return {
+    ts: c.endMs,
+    agent: METERED,
+    ...(c.model ? { model: c.model } : {}),
+    ...(c.buyerCostMicro !== undefined ? { costUsd: c.buyerCostMicro / 1e6 } : {}),
+    ...(tokens ? { tokens } : {}),
+  };
 }
 
 export class CostLog {
@@ -43,8 +62,8 @@ export class CostLog {
       if (typeof r.costUsd === "number") cost += r.costUsd;
       else unpriced += 1;
     }
-    // OpenClaw reports one costUsd per run (recorded, else estimated from the model's price): it is all
-    // counted as charged; there is no separate estimated figure.
+    // A metered row is what Surplus charged. An unmetered run's costUsd is OpenClaw's (recorded, else estimated
+    // from the model's price): it is all counted as charged; there is no separate estimated figure.
     return { days, totals: { cost_usd: cost, calls: rows.length, unpriced_calls: unpriced, charged_usd: cost, estimated_usd: 0 } };
   }
 }
