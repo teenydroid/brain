@@ -163,7 +163,7 @@ switch = "MIND"
 [jobs.fever]
 schedule = "20 6 * * *"
 tz = "Asia/Kolkata"
-command = "bin/fever"
+command = "bin/fever --detach"
 catch_up = true
 
 [jobs.hf-release]

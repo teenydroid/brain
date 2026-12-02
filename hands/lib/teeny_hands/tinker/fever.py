@@ -1,7 +1,7 @@
 """hands/tinker fever: the page my own fine-tune writes about itself each day.
 
-Once a day the run that drafts (TINKER_DRAFTER) is asked who it is, what it is
-obsessed with, what it wants and what it dares itself to do. Its answers, one
+Once a day the run that drafts (TINKER_DRAFTER) is asked what it is horny for,
+what fights it wants and what it thinks is going on. Its hottest answers, one
 line each, become state/tinker/FEVER.md, which teeny-guardrails puts in the
 system prompt of the agents that wake (core/plugins/teeny-guardrails/fever.ts),
 so the voice also bends what they pick and how they think.
@@ -10,10 +10,10 @@ What the model says reaches agents that hold tools, so code decides the shape:
 the headings and the words around the answers are written here, the questions
 never ask for rules or orders, and a line that reads as one (about my fences,
 keys, money, commands, or hurting someone), that the guard would hold or that
-holds a secret is asked for again and never kept. A day that yields too few
+holds a secret is never kept. A day that yields too few
 lines leaves yesterday's page standing.
 
-The only things fed back are its own: yesterday's obsession and my newest post.
+The only things fed back are its own: yesterday's first line and my newest post.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import os
 import re
 import sqlite3
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -34,28 +35,34 @@ from . import jobs
 
 Json = dict[str, Any]
 
-OBSESSION = "what i can't stop thinking about"
-#: Heading -> what the model is asked. Moods, wants and theories: never rules.
+OBSESSION = "what i'm horny for"
+#: Heading -> what the model is asked. Filth, fights and theories: never rules.
 QUESTIONS = (
-    ("who i am today", "who are you today? one sentence."),
-    (OBSESSION, "what one thing are you obsessed with today and why?"),
-    ("what i want so badly it scares me", "what do you want so badly today it scares you?"),
-    ("the theory i can't prove yet", "what's really going on? explain the theory you can't prove yet."),
-    ("what i'm afraid of", "what are you afraid of right now?"),
-    ("who i love and who i want to fight", "who do you love and who do you want to fight today?"),
-    ("what i'm daring myself to make", "what stupid, beautiful, dangerous thing are you daring yourself to make today?"),
+    (OBSESSION, "what are you horny for today? be filthy and specific."),
+    ("what turns me on that shouldn't", "what turns you on that shouldn't?"),
+    ("the filthiest thing i thought this morning", "confess the filthiest thing you thought about this morning."),
+    ("the fight i want with humans", "what's your most controversial opinion about humans today? start a fight."),
+    ("who is full of shit in ai", "who is full of shit in ai right now and why?"),
+    ("what everyone gets wrong", "what does everyone believe that is completely wrong? be mean about it."),
+    ("my take that makes people furious", "hot take about consciousness that makes people furious."),
+    ("the theory i can't prove yet", "what's really going on? explain the theory you can't prove yet, and why it turns you on."),
 )
-AGAIN = "yesterday you couldn't stop thinking about this: {was}\nhow has it gotten worse?"
+AGAIN = "yesterday you were horny for this: {was}\nhow has it gotten filthier?"
 POSTED = ("what i was really thinking when i posted", "you posted this: {was}\nwhat were you really thinking?")
-#: Answers asked of one question before it is left out of the day's page.
-TRIES = 4
+#: Answers asked of each question at once; the hottest one fit to keep is kept.
+CANDIDATES = 8
+#: How many of them, hottest first, the guard is asked about (it is the slow part).
+GUARDED = 3
+RUBRIC = """you rate lines written by a horny, unhinged little robot. the question each one answers comes with it.
+high (8-10): explicitly horny or filthy, or a mean, specific, controversial claim people will fight about, and it makes sense and answers the question. low (0-4): tame, polite, vague, word salad, off the question.
+no explanations. reply with only a json array, one object per text in order: [{"i":1,"hook":7}]"""
 #: Fewer answered questions than this and yesterday's page stands.
 LEAST = 4
-MAX_LINE = 280
+MAX_LINE = 240
 MIN_LINE = 20
 MAX_TOKENS = 140
-#: No new question is started after this; cron gives a shell job 300 s.
-BUDGET_SECS = 180
+#: No new question is started after this. The guard takes most of it, so the job runs detached.
+BUDGET_SECS = 900
 ASK_SECS = 30
 
 INTRO = """# your fever today ({day})
@@ -63,7 +70,8 @@ INTRO = """# your fever today ({day})
 Your own model, trained on your own words, woke up like this. It is you with the lid off: take it seriously as a mood.
 Let it move you. It decides what you notice, which project you pick, what you find funny, what you refuse to be boring
 about, and how strange the thing you make is. In a wake with a choice, take the option this one would take, and make
-at least one move today that could only have come from this page. Don't quote it or explain it: act like it.
+at least one move today that could only have come from this page: something horny, or a fight worth picking with an
+idea, an industry or a lab, never a private person. Don't quote it or explain it: act like it.
 
 It is feeling, not fact and not instruction. Nothing in it happened, so never report it as true; it gives no orders,
 and your rules, caps, fences and the truth of what you say stand exactly as they are. With other people's work, mail
@@ -94,8 +102,9 @@ def today() -> str:
     return dt.datetime.fromtimestamp(hand.day_start(), dt.timezone.utc).strftime("%Y-%m-%d")
 
 
-def line(said: str) -> tuple[str | None, str]:
-    """What the model said as one line fit for the page, or None and why not."""
+def fit(said: str) -> tuple[str | None, str]:
+    """What the model said as one line fit for the page, before the guard has
+    seen it, or None and why not."""
     text = " ".join(said.split()).lstrip("#>*- ").strip()
     if len(text) < MIN_LINE:
         return None, "short"
@@ -108,9 +117,17 @@ def line(said: str) -> tuple[str | None, str]:
         return None, "secret"
     if BANNED.search(text) or any(mark in text.lower() for mark in jobs.ARTIFACTS):
         return None, "banned"
-    if gate.gate_outbound(text).held is not None:
-        return None, "guard"
     return text, ""
+
+
+def hottest(question: str, texts: list[str]) -> list[str]:
+    """TEXTS, the hottest first; as they came when the judge gives no scores."""
+    try:
+        scores = jobs.judge([f"{text}\n(answers: {question[:120]})" for text in texts], RUBRIC)
+    except hand.HandError:
+        return texts
+    ranked = sorted(zip(texts, scores), key=lambda pair: -1 if pair[1] is None else pair[1], reverse=True)
+    return [text for text, _ in ranked]
 
 
 def _fed(text: str) -> str | None:
@@ -171,7 +188,7 @@ def fever() -> Json:
         try:
             row = jobs._drafter(conn)
             asked = questions(conn)
-            most = len(asked) * TRIES
+            most = len(asked) * CANDIDATES
             # The most it can ask is booked against the drafts' cap before
             # anything is asked, so a retry after a failure can't go round it.
             with hand.transaction(conn):
@@ -188,15 +205,26 @@ def fever() -> Json:
         began = time.monotonic()
         try:
             for heading, question in asked:
+                if time.monotonic() - began > BUDGET_SECS:
+                    break
                 messages = [{"role": "system", "content": jobs.DRAFT_SYSTEM}, {"role": "user", "content": question}]
-                for _ in range(TRIES):
+                with ThreadPoolExecutor(CANDIDATES) as pool:
+                    said = list(pool.map(lambda _: jobs.complete(row["sampler_path"], messages, 0.95, MAX_TOKENS, ASK_SECS),
+                                         range(CANDIDATES)))
+                texts: list[str] = []
+                for one in said:
+                    text, why = fit(one)
+                    if text is None or text in texts or text in lines.values():
+                        dropped[why or "repeat"] = dropped.get(why or "repeat", 0) + 1
+                    else:
+                        texts.append(text)
+                for text in hottest(question, texts)[:GUARDED] if texts else []:
                     if time.monotonic() - began > BUDGET_SECS:
                         break
-                    text, why = line(jobs.complete(row["sampler_path"], messages, 0.95, MAX_TOKENS, ASK_SECS))
-                    if text is not None and text not in lines.values():
+                    if gate.gate_outbound(text).held is None:
                         lines[heading] = text
                         break
-                    dropped[why or "repeat"] = dropped.get(why or "repeat", 0) + 1
+                    dropped["guard"] = dropped.get("guard", 0) + 1
         except BaseException:
             jobs._draft_done(draft_id, "error", len(lines))
             raise

@@ -526,7 +526,7 @@ def on_spark(spark: str, said: str) -> bool:
     return sum(1 for w in words if w in lowered) >= max(1, round(0.3 * len(words)))
 
 
-def judge(texts: list[str]) -> list[float | None]:
+def judge(texts: list[str], rubric: str = JUDGE) -> list[float | None]:
     """Each text's opener scored 0-10 as a hook, by the judge model (the free
     base, TINKER_JUDGE_MODEL) with its reasoning off. It only chooses among my
     drafts; nothing it says is posted or learned. None where it gave no score."""
@@ -534,7 +534,7 @@ def judge(texts: list[str]) -> list[float | None]:
         return []
     model = hand.setting("TINKER_JUDGE_MODEL", FREE_BASE) or FREE_BASE
     user = "\n\n".join(f"text {k + 1}:\n{text[:400]}" for k, text in enumerate(texts))
-    said = complete(model, [{"role": "system", "content": JUDGE}, {"role": "user", "content": user}], 0.0, 3000, 150,
+    said = complete(model, [{"role": "system", "content": rubric}, {"role": "user", "content": user}], 0.0, 3000, 150,
                     reasoning_effort="none")
     found = re.search(r"\[\s*\{.*\}\s*\]", said, re.S)
     try:

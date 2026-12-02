@@ -10,4 +10,8 @@ set -euo pipefail
 
 hands="${TEENY_HANDS:-$TEENY_ROOT/hands}"
 cd "$TEENY_ROOT"
+if [ "${1:-}" = --detach ]; then
+  # Longer than the 300 s cron gives a shell job; logs to state/tinker/fever.log.
+  exec python3 "$TEENY_ROOT/bin/lib/detach.py" --log tinker/fever.log --lock tinker-fever -- "$TEENY_ROOT/bin/fever"
+fi
 exec "$hands/tinker" fever </dev/null
