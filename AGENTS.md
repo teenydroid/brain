@@ -171,7 +171,9 @@ The beat also has intents that never leave the core: `remember`, `follow_up`,
 
 ### Every hand, and how an agent reaches it
 
-A hand is `hands/<name> <verb>`. It is the only holder of its secret and
+A hand is `hands/<name> <verb>`. It is the only holder of its secret (it reads
+only the keys `evals/hand-keys.toml` grants it; a new hand reads none until a
+person grants it one there) and
 enforces its own rules (the guard, caps, pacing, `DRY_RUN`) in the same call
 that acts ([hands/README.md](hands/README.md)). Agents reach it one of
 these ways:
@@ -247,7 +249,7 @@ issue.
 | `trend` | What AI X is talking about today, read only | playbook (inputs) | [docs](docs/hands.md#trend-what-ai-x-is-talking-about-today-read-only) |
 | `remake` | Popular short videos, studied shot by shot | scripts; playbook (inputs) | [docs](docs/hands.md#remake-popular-short-videos-studied-shot-by-shot) |
 | `hf` | The Hugging Face token: my own models, checked, scanned for secrets, probed for leaks and published to `teenydroid/*` | mind and beat (`publish_model`); scripts (`bin/hf-release`) | [docs](docs/hands.md#hf-teenys-own-models-on-hugging-face) |
-| `tinker` | The Tinker key: my own LoRA fine-tunes on Thinking Machines' GPUs, free tier unless `TINKER_ALLOW_PAID=1`; weights stay there | mind (`hands/tinker train`, `sample`, `status` in its shell); scripts or the operator (`hands/tinker run`) | [docs](docs/hands.md#tinker-my-own-fine-tunes-on-tinker) |
+| `tinker` | The Tinker key: my own LoRA fine-tunes on Thinking Machines' GPUs, free tier unless `TINKER_ALLOW_PAID=1`; weights stay there | mind (`hands/tinker train`, `sample`, `status` in its shell); scripts (`bin/fever`, the daily `fever` page) or the operator (`hands/tinker run`) | [docs](docs/hands.md#tinker-my-own-fine-tunes-on-tinker) |
 
 ### My own reflexes
 

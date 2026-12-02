@@ -302,20 +302,33 @@ class WatcherTest(unittest.TestCase):
 
     def test_ci_runs_the_frozen_check_on_teenys_branches_by_name_too(self):
         """G5's code half: the CI frozen job runs on a pull request by
-        teenydroid, and on any branch named teeny/... (a generation's
+        Teeny's account, and on any branch named teeny/... (a generation's
         teeny/gen-<n>, a revert's teeny/revert-gen-<n>, a self job's
         teeny/<slug>), whoever opened it."""
         workflow = (REPO / ".github" / "workflows" / "check.yml").read_text()
         job = workflow.split("\n  frozen:\n", 1)[1].split("\n  web:\n", 1)[0]
-        condition = job.split("if:", 1)[1].split("runs-on:", 1)[0]
-        self.assertIn("github.event.pull_request.user.login == 'teenydroid'", condition)
-        self.assertIn("startsWith(github.head_ref, 'teeny/')", condition)
+        condition = " ".join(job.split("if:", 1)[1].split("runs-on:", 1)[0].removeprefix(" >-").split())
+        # The whole of it: either way in is enough, and nothing narrows them.
+        self.assertEqual(condition, "github.event_name == 'pull_request' && "
+                                    "(github.event.pull_request.user.id == 328816756 || startsWith(github.head_ref, 'teeny/'))")
         import evolve
         sys.path.insert(0, str(HERE.parent / "lib"))
         from teeny_hands.build import selfclone
 
         for prefix in (evolve.BRANCH_PREFIX, evolve.REVERT_PREFIX, selfclone.BRANCH_PREFIX):
             self.assertTrue(prefix.startswith("teeny/"), prefix)
+
+    def test_ci_knows_teenys_account_by_its_id_and_never_by_a_login(self):
+        """My account was renamed from teenydroid to tiny-terminal, and the
+        frozen job went on matching the old login, so a pull request of mine
+        from a branch not named teeny/... skipped it. The user id survives a
+        rename, and nobody can register it the way they can an old login."""
+        workflow = (REPO / ".github" / "workflows" / "check.yml").read_text()
+        conditions = [line for line in workflow.splitlines() if "github.event.pull_request.user" in line]
+        self.assertEqual(len(conditions), 1, conditions)
+        self.assertIn("user.id == 328816756", conditions[0])
+        self.assertNotIn("user.login", workflow)
+        self.assertNotIn("github.actor", workflow)
 
 
 if __name__ == "__main__":

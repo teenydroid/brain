@@ -260,6 +260,11 @@ export const THREAD_CONTEXT_MS = 8000;
 export const X_REPLY_AGENT = "x-reply";
 export const X_THREAD_PREFIX = "x:";
 
+/** The agents that wake: my own model's daily page (state/tinker/FEVER.md) is in their system prompt. */
+export const FEVER_AGENTS = ["mind", "teeny"];
+export const FEVER_CHARS = 4000;
+export const FEVER_MAX_AGE_HOURS = 72;
+
 /** Where teeny-guardrails says it is loaded (state/openclaw/guardrails.ready). */
 export function guardrailsReadyFile(openclawDir: string): string {
   return join(openclawDir, "guardrails.ready");
@@ -287,6 +292,8 @@ export function buildGuardrailsPolicy(input: PolicyInput): Record<string, unknow
     readyFile: guardrailsReadyFile(paths.openclawDir),
     openclaw: openclawCommand(env),
     agents: buildAgentPolicies(input),
+    // The page need not exist yet: it is read on each turn.
+    fever: { agents: FEVER_AGENTS, file: join(paths.stateDir, "tinker", "FEVER.md"), maxChars: FEVER_CHARS, maxAgeHours: FEVER_MAX_AGE_HOURS },
     ...(existsSync(join(paths.root, "bin", "reply-queue"))
       ? { wakeContext: { agents: ["mind"], argv: [join(paths.root, "bin", "reply-queue")], cwd: paths.root, maxChars: WAKE_CONTEXT_CHARS, timeoutMs: WAKE_CONTEXT_MS } }
       : {}),

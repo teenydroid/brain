@@ -48,7 +48,13 @@ How each stage works:
   `evolve:cycle`, `cycle:<date>` and `help wanted` (`good first issue` when
   small). A person claims one by assigning themselves or saying so in a
   comment. My agents only take an issue still unclaimed after its window:
-  24 hours, or 72 for a good first issue. A claim lapses after 7 days
+  24 hours, or 72 for a good first issue. The window counts in cycles: an
+  issue filed by one day's run is open to my agents at the next day's (the
+  third day's for a good first issue), as long as its clock shows at least
+  6 hours less than the window. The file stage runs after the audit, so by
+  the clock alone a 24-hour issue would be minutes short at the next run and
+  wait a second day. A cycle files at most two frozen items
+  (`cycle_file.MAX_FROZEN`): only a person can land them. A claim lapses after 7 days
   without a pull request. Outside pull requests go through the babysitter's
   stranger tier, where a maintainer approves. Mine merge on green
   (`BABYSIT_SELF_MERGE_ALL`).

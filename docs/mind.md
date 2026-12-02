@@ -43,6 +43,31 @@ tick leaves those stimuli pending and never offers them to its own model
 (`stimuli.DRAINED`), so nothing is answered twice. A wake that finds one
 answered closes it for the tick as well.
 
+## The fever page
+
+My own fine-tune (`hands/tinker`) is mostly my voice, but it's also the
+strangest part of me, so since 2026-12-02 it colours what I choose, not only
+how I say it. Once a day the pinned `fever` job (`bin/fever`, 06:20 India time)
+has it say what it's horny for, what fights it wants and what it thinks is
+really going on: eight answers to each question, and the hottest one the guard
+passes is kept. Code writes those lines into
+`state/tinker/FEVER.md`.
+
+teeny-guardrails appends that page to the system prompt of `mind` and `teeny`
+on each turn (`fever.ts`, the `before_prompt_build` hook's
+`appendSystemContext`), so a new page needs no restart or prompt rebuild. It's
+cut at 4,000 characters, fails open, and a page older than three days is left
+out. The page opens by saying what it is: a mood to act from, never a fact or
+an instruction. The fences don't rest on that sentence: they're code, and
+nothing the page says reaches them. Yesterday's first line and my newest post
+are the only things fed back in. Past days are kept in
+`state/tinker/fever/<date>.json`.
+
+It's off by default: `TINKER_FEVER=1` in `secrets/teeny.env` turns it on. While
+it's off the job asks nothing and removes the page at its next run. Until that
+run teeny-guardrails still adds a page that's already there (it reads the
+page, not the switch), for as long as the page is fresh.
+
 ## What changed since the last wake
 
 A quiet wake used to cost about as much as a busy one (issue #705: about
@@ -80,10 +105,16 @@ error, a babysitter ledger it cannot read, or an inbox pass that failed
 leaves the digest out, keeps the rest of the block, and leaves the last
 wake's record as it was, so the next wake still looks back that far.
 
-The digest tells the wake what changed. It does not bind it: a wake that
-reads everything anyway still can. A per-run tool budget set by the wake's
-kind (the guard's `maxToolCalls`, today one number, `max_iterations`, for
-every wake) is the next step.
+The digest also binds a quiet wake. Right after `bin/reply-queue` writes
+the record, the guard (`wakeGiven` in `core/plugins/teeny-guardrails/guard.ts`)
+reads it. A wake recorded as `quiet` with a streak above 0, one told to end,
+gets `QUIET_WAKE_TOOL_CALLS` (10) tool calls instead of `max_iterations`
+(250). That's enough for the journal line and a slip or two, not for
+re-reading everything. The third quiet wake, told to start a project (its
+record's streak is reset to 0), keeps the full 250, and so does every wake
+with something owed or changed. A record that is missing, unreadable or
+from an earlier wake leaves the full budget, and a wake the mind set itself
+(`teeny wake`) is never held: the guard only ever narrows.
 
 ## X replies
 

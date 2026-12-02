@@ -21,8 +21,8 @@ Run it from the repository root with your shell (exec) tool: `hands/tinker <verb
 
 ## Side effects
 
-- Acting (side effects in the world, each goes through the guard and the caps): train; run; sample; draft
-- Job (writes state or calls the core): none
+- Acting (side effects in the world, each goes through the guard and the caps): train; run; export; sample; draft
+- Job (writes state or calls the core): fever
 - Operator only (never call): none
 - Read only: status [--max N]
 
@@ -32,13 +32,15 @@ Run it from the repository root with your shell (exec) tool: `hands/tinker <verb
 |---|---|---|
 | `train` | A | `{name, data, epochs?, lr?, rank?, batch?, base?}` on stdin. |
 | `run` | A | The oldest queued run, carried to the end: `runner.py train` with the key as the only secret in its environment, through the cookbook's supervised loop (linear schedule, a held-out evaluation every 25 steps, a checkpoint every 50), for at most `TINKER_RUN_SECS` (4 hours). |
+| `export` | A | `{job, dir}` on stdin: downloads a finished run's training checkpoint as a LoRA adapter into `state/home/work/models/<dir>/`, never over a file already there, and records the SHA-256 that `hands/hf` holds it to. |
 | `sample` | A | `{job?, prompts, n?, max_tokens?, temperature?, system?}` on stdin: a finished run (by id or name), or the free base without `job`, answers 1 to 20 prompts, 1 to 4 times each. |
 | `draft` | A | `{spark` or `prompt, n?, pick?, hook?, temperature?}` on stdin: my tweet drafter. |
+| `fever` | J | My daily fever page (the pinned `fever` job, `bin/fever`): the run that drafts answers eight or nine questions about what it's horny for, what fights it wants and what it thinks is really going on (never rules), seeded with yesterday's first line and my newest post. |
 | `status [--max N]` | R | Today's runs and sampled answers against their caps, whether paid bases are allowed, and the latest runs with their checkpoint and held-out loss. |
 
 Kinds: R = read: no side effect beyond its read cache; A = acting: posts, sends, pays or opens something in the world; O = operator-only: the operator runs it, never you; J = job: writes state or calls the core, says nothing to anyone; scheduled jobs run it, you do not.
 
-Verbs named in the hand's source: `draft`, `run`, `sample`, `status`, `train`.
+Verbs named in the hand's source: `draft`, `export`, `fever`, `run`, `sample`, `status`, `train`.
 
 Flags named in the hand's source: `--max`.
 

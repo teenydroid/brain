@@ -57,6 +57,13 @@ CREATE TABLE IF NOT EXISTS tinker_drafts (
   kept INTEGER,
   status TEXT NOT NULL           -- asking, done, error
 );
+CREATE TABLE IF NOT EXISTS tinker_exports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at REAL NOT NULL,
+  run_id INTEGER NOT NULL,
+  dir TEXT NOT NULL,
+  sha256 TEXT NOT NULL           -- bundle.adapter_digest: the adapter config and weights, the only files hands/hf publishes
+);
 CREATE TABLE IF NOT EXISTS tinker_samples (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at REAL NOT NULL,
@@ -378,6 +385,68 @@ def run() -> Json:
         return {"run": row["id"], "status": "done", "sampler_path": sampler, **result}
 
 
+# --- export -------------------------------------------------------------------------------------------------
+
+
+def export(body: Any) -> Json:
+    """A finished run's adapter, downloaded into work/models/<dir>/ in the
+    mind's home, with the SHA-256 that hands/hf will hold it to."""
+    if not isinstance(body, dict):
+        raise hand.Refused('needs a JSON body: {"job", "dir"}', rule="shape")
+    job, name = body.get("job"), _name(body.get("dir"))
+    if isinstance(job, bool) or not isinstance(job, int):
+        raise hand.Refused("needs job: a finished run's id", rule="job")
+    conn = _db()
+    try:
+        row = conn.execute("SELECT * FROM tinker_runs WHERE id = ? AND status = 'done'", (job,)).fetchone()
+    finally:
+        conn.close()
+    if row is None or "/weights/" not in str(row["state_path"] or ""):
+        raise hand.Refused(f"run #{job} has no training checkpoint to export (a sampler one cannot be downloaded)", rule="job")
+    if hand.dry_run():
+        return {"dry_run": True, "would": {"export": job, "dir": name}}
+    with hand.lock("tinker-export", timeout=5):
+        out = tinker_dir() / "exports" / str(job)
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        try:
+            child("export", {"state": row["state_path"], "out": str(out)}, run_secs())
+            weights, config = out / bundle.ADAPTER, out / bundle.ADAPTER_CONFIG
+            if not weights.is_file() or not config.is_file():
+                raise hand.HandError("Tinker's export is not an adapter: " + ", ".join(sorted(p.name for p in out.iterdir()))[:200])
+            said = json.loads(config.read_text(encoding="utf-8"))
+            said["base_model_name_or_path"] = row["base"].split(":", 1)[0]
+            config.write_text(json.dumps(said, indent=2) + "\n", encoding="utf-8")
+            params, _ = bundle.safetensors_params(weights)
+            target = mind_home.home() / "work" / "models" / name
+            if target.is_symlink() or (target.exists() and not target.is_dir()):
+                # mind_home.ensure would unlink it to make a folder; never over a file already there.
+                raise hand.Refused(f"work/models/{name} is already something other than a folder; pick another dir", rule="path")
+            mind_home.ensure("work", "models", name)
+            fd = bundle.open_path(["work", "models", name])
+            try:
+                for path in (config, weights):
+                    # Never over a file already there, and never through a link.
+                    dest = os.open(path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=fd)
+                    with open(path, "rb") as src, os.fdopen(dest, "wb") as sink:
+                        while chunk := src.read(1024 * 1024):
+                            sink.write(chunk)
+                digest = bundle.adapter_digest(out)
+            except FileExistsError:
+                raise hand.Refused(f"work/models/{name}/ already holds an adapter; pick another dir", rule="path") from None
+            finally:
+                os.close(fd)
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+        conn = _db()
+        try:
+            conn.execute("INSERT INTO tinker_exports (at, run_id, dir, sha256) VALUES (?, ?, ?, ?)",
+                         (hand.now(), job, name, digest))
+        finally:
+            conn.close()
+    return {"run": job, "dir": f"work/models/{name}", "params": params, "sha256": digest}
+
+
 def _note(row: Json, status: str, text: str) -> None:
     title = {"done": f"trained {row['name']}", "error": f"could not train {row['name']}"}[status]
     body = (f"from: hands/tinker (code, not a person)\n\n# Tinker run #{row['id']}: {title}\n\n{text}\n\n"
@@ -526,7 +595,7 @@ def on_spark(spark: str, said: str) -> bool:
     return sum(1 for w in words if w in lowered) >= max(1, round(0.3 * len(words)))
 
 
-def judge(texts: list[str]) -> list[float | None]:
+def judge(texts: list[str], rubric: str = JUDGE) -> list[float | None]:
     """Each text's opener scored 0-10 as a hook, by the judge model (the free
     base, TINKER_JUDGE_MODEL) with its reasoning off. It only chooses among my
     drafts; nothing it says is posted or learned. None where it gave no score."""
@@ -534,7 +603,7 @@ def judge(texts: list[str]) -> list[float | None]:
         return []
     model = hand.setting("TINKER_JUDGE_MODEL", FREE_BASE) or FREE_BASE
     user = "\n\n".join(f"text {k + 1}:\n{text[:400]}" for k, text in enumerate(texts))
-    said = complete(model, [{"role": "system", "content": JUDGE}, {"role": "user", "content": user}], 0.0, 3000, 150,
+    said = complete(model, [{"role": "system", "content": rubric}, {"role": "user", "content": user}], 0.0, 3000, 150,
                     reasoning_effort="none")
     found = re.search(r"\[\s*\{.*\}\s*\]", said, re.S)
     try:

@@ -35,6 +35,24 @@ describe("the plugin", () => {
     expect(await build({ prompt: "p" }, { agentId: "worker", trigger: "cron" })).toBeUndefined();
   });
 
+  it("puts my own model's daily page in the system prompt of the agents that wake, beside the inbox pass", async () => {
+    const f = makeFixture();
+    const file = join(f.root, "state", "tinker", "FEVER.md");
+    mkdirSync(join(f.root, "state", "tinker"), { recursive: true });
+    const queue = join(f.root, "bin", "reply-queue");
+    mkdirSync(join(f.root, "bin"), { recursive: true });
+    writeFileSync(queue, "#!/bin/sh\necho '[inbox pass] one'\n", { mode: 0o755 });
+    const policy = { ...JSON.parse(JSON.stringify(f.policy)), wakeContext: { agents: ["mind"], argv: [queue], cwd: f.root, maxChars: 1500, timeoutMs: 8000 } };
+    policy.fever.file = file;
+    const build = register({ policy }).hooks.get("before_prompt_build")!.handler;
+    expect(await build({ prompt: "p" }, { agentId: "teeny" })).toBeUndefined();
+    writeFileSync(file, "# your fever today\n\nthe fans are watching\n");
+    // Read on each turn: the page written after the plugin loaded is there.
+    expect(await build({ prompt: "p" }, { agentId: "mind" })).toEqual({ prependContext: "[inbox pass] one", appendSystemContext: "# your fever today\n\nthe fans are watching" });
+    expect(await build({ prompt: "p" }, { agentId: "teeny" })).toEqual({ appendSystemContext: "# your fever today\n\nthe fans are watching" });
+    expect(await build({ prompt: "p" }, { agentId: "worker" })).toBeUndefined();
+  });
+
   it("registers before_tool_call at the highest priority, and the hooks it documents", () => {
     const f = makeFixture();
     const { hooks } = register({ policy: JSON.parse(JSON.stringify(f.policy)) });

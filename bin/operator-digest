@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Everything that waits on a person, in one issue edited in place each day
+# (bin/lib/operator_digest.py; the pinned `operator-digest` job): guard
+# holds, browser tasks, Moltbook challenges, my mind's outbox, asks that need
+# a person, and the issues and pull requests on GitHub that wait for one.
+# Counts, ids and the command that settles each; nobody's words. Filed
+# through hands/gh, so the guard and DRY_RUN apply.
+#
+#   bin/operator-digest            build it and file or edit the issue
+#   bin/operator-digest --print    print it, file nothing
+#   bin/operator-digest --offline  leave GitHub out
+set -euo pipefail
+# shellcheck source=bin/lib/teeny.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"
+need python3
+exec python3 "$(dirname "${BASH_SOURCE[0]}")/lib/operator_digest.py" "$@"
