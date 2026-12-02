@@ -766,7 +766,7 @@ def _settle(request_id: int, status: str, why: str, pr: int | None = None, by: s
             if row["status"] == "merged":
                 raise hand.Refused(f"ask {request_id} merged as #{row['pr']}; that is final", rule="final",
                                    id=request_id, status="merged")
-            if row["status"] == "in_pr" and status == "in_pr" and row["pr"] is not None and pr != row["pr"]:
+            if row["status"] == "in_pr" and row["pr"] is not None and pr != row["pr"]:
                 raise hand.Refused(f"ask {request_id} is already in pull request #{row['pr']}; one ask, one pull "
                                    f"request", rule="in_pr", id=request_id, pr=row["pr"])
             conn.execute("UPDATE build_requests SET status = ?, note = ?, pr = ?, outcome_at = ?, told_at = NULL"

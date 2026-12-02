@@ -155,6 +155,17 @@ class OutcomeTest(Scratch):
                          {"id": rid, "status": "in_pr", "unchanged": True})
         self.assertEqual(len(self.told()), 1)
 
+    def test_a_final_outcome_cannot_re_point_an_ask_at_another_pull_request(self):
+        rid = self.person()
+        requests.outcome(rid, "in_pr", "opened it", pr=12)
+        with self.assertRaises(hand.Refused) as caught:
+            requests.outcome(rid, "failed", "closed unmerged", pr=13)
+        self.assertEqual(caught.exception.detail.get("rule"), "in_pr")
+        self.assertEqual((self.row(rid)["status"], self.row(rid)["pr"]), ("in_pr", 12))
+        # Naming no number keeps the recorded one, and the same number is fine.
+        requests.outcome(rid, "failed", "closed unmerged", pr=12)
+        self.assertEqual((self.row(rid)["status"], self.row(rid)["pr"]), ("failed", 12))
+
     def test_the_beats_asks_come_back_as_a_hand_result(self):
         out = requests.self_note({"text": "a shorter morning post"})
         requests.outcome(out["request"], "needs_person", "it touches bin/, which is frozen")
