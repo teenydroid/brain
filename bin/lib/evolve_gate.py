@@ -837,15 +837,26 @@ def check_hands(copy: Path, changes: list[Change], base_tree: set[str],
     """Rules 7 and 8, the hand half: a new hand has no test that parses, or
     breaks the hand contract (one JSON object on stdout, exit 0/1/2), or has
     no row in AGENTS.md's hands table as of BASE; the hands' unit tests
-    fail. The probe and the tests run candidate code, so they run in bwrap
-    or not at all: without a sandbox they are skipped and reported, never
-    run unsandboxed. The row check reads the table as data and runs no
-    candidate code, so it sits in the static half below."""
+    fail. A launcher added to a library that already exists on BASE counts
+    for the row check too: CI's test_every_hand_has_a_row wants a row for
+    every launcher, however the library got there. The probe and the tests
+    run candidate code, so they run in bwrap or not at all: without a
+    sandbox they are skipped and reported, never run unsandboxed. The row
+    check reads the table as data and runs no candidate code, so it sits in
+    the static half below."""
     refused: list[Refusal] = []
     skipped: list[dict] = []
     hands, tested = _names_in_diff(changes)
     new = [name for name in hands if not _hand_exists_at_base(base_tree, name)]
-    if not new and not tested:
+    # A launcher added to a library that already exists at BASE is not a
+    # new hand, but it still gains a row in CI's test_every_hand_has_a_row:
+    # check the row for every newly added launcher, not only new hands. A
+    # candidate that adds no launcher stays exempt.
+    new_launchers = [name for name in hands
+                     if f"hands/{name}" not in base_tree
+                     and (copy / "hands" / name).is_file()
+                     and not (copy / "hands" / name).is_symlink()]
+    if not new and not tested and not new_launchers:
         return refused, skipped
 
     # Rule 7, the static half: every new hand has a test that parses, and a
@@ -853,7 +864,8 @@ def check_hands(copy: Path, changes: list[Change], base_tree: set[str],
     # adds a hand passes the gate and then fails test_every_hand_has_a_row
     # in CI). A candidate may not edit AGENTS.md, so only a row already on
     # main counts; a library-only hand (no launcher file) has no row to
-    # miss, and the test does not cover it either.
+    # miss, and the test does not cover it either. A launcher added to a
+    # library already on BASE is checked for its row the same way.
     for name in new:
         test = _test_file(copy, name)
         if test is None:
@@ -867,6 +879,15 @@ def check_hands(copy: Path, changes: list[Change], base_tree: set[str],
         if entry.is_file() and not entry.is_symlink() and name not in base_hand_rows:
             refused.append(Refusal(RULE_HAND,
                                    f"new hand {name} has no row in AGENTS.md's hands table"))
+
+    # The row check above only covers new hands. A launcher added to a
+    # library that already exists on BASE is not a new hand, but it still
+    # gains a row in CI — check those names too, and only those names.
+    for name in new_launchers:
+        if name in new or name in base_hand_rows:
+            continue
+        refused.append(Refusal(RULE_HAND,
+                               f"hand {name} gains a launcher with no row in AGENTS.md's hands table"))
 
     # Rules 7 (probe) and 8 (tests): candidate code, bwrap or nothing.
     if sandbox != "bwrap":

@@ -736,7 +736,9 @@ matching; over 400 changed lines, or over 60 in SOUL.md and CONTEXT.md; a
 new hand has no test that parses, or breaks the hand contract (one JSON
 object on stdout, exit 0, 1 or 2), or has no row in AGENTS.md's hands table
 (the table is read from the base, as data, and a candidate may not edit
-AGENTS.md, so only a row already on main counts); the hands' unit tests or shellcheck fail.
+AGENTS.md, so only a row already on main counts; a launcher added to a
+library that already exists on main counts as a new hand for this check);
+the hands' unit tests or shellcheck fail.
 
 It never writes to the candidate checkout (the dynamic checks run on a
 throwaway copy), never needs the network or a running core, reads the base
