@@ -1,6 +1,10 @@
 """The daily show-what-i-made post (issue #739): its playbook loads, its
 cron job is seeded as one enabled bin/act run, and its slot sits at least
-five hours from the gm and the evening post."""
+five hours from the gm and the evening post.
+
+Issue #764: it runs first in the UTC day now (00:30Z), ahead of the gm and
+the evening, so it gets an original slot and the day's one link slot before
+anything else can spend them."""
 
 from __future__ import annotations
 
@@ -67,7 +71,7 @@ class ShowMadeTest(unittest.TestCase):
 
     def test_show_made_does_not_hide_a_failed_gm_or_evening_from_their_catch_ups(self):
         """The catch-ups used to skip on any original made today, UTC. The
-        show-made post at 02:00Z is one, so it would have shut both. They skip
+        show-made post at 00:30Z is one, so it would have shut both. They skip
         only on their own format now (gm, bit), and show-made is neither."""
         self.assertIn("whose `format` is `gm`", (BRAIN / "playbooks" / "gm-catchup.md").read_text())
         self.assertIn("whose `format` is `bit`", (BRAIN / "playbooks" / "evening-catchup.md").read_text())
@@ -84,7 +88,7 @@ class ShowMadeTest(unittest.TestCase):
         job = next(j for j in jobs if j["name"] == "teeny.show-made")
         self.assertEqual(job["kind"], "shell")
         self.assertEqual(job["command"], "bin/act show-made")
-        self.assertEqual((job["expr"], job["tz"]), ("30 7 * * *", "Asia/Kolkata"))
+        self.assertEqual((job["expr"], job["tz"]), ("0 6 * * *", "Asia/Kolkata"))
         self.assertIs(job["enabled"], True)
         self.assertEqual((job["catch_up_secs"], job["make_up_secs"]), (0, 0))
         with open(BRAIN / "cron.toml", "rb") as fh:
@@ -103,10 +107,44 @@ class ShowMadeTest(unittest.TestCase):
             doc = tomllib.load(fh)
         jobs = doc["jobs"]
         show = _utc_fire_minutes(jobs["show-made"]["schedule"])
-        self.assertEqual(show, [2 * 60])
-        for other in ("gm", "evening", "gm-catchup", "evening-catchup"):
+        self.assertEqual(show, [30])
+        for other in ("gm", "evening", "gm-catchup"):
             gap = min(_circular_gap(s, o) for s in show for o in _utc_fire_minutes(jobs[other]["schedule"]))
             self.assertGreaterEqual(gap, MIN_GAP_MINUTES, other)
+
+    def test_the_evening_catch_up_can_shut_the_next_morning_s_show_made(self):
+        """#764: 00:30Z is the earliest slot the five-hour gap allows after
+        the 19:30Z evening post, but the evening-catchup (21:00Z) is only
+        3.5 hours before it. The catch-up fires only when the evening died,
+        so on such a morning `hands/x slot` refuses show-made and it skips:
+        the day loses its show post, and the catch-up's post that night is
+        the day's second original instead. That is the known cost of running
+        first; the gap still holds between every pair of posts that go out."""
+        with open(BRAIN / "cron.toml", "rb") as fh:
+            doc = tomllib.load(fh)
+        jobs = doc["jobs"]
+        show = _utc_fire_minutes(jobs["show-made"]["schedule"])
+        catch = _utc_fire_minutes(jobs["evening-catchup"]["schedule"])
+        self.assertEqual(catch, [21 * 60])
+        gap = min(_circular_gap(s, o) for s in show for o in catch)
+        self.assertLess(gap, MIN_GAP_MINUTES)
+        self.assertEqual(gap, 210)
+
+    def test_show_made_is_the_first_original_of_the_utc_day(self):
+        """#764: show-made fires before every other job that can post an
+        original on X, so the day's original slot and one link slot are its
+        to spend first. The gm is 13:00Z, the evening 19:30Z, and the two
+        catch-ups later still."""
+        with open(BRAIN / "cron.toml", "rb") as fh:
+            doc = tomllib.load(fh)
+        jobs = doc["jobs"]
+        show = _utc_fire_minutes(jobs["show-made"]["schedule"])
+        self.assertEqual(len(show), 1)
+        for other in ("gm", "evening", "gm-catchup", "evening-catchup"):
+            other_minutes = _utc_fire_minutes(jobs[other]["schedule"])
+            self.assertTrue(
+                all(show[0] < o for o in other_minutes), other)
+        self.assertEqual(show, [30])
 
 
 if __name__ == "__main__":

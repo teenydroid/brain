@@ -68,8 +68,9 @@ describe("the agents of native playbooks", () => {
     const gm = defs.find((d) => d.id === "pb-gm")!;
     expect(gm.maxIterations).toBe(nativeMaxToolCalls(gm.native!));
     // Two guard checks for its drafts, a picture and its upload: four helpers.
-    // Six inputs since #759 (the Moltbook material input is gone).
-    expect(gm.maxIterations).toBe(6 + 4 * 2 + 3 + 6);
+    // Seven inputs: six since #759 (no Moltbook material), plus today's show
+    // posts since #764.
+    expect(gm.maxIterations).toBe(7 + 4 * 2 + 3 + 6);
   });
 
   it("is built into the catalog and the Gateway config's agents when the checkout is known", () => {
