@@ -79,7 +79,7 @@ def choice(text: str, options: int) -> int | None:
 def count(conn: sqlite3.Connection, vote: Mapping[str, Any]) -> Json:
     """The tally of one vote, from the replies stored so far."""
     options = json.loads(vote["options"])
-    me = (hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid").lstrip("@").lower()
+    me = hand.x_handle().lower()
     ballots: dict[str, tuple[float, int]] = {}
     if _has(conn, "x_mentions"):
         rows = conn.execute(

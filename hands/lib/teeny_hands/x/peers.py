@@ -395,7 +395,7 @@ def trending(max_age_hours: float = TREND_MAX_AGE_HOURS, stories: int = TREND_ST
         out["trend_unavailable"] = board["unavailable"]
     conn = _db()
     since = hand.now() - max_age_hours * 3600.0
-    own = (hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid").lstrip("@").lower()
+    own = hand.x_handle().lower()
     _, quoted_handles = _quoted_recently(conn) if skip_quoted else (set(), set())
     found: list[Json] = []
     seen: set[str] = set()

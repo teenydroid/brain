@@ -24,6 +24,8 @@ import time
 from pathlib import Path
 from typing import Any, Mapping
 
+from .. import hand
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS x_profile (
     handle      TEXT PRIMARY KEY,
@@ -77,7 +79,7 @@ def check(state_db: Path, settings: Mapping[str, str], now: float | None = None)
     keys = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_TOKEN_SECRET")
     if not all(settings.get(k) for k in keys):
         return "ok", "no X keys set: no account to check"
-    handle = (settings.get("X_BOT_USERNAME") or "teenydroid").lstrip("@").lower()
+    handle = hand.x_handle(settings).lower()
     operator_text = settings.get(OPERATOR) or ""
     match = _HANDLE.match(operator_text.strip())
     operator = match.group(1) if match else None

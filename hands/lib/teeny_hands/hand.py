@@ -124,6 +124,21 @@ def setting(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
+#: My X handle when X_BOT_USERNAME is unset. It stays teenydroid until the
+#: account itself is renamed to @tinyterminal_ (#793): then this one line
+#: moves, together with X_BOT_USERNAME on the box.
+DEFAULT_X_HANDLE = "teenydroid"
+
+
+def x_handle(settings: Mapping[str, str] | None = None) -> str:
+    """My own X handle, without the @: X_BOT_USERNAME, or DEFAULT_X_HANDLE.
+    Read from secrets/teeny.env, or from `settings` when a caller already
+    holds its own (bin/doctor's, a job's environment). Case is kept: a
+    caller that compares handles lowers it."""
+    value = (settings.get("X_BOT_USERNAME") if settings is not None else setting("X_BOT_USERNAME")) or ""
+    return value.strip().lstrip("@") or DEFAULT_X_HANDLE
+
+
 def require(name: str) -> str:
     value = setting(name)
     if not value:
