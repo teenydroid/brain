@@ -25,6 +25,7 @@ import { ensureOtelPlugin, otelFromEnv, spawnOpenclaw, type OtelSetting } from "
 import { openclawVersion } from "./gateway/cli.js";
 import { METER_PORT, startMeter } from "./gateway/meter.js";
 import { buildCaptchaPluginConfig } from "./browser/captcha.js";
+import { buildCamoufoxPluginConfig } from "./browser/camoufox.js";
 import { pacArg, parseUpstream, proxyDomains, spineSecret, startBrowserProxy } from "./browser/proxy.js";
 import { ensureGatewayToken, gatewayTokenFile, openclawEnv, openclawPassthrough, passthroughCommand } from "./gateway/passthrough.js";
 import { GatewaySupervisor, type SpawnFn } from "./gateway/supervisor.js";
@@ -194,6 +195,7 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
   const cortexDir = cortexPluginIfPresent(join(paths.root, "core", "plugins", "teeny-cortexdb"));
   const lanesDir = guardrailsIfPresent(join(paths.root, "core", "plugins", "teeny-lanes"));
   const captchaDir = guardrailsIfPresent(join(paths.root, "core", "plugins", "teeny-captcha"));
+  const camoufoxDir = guardrailsIfPresent(join(paths.root, "core", "plugins", "teeny-camoufox"));
   /** The PAC flag once the browser proxy listens (browser/proxy.ts); until then, and without it, Chrome goes direct. */
   let browserProxyArg: string | undefined;
   let closeBrowserProxy: (() => Promise<void>) | undefined;
@@ -240,6 +242,11 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
     // tools go to agents only with the guardrails there to judge them.
     const cortexConfig = cortexDir ? buildCortexPluginConfig({ defs: catalog.definitions(), stateDir: paths.stateDir, secretsDir: paths.secretsDir, env }) : undefined;
     const memoryTools = cortexConfig !== undefined && guardrails !== undefined;
+    const captchaConfig = captchaDir ? buildCaptchaPluginConfig({ defs: catalog.definitions(), env, openclawDir: paths.openclawDir, credential: (p) => store.credential(p) }) : undefined;
+    // The operator's second browser (browser/camoufox.ts), only where the image installed Camoufox.
+    const camoufoxConfig = camoufoxDir
+      ? buildCamoufoxPluginConfig({ defs: catalog.definitions(), env, root: paths.root, stateDir: paths.stateDir, openclawDir: paths.openclawDir, proxyUrl: spineSecret(paths.secretsDir, "BROWSER_PROXY_URL"), ...(captchaConfig ? { captcha: captchaConfig } : {}) })
+      : undefined;
     // Shell agents get exec only once the plugin is proven loaded in this Gateway (supervisor gate); `applied`
     // is the proven shape, so that opening exec later is never mistaken for a change that needs a restart.
     const build = (proven: boolean): Record<string, unknown> => buildGatewayConfig({
@@ -263,9 +270,8 @@ async function startCoreInner(env: Env, opts: StartOptions): Promise<RunningCore
           }
         : {}),
       ...(cortexDir && cortexConfig ? { cortex: { path: cortexDir, config: cortexConfig } } : {}),
-      ...(captchaDir
-        ? { captcha: { path: captchaDir, config: buildCaptchaPluginConfig({ defs: catalog.definitions(), env, openclawDir: paths.openclawDir, credential: (p) => store.credential(p) }) } }
-        : {}),
+      ...(captchaDir && captchaConfig ? { captcha: { path: captchaDir, config: captchaConfig } } : {}),
+      ...(camoufoxDir && camoufoxConfig ? { camoufox: { path: camoufoxDir, config: camoufoxConfig } } : {}),
       ...(browserProxyArg ? { browserExtraArgs: [browserProxyArg] } : {}),
       ...(lanesDir && lanes.length > 0 ? { lanes: { path: lanesDir, config: { ...lanesPluginConfig(lanes, PROVIDER_ID, paths.stateDir) } } } : {}),
       ...(findChrome(env) ? { chromePath: findChrome(env) as string } : {}),

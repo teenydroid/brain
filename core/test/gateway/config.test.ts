@@ -339,6 +339,34 @@ describe("generated OpenClaw config: the captcha plugin and the browser proxy", 
   });
 });
 
+describe("generated OpenClaw config: the camoufox plugin", () => {
+  const camoufox = {
+    path: join(REPO, "core", "plugins", "teeny-camoufox"),
+    config: { agents: ["operator"], python: "/opt/camoufox/bin/python", profileDir: "/srv/state/camoufox/profile", denyFile: "/srv/deploy/browser-deny.txt", headless: true, proxyFile: "/srv/state/openclaw/camoufox-proxy", picturesKeep: 24, captcha: { enabled: true, provider: "surplus", model: "jev-1.14", keyFile: "/srv/state/openclaw/captcha.key", maxAttempts: 3 } },
+  };
+
+  it("is allowed and loaded from its path, and is absent unless asked", () => {
+    expect(buildGatewayConfig(input()).plugins).not.toHaveProperty("entries.teeny-camoufox");
+    const cfg = buildGatewayConfig(input({ camoufox })) as Cfg;
+    expect(cfg.plugins.allow).toContain("teeny-camoufox");
+    expect(cfg.plugins.load.paths).toEqual([camoufox.path]);
+    expect(cfg.plugins.entries["teeny-camoufox"]).toEqual({ enabled: true, config: camoufox.config });
+  });
+
+  it("passes `openclaw config validate` with the real plugin's manifest", { timeout: 90_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-validate-camoufox-"));
+    const file = join(dir, "openclaw.json");
+    writeFileSync(file, JSON.stringify(buildGatewayConfig(input({ camoufox }))));
+    const { cmd, args } = openclawCommand({});
+    const out = execFileSync(cmd, [...args, "config", "validate"], {
+      env: { PATH: process.env.PATH ?? "", HOME: dir, OPENCLAW_STATE_DIR: dir, OPENCLAW_CONFIG_PATH: file },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    expect(out).toMatch(/Config valid/);
+  });
+});
+
 describe("generated OpenClaw config: the browser can start in the container", () => {
   it("launches Chromium without its own sandbox, which needs user namespaces Docker refuses", () => {
     // Regression: without noSandbox every launch in the spine container died with "No usable sandbox!".

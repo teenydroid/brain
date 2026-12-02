@@ -367,3 +367,22 @@ describe("the captcha tool's fence", () => {
     expect(blocked(await solve(f, "worker"))).toMatch(/only the browser operator/);
   });
 });
+
+describe("the camoufox tool's fence", () => {
+  const use = (f: ReturnType<typeof makeFixture>, agent: string, params: Record<string, unknown>) =>
+    f.guard.beforeToolCall({ toolName: "camoufox", params }, { agentId: agent, sessionKey: "m", runId: `m-${Math.random()}` });
+
+  it("only the operator, and an open is judged against the deny list first", async () => {
+    const f = makeFixture();
+    expect(blocked(await use(f, "operator", { action: "open", url: "https://huggingface.co/join" }))).toBeUndefined();
+    expect(blocked(await use(f, "operator", { action: "snapshot" }))).toBeUndefined();
+    expect(blocked(await use(f, "operator", { action: "open", url: "https://x.com/home" }))).toMatch(/deny list/);
+    expect(blocked(await use(f, "operator", { action: "open", url: "http://example.org/" }))).toMatch(/https pages only/);
+    for (const agent of ["mind", "worker", "babysitter", "evolver"]) expect(blocked(await use(f, agent, { action: "snapshot" })), agent).toMatch(/no camoufox tool|holds no tools/);
+  });
+
+  it("refuses an agent that holds camoufox without the operator's browser and keychain", async () => {
+    const f = makeFixture({ defs: (defs) => defs.map((d) => (d.id === "worker" ? { ...d, tools: [...d.tools, "camoufox"] } : d)) });
+    expect(blocked(await use(f, "worker", { action: "snapshot" }))).toMatch(/only the browser operator/);
+  });
+});

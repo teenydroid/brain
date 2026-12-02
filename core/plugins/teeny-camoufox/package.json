@@ -1,0 +1,10 @@
+{
+  "name": "teeny-camoufox",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Teeny's Camoufox browser for the browser operator (a local plugin, never published).",
+  "openclaw": {
+    "extensions": ["./index.ts"]
+  }
+}
