@@ -29,6 +29,9 @@ sys.path.insert(0, str(HERE.parents[1] / "hands" / "lib"))
 
 SIZES = ("S", "M", "L")
 MIN_ITEMS, MAX_ITEMS = 1, 5
+# Frozen items a cycle may file: only a person lands them, so more than this a day only
+# piles up (#781). brain/cycle/synthesize.md asks for the same; this holds it in code.
+MAX_FROZEN = 2
 LABELS = {
     "evolve:cycle": ("0e8a16", "Filed by my daily evolve cycle"),
     "evolve:frozen": ("b60205", "Needs a frozen path: a person lands it"),
@@ -386,8 +389,15 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
     if not dry_run and (keep or scorecard):
         ensure_labels(gh, repo, [label_cycle])
         ensure_milestone(gh, repo, f"cycle-{cycle}")
+    # What an interrupted run filed is already open, so it keeps its place even
+    # if a check that reads newer records refuses its item now.
+    frozen_kept = sum(1 for r in adopted.values() if r.get("frozen"))
     for item in keep:
         frozen = bool(item.get("frozen")) or touches_frozen(item["files"], root)
+        if frozen and item["title"] not in adopted and frozen_kept >= MAX_FROZEN:
+            problems.append(f"a frozen item past the first {MAX_FROZEN} was not filed: {item['title']}")
+            continue
+        frozen_kept += int(frozen and item["title"] not in adopted)
         labels = ["evolve:cycle", label_cycle, "help wanted"]
         if frozen:
             labels.append("evolve:frozen")
