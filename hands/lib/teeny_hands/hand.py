@@ -160,9 +160,11 @@ class HandKeys:
 def load_hand_keys(path: Path | None = None) -> HandKeys:
     """Reads and checks the allowlist: `[keys] names` (keys not named like
     one) and `[hands] <hand> = [keys]`, each granted name a key."""
-    import tomllib
-
     file = path or HAND_KEYS_FILE
+    try:
+        import tomllib
+    except ImportError:  # Python older than 3.11: no hand gets a key, and a hand that needs none still runs
+        return HandKeys(frozenset(), {}, f"{file.name} needs Python 3.11 (tomllib) to be read")
     try:
         data = tomllib.loads(file.read_text(encoding="utf-8"))
     except FileNotFoundError:
