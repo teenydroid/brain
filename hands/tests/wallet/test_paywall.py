@@ -165,6 +165,47 @@ class PaywallTest(Scratch):
         self.configure(X402_FACILITATOR_URL="http://facilitator.example")
         self.assertEqual(self.get(header())[0], 502)
 
+    def test_facilitator_url_rejects_loopback_prefix_userinfo_empty_host_and_control_chars(self):
+        from unittest import mock
+
+        bad_urls = [
+            "http://127.0.0.1.evil.example",
+            "http://127.0.0.1@evil.example",
+            "https://user:pass@facilitator.example",
+            "https://",
+            "https://facilitator.example?q=1",
+            "https://facilitator.example#frag",
+            "https://facilitator.example\tbad",
+        ]
+        real_urlopen = urllib.request.urlopen
+        facilitator_calls: list[str] = []
+
+        def guarded_urlopen(req, *args, **kwargs):
+            url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+            if not (url.endswith("/verify") or url.endswith("/settle")):
+                return real_urlopen(req, *args, **kwargs)
+            facilitator_calls.append(url)
+            raise urllib.error.URLError("blocked in test")
+
+        with mock.patch("urllib.request.urlopen", side_effect=guarded_urlopen):
+            for bad in bad_urls:
+                with self.subTest(url=bad):
+                    self.configure(X402_FACILITATOR_URL=bad)
+                    status, _, body = self.get(header())
+                    self.assertEqual(status, 502)
+                    self.assertIn("not an https URL", body["error"])
+        self.assertEqual(facilitator_calls, [])
+
+    def test_concurrent_replay_after_seen_check_returns_402_not_500(self):
+        from unittest import mock
+
+        self.assertEqual(self.get(header())[0], 200)
+        # Simulate a concurrent thread that passed _seen() before the winner committed _record().
+        with mock.patch.object(paywall, "_seen", return_value=False):
+            status, _, body = self.get(header())
+        self.assertEqual((status, body["error"]), (402, "that payment was already used"))
+        self.assertEqual(len(self.inflows()), 1)
+
     def test_the_service_answers_over_http(self):
         # A port the OS says is free, and a wait by the clock: on a loaded CI
         # runner the service took longer than 100 quick refusals to come up.
