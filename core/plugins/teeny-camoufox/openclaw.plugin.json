@@ -1,0 +1,45 @@
+{
+  "id": "teeny-camoufox",
+  "name": "Teeny Camoufox browser",
+  "description": "A hardened Firefox (Camoufox) for the browser operator, for sites that refuse OpenClaw's Chromium as a bot; the same fences as the operator's browser.",
+  "categories": ["tools"],
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": ["camoufox"]
+  },
+  "toolMetadata": {
+    "camoufox": { "optional": true }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["agents", "python", "profileDir", "denyFile", "headless", "picturesKeep"],
+    "properties": {
+      "agents": { "type": "array", "items": { "type": "string" } },
+      "python": { "type": "string" },
+      "profileDir": { "type": "string" },
+      "denyFile": { "type": "string" },
+      "headless": { "type": "boolean" },
+      "executablePath": { "type": "string" },
+      "geoipDb": { "type": "string" },
+      "proxyFile": { "type": "string" },
+      "keychainFill": { "type": "string" },
+      "picturesDir": { "type": "string" },
+      "picturesKeep": { "type": "integer", "minimum": 1, "maximum": 200 },
+      "captcha": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled", "provider", "model", "maxAttempts"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "provider": { "type": "string", "enum": ["surplus", "type_safe"] },
+          "model": { "type": "string" },
+          "keyFile": { "type": "string" },
+          "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 10 }
+        }
+      }
+    }
+  }
+}

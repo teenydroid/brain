@@ -372,6 +372,17 @@ export class Guardrails {
         const v = judgeUrl(live, this.policy.browserDenyFile);
         return v.ok ? undefined : refuse(`captcha: the tab is on a page the browser may not be on: ${v.reason ?? "refused"}`);
       }
+      case "camoufox": {
+        // teeny-camoufox is the operator's second browser. It judges every page itself (it alone knows where its
+        // tabs are) with this plugin's own code; the guard holds who may call it, and judges an open's URL first.
+        const b = agent.browser;
+        if (!b || !b.actions.includes("act") || b.actKinds.length === 0 || !b.keychain) return refuse("camoufox: only the browser operator has the second browser");
+        if (params.action === "open") {
+          const v = judgeUrl(params.url, this.policy.browserDenyFile);
+          if (!v.ok) return refuse(`camoufox: ${v.reason ?? "refused"}`);
+        }
+        return undefined;
+      }
       case "web_fetch":
       case "http_request": {
         const v = judgeAllowedFetch(params.url, this.policy.browserAllowFile);

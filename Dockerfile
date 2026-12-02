@@ -2,7 +2,8 @@
 #
 # The spine image: teeny-core (the TypeScript core, built here, which hosts the
 # OpenClaw Gateway its agent turns run on), Node 24, Chromium for the browser,
-# Digg's reader for hands/trend, and the tools bin/ needs. Teeny's scripts and
+# Camoufox for its second browser, Digg's reader for hands/trend, and the
+# tools bin/ needs. Teeny's scripts and
 # brain are not baked in; deploy/compose.yaml mounts the checkout at /srv/teeny,
 # so a job or cron.toml change is a pull and a restart, not a rebuild. The core
 # itself lives in /opt/teeny-core, because that mount hides /srv/teeny/core.
@@ -78,6 +79,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
  && ln -s /opt/ml/bin/hf /usr/local/bin/hf \
  && /opt/ml/bin/python -c "import torch, transformers, safetensors, tokenizers, numpy, huggingface_hub" \
  && /opt/ml/bin/hf version
+# Camoufox, the browser operator's second browser (core/plugins/teeny-camoufox):
+# a Firefox build that hides the tells some sites refuse as a bot (Hugging
+# Face's sign-up page refuses the Chromium above). A venv at /opt/camoufox with
+# every wheel pinned by hash in deploy/camoufox-requirements.txt, installed
+# binary-only; the browser itself, pinned by CAMOUFOX_BROWSER, with the fonts
+# its fingerprints need (most of its ~2.5 GB) and its GeoIP database, both
+# fetched at build time into /opt/camoufox/home and linked to fixed paths. The
+# GTK, D-Bus GLib, ALSA and X libraries are what Firefox links against even
+# headless. The core finds it by TEENY_CAMOUFOX_PYTHON and TEENY_CAMOUFOX_PATH
+# below; without them there is no camoufox tool.
+ARG CAMOUFOX_BROWSER=official/158.0.1-beta.41
+COPY deploy/camoufox-requirements.txt /tmp/camoufox-requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libgtk-3-0 libdbus-glib-1-2 libasound2 libx11-xcb1 libxtst6 \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/camoufox \
+ && /opt/camoufox/bin/pip install --no-cache-dir --require-hashes --only-binary :all: \
+      -r /tmp/camoufox-requirements.txt \
+ && rm /tmp/camoufox-requirements.txt \
+ && HOME=/opt/camoufox/home /opt/camoufox/bin/python -m camoufox fetch "${CAMOUFOX_BROWSER}" \
+ && ln -s "$(ls -d /opt/camoufox/home/.cache/camoufox/browsers/official/* | head -n1)" /opt/camoufox/browser \
+ && ln -s "$(ls /opt/camoufox/home/.cache/camoufox/geoip/mmdb/*.mmdb | head -n1)" /opt/camoufox/geoip.mmdb \
+ && chmod -R a+rX /opt/camoufox \
+ && test -x /opt/camoufox/browser/camoufox-bin && test -s /opt/camoufox/geoip.mmdb
 # git for whoever runs it in the container without the hands (an operator's
 # `exec`, a job's shell): the uid has no passwd entry and HOME is /tmp, so
 # without this `git commit` cannot work out who it is, and a checkout owned
@@ -98,7 +123,10 @@ ENV OPENHUMAN_CORE_BIN=/usr/local/bin/teeny-core \
     OPENHUMAN_DOCKER=1 \
     OPENHUMAN_CORE_HOST=127.0.0.1 \
     OPENHUMAN_CORE_PORT=7788 \
-    TEENY_CHROME_PATH=/usr/bin/chromium
+    TEENY_CHROME_PATH=/usr/bin/chromium \
+    TEENY_CAMOUFOX_PYTHON=/opt/camoufox/bin/python \
+    TEENY_CAMOUFOX_PATH=/opt/camoufox/browser/camoufox-bin \
+    TEENY_CAMOUFOX_GEOIP=/opt/camoufox/geoip.mmdb
 WORKDIR /srv/teeny
 # The core answers on loopback inside the container only; operators use
 # `docker compose exec spine bin/ask ...`.
