@@ -228,6 +228,12 @@ hands/tests/meme/test_templates.py
 hands/hf
 hands/lib/teeny_hands/hf/
 hands/tests/hf/
+# My fine-tunes on Tinker (hands/tinker): it holds TINKER_API_KEY and spends
+# money past the free tier, and my X hand (hands/lib/teeny_hands/x/publish.py)
+# imports its drafter, so frozen code would run whatever I put there.
+hands/tinker
+hands/lib/teeny_hands/tinker/
+hands/tests/tinker/
 # The link-safe writer into the agentic mind's home (bin/lib/mind_home.py
 # loads it): the broker, the tick and the request notes write through it.
 hands/lib/teeny_hands/mind_home.py
