@@ -488,9 +488,11 @@ person instead:
   the size, Moltbook code (still the operator's alone, refused whole), the
   one-off playbook dispatch, the stale copy, and the secret scan at the push;
 - a change that touches **the fence itself** is still refused whole
-  (`fence`): `evals/frozen.txt`, `bin/lib/frozen.py`, `DIRECTIVE.md`,
-  `docs/governance.md`, `.github/` and `secrets/` (`frozen.FENCE`, hard-coded
-  in `bin/lib/frozen.py`, not read from the list it protects);
+  (`fence`): `evals/`, `bin/lib/frozen.py`, `DIRECTIVE.md`,
+  `docs/governance.md`, `.github/`, `secrets/`, the code that holds my caps
+  and the code that decides what merges (named one by one in docs/evolve.md,
+  "The frozen route"; `frozen.FENCE`, hard-coded in `bin/lib/frozen.py`, not
+  read from the list it protects);
 - `MIND_FROZEN_PRS_PER_DAY` (default 1, `0` off, at most 3) caps the drafts
   a UTC day, counted in `state/broker/frozen-prs-opened.json`, apart from
   `MIND_PRS_PER_DAY`, which must still be on and not spent. Spent or off,

@@ -92,8 +92,8 @@ FROZEN_FIX = ("This is a fix, not a feature, and it needs frozen code ({paths}),
               "the fix and its test in your clone anyway and send it with teeny pr: a change whose only refusal is "
               "frozen paths opens as a draft pull request from teeny/frozen-<branch>, labelled needs-operator, for "
               "the operator to review and merge (MIND_FROZEN_PRS_PER_DAY, one a day). Keep it to the fix; touch "
-              "nothing in the fence (evals/frozen.txt, bin/lib/frozen.py, DIRECTIVE.md, docs/governance.md, "
-              ".github/, secrets/) and no Moltbook code, or it is refused whole.")
+              "nothing in the fence (evals/, DIRECTIVE.md, docs/governance.md, .github/, secrets/, the code that holds "
+              "your caps or decides what merges: FENCE in bin/lib/frozen.py) and no Moltbook code, or it is refused whole.")
 MAX_TRIED = 5
 _HAND = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 #: Moltbook's code: the hand, its package, their tests, the box's tool, the
