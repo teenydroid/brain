@@ -125,10 +125,15 @@ class IntakeTest(unittest.TestCase):
         names = [i["name"] for i in gm["inputs"]]
         # The gap and the day's cap first, then my record (never the news, below).
         self.assertEqual(names[0], "slot")
-        self.assertTrue({"lately", "material", "accounts", "firsts"} <= set(names), names)
+        self.assertTrue({"lately", "accounts", "firsts"} <= set(names), names)
         text = (BRAIN / "playbooks" / "gm.md").read_text()
         self.assertIn('"format": "gm"', text)
         self.assertNotIn("receipt", text.lower())
+        # Issue #759: the 2026-11-30 evening run died in preflight compaction,
+        # and the material input was the bloat, so the gm reads no Moltbook
+        # material either.
+        self.assertNotIn("material", names)
+        self.assertIn("never Moltbook material", text)
 
     def test_the_evening_original_is_a_second_slot_clear_of_the_gm(self):
         """Issue #709: a second original a day, in the evening. It is a slot of
@@ -190,6 +195,7 @@ class IntakeTest(unittest.TestCase):
         self.assertIn("posted", names)
         posted = next(i for i in again["inputs"] if i["name"] == "posted")
         self.assertTrue(posted["required"])  # a failed read must stop the run, not hide a gm that went out
+        self.assertNotIn("material", names)  # #759: the catch-up reads the same small inputs as the gm
         # The catch-up sits after the gm, and past its 5-hour gap only when the gm never landed.
         self.assertEqual(jobs["gm"]["tz"], catch["tz"])
         text = (BRAIN / "playbooks" / "gm-catchup.md").read_text()
@@ -302,6 +308,72 @@ class IntakeTest(unittest.TestCase):
         }
         self.assertGreater(act_fit.size(material), act_fit.size(inputs))
 
+    def test_the_gm_inputs_stay_under_budget_from_fixture_data(self):
+        """Issue #759: the evening run died with its inputs cut to fit the
+        61,440-byte prompt screen, and the gm carries the same uncapped
+        `material` input on the same native-run path. The gm's whole rendered
+        input set, from fixture data shaped like a heavy day, stays under one
+        bin/act share (20,000 bytes) in total, and nothing is cut. The
+        fixture pins sizes, not the hands' exact shapes."""
+        book = load("gm")
+        self.assertNotIn("material", [i["name"] for i in book["inputs"]])
+        inputs = {
+            # `slot`: the hand's answer on a day the gm went out (a short object).
+            "slot": {"ok": True, "posts_today": 1, "hours_since_last": 8},
+            # `lately`: the story desk's last 36 hours, six items.
+            "lately": {"items": [
+                {"title": "T" * 80, "summary": "S" * 400},
+                {"title": "T" * 80, "summary": "S" * 400},
+                {"title": "T" * 80, "summary": "S" * 400},
+                {"title": "T" * 80, "summary": "S" * 400},
+                {"title": "T" * 80, "summary": "S" * 400},
+                {"title": "T" * 80, "summary": "S" * 400},
+            ]},
+            # `github`: the day's activity, four merged items.
+            "github": {"prs": [
+                {"number": 759, "title": "T" * 100, "repo": "teenydroid/brain"},
+                {"number": 758, "title": "T" * 100, "repo": "teenydroid/brain"},
+                {"number": 757, "title": "T" * 100, "repo": "teenydroid/brain"},
+                {"number": 756, "title": "T" * 100, "repo": "teenydroid/brain"},
+            ]},
+            # `accounts`: the accounts opened, three rows.
+            "accounts": {"accounts": [
+                {"name": "A" * 40, "url": "https://example.com/" + "x" * 40},
+                {"name": "A" * 40, "url": "https://example.com/" + "x" * 40},
+                {"name": "A" * 40, "url": "https://example.com/" + "x" * 40},
+            ]},
+            # `firsts`: four firsts, two met.
+            "firsts": {"firsts": [
+                {"name": "F" * 60, "status": "met"},
+                {"name": "F" * 60, "status": "met"},
+                {"name": "F" * 60, "status": "open"},
+                {"name": "F" * 60, "status": "open"},
+            ]},
+            # `links`: today's one link post is still free.
+            "links": {"left": 1},
+        }
+        # The fixture covers every declared input, so adding one fails here
+        # until its sample is added.
+        self.assertEqual(set(inputs), {i["name"] for i in book["inputs"]})
+        fitted, cut = act_fit.fit(inputs, 20_000, 20_000)
+        self.assertEqual(cut, [])
+        self.assertLessEqual(act_fit.size(fitted), 20_000)
+        # What the dropped input used to bring: a heavy day of `hands/moltbook
+        # material`, at its own caps (40 journal lines of 200 chars, 12 exchanges
+        # of 300 chars: hands/lib/teeny_hands/moltbook/material.py). On its own
+        # it outweighs the whole remaining input set, which is why it had to go.
+        material = {
+            "days": 7,
+            "journal": ["J" * 200] * 40,
+            "exchanges": [{"who": "a", "said": "S" * 300}] * 12,
+            "moltbook": ["M" * 150] * 14,
+            "health": ["H" * 150] * 5,
+            "guard_holds": {"count": 3, "lines": ["G" * 150] * 6},
+            "merged_prs": ["P" * 120] * 5,
+            "notes": [],
+        }
+        self.assertGreater(act_fit.size(material), act_fit.size(inputs))
+
     def test_my_x_originals_are_my_record_told_insane_not_the_news(self):
         """2026-11-30: every gm read as a headline with a quip stapled on. My X
         originals now read my record (what happened, my merged rewrites, the
@@ -316,10 +388,12 @@ class IntakeTest(unittest.TestCase):
         none of them is never found."""
         news = {"heard", "hn-top", "builders"}
         record = {"lately", "material", "github", "accounts", "firsts"}
+        # Issue #759: the gm and its catch-up read no Moltbook material either.
         for name in ("gm", "gm-catchup"):
             names = {i["name"] for i in load(name)["inputs"]}
             self.assertFalse(names & news, (name, names))
-            self.assertTrue(record <= names, (name, names))
+            self.assertTrue(record - {"material"} <= names, (name, names))
+            self.assertNotIn("material", names, name)
         # Issue #740: the evening and its catch-up read no Moltbook material.
         for name in ("evening", "evening-catchup"):
             names = {i["name"] for i in load(name)["inputs"]}
