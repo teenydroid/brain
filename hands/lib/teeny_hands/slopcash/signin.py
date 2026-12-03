@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 import sys
 import time
+import unicodedata
 import urllib.parse
 from typing import Any, Mapping
 
@@ -65,9 +66,11 @@ class Session:
 
 def _shown(url: Any) -> str:
     """The authorization URL, only if it is a plain https link to show."""
-    if isinstance(url, str) and not any(c.isspace() or ord(c) < 32 for c in url):
+    if isinstance(url, str) and not any(c.isspace() or ord(c) < 32 or 0x7F <= ord(c) <= 0x9F or unicodedata.category(c) in ("Cf", "Zl", "Zp") for c in url):
         parts = urllib.parse.urlsplit(url)
-        if parts.scheme == "https" or (parts.scheme == "http" and (parts.hostname or "") in _LOCAL):
+        host = (parts.hostname or "").lower()
+        ok_scheme = parts.scheme == "https" or (parts.scheme == "http" and host in _LOCAL)
+        if ok_scheme and host and parts.username is None and parts.password is None:
             return url
     raise hand.HandError("slop.cash identity sent no usable sign-in link")
 
