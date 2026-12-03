@@ -50,22 +50,29 @@ describe("the plugin", () => {
     const runs = () => (existsSync(ran) ? readFileSync(ran, "utf8").split("\n").filter(Boolean).length : 0);
     const wake = { agentId: "mind", trigger: "cron", sessionKey: "agent:mind:cron:job:run:s1", runId: "r1" };
     expect(await build({ prompt: "You are awake." }, wake)).toEqual({ prependContext: "[since your last wake] two checks due" });
-    // the same run builds its prompt again: no block, and the digest is not run a second time
-    expect(await build({ prompt: "You are awake." }, wake)).toBeUndefined();
-    expect(await build({ prompt: "You are awake." }, { ...wake, runId: undefined })).toBeUndefined();
+    // The core ends each attempt with agent_end, then retries with the same run id: the 19:41 wake of 2026-12-03 had
+    // four of these, one at each overflow, and each retry got the block again. Now none does, and the digest runs once.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await end({ runId: "r1", success: false, error: "context pressure" }, wake);
+      expect(await build({ prompt: "You are awake." }, wake)).toBeUndefined();
+    }
     expect(runs()).toBe(1);
     expect(logs.join("\n")).toContain("wake block for mind already given this run");
-    // the next wake is another run in another session: its block, once
+    // the next wake is another run: its block, once
     const next = { agentId: "mind", trigger: "cron", sessionKey: "agent:mind:cron:job:run:s2", runId: "r2" };
     expect(await build({ prompt: "You are awake." }, next)).toEqual({ prependContext: "[since your last wake] two checks due" });
     expect(runs()).toBe(2);
-    // a session that persists gets its block again once its run has ended
+    // a session that persists: its next run (a new run id) gets its block again
     const chat = { agentId: "mind", sessionKey: "agent:mind:main", runId: "c1" };
     expect(await build({ prompt: "p" }, chat)).toEqual({ prependContext: "[since your last wake] two checks due" });
     expect(await build({ prompt: "p" }, chat)).toBeUndefined();
     await end({ runId: "c1", success: true }, chat);
     expect(await build({ prompt: "p" }, { ...chat, runId: "c2" })).toEqual({ prependContext: "[since your last wake] two checks due" });
     expect(runs()).toBe(4);
+    // no run id: the session stands in for it
+    const bare = { agentId: "mind", sessionKey: "agent:mind:cron:job:run:s3" };
+    expect(await build({ prompt: "p" }, bare)).toEqual({ prependContext: "[since your last wake] two checks due" });
+    expect(await build({ prompt: "p" }, bare)).toBeUndefined();
     // a build with no run or session id is unclear, so it is given the block
     expect(await build({ prompt: "p" }, { agentId: "mind" })).toEqual({ prependContext: "[since your last wake] two checks due" });
   });

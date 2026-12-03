@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { countMarks } from "../../plugins/teeny-guardrails/exec.js";
-import { Guardrails, HOURLY_WAKE_PROMPT, ownWakeOf, QUIET_WAKE_TOOL_CALLS, WAKE_TOOL_CALLS } from "../../plugins/teeny-guardrails/guard.js";
+import { Guardrails, HOURLY_WAKE_PROMPT, ownWakeOf, QUIET_WAKE_TOOL_CALLS, WAKE_BLOCK_HOLD_MS, WAKE_TOOL_CALLS } from "../../plugins/teeny-guardrails/guard.js";
 import { describe, expect, it } from "vitest";
 import { REPO } from "../helpers.js";
 import { blocked, link, makeFixture, rewritten } from "./fixture.js";
@@ -559,5 +559,23 @@ describe("a call repeated in a row", () => {
     const f = makeFixture();
     expect(f.agent("mind").repeatLimit).toBeUndefined();
     for (let i = 0; i < 10; i++) expect(blocked(await f.call("mind", "tool_search", { query: "x" }, { runId: "rep-4" }))).toBeUndefined();
+  });
+});
+
+describe("the wake block, once a run", () => {
+  it("holds a run across its attempts for WAKE_BLOCK_HOLD_MS, whatever agent_end says, and only for waking agents", () => {
+    let now = Date.parse("2026-12-03T19:41:53Z");
+    const f = makeFixture({ now: () => now });
+    const guard = new Guardrails({ ...f.policy, wakeContext: { agents: ["mind"], argv: ["/bin/true"], cwd: f.root, maxChars: 100, timeoutMs: 1000 } }, { now: () => now });
+    const run = { agentId: "mind", sessionKey: "agent:mind:cron:j:run:s", runId: "9d562ddc" };
+    expect(guard.firstBuild(run)).toBe(true);
+    guard.runEnded({ runId: "9d562ddc", success: false }, run);
+    now += 22 * 60 * 1000;
+    expect(guard.firstBuild(run)).toBe(false);
+    now += WAKE_BLOCK_HOLD_MS;
+    expect(guard.firstBuild(run)).toBe(true);
+    // an agent that is not given wake blocks always counts as first
+    expect(guard.firstBuild({ agentId: "worker", runId: "w" })).toBe(true);
+    expect(guard.firstBuild({ agentId: "worker", runId: "w" })).toBe(true);
   });
 });
