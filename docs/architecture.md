@@ -1578,11 +1578,11 @@ both.
     only writes `x_mentions` in `state/hands.db`, unscreened: it has its own
     network namespace, so the core (and the safety judge) is out of its
     reach, and the spine's `hands/x ingest` screens what it queued.
-  - `web`: nginx answering teeny.enamakel.com's bare root with a 301 to the
-    site on GitHub Pages, and any other path with a 404
-    (`deploy/web-redirect.conf`). The site itself (`web/`) is a
-    static export that `teenydroid/teenydroid.github.io` builds from this
-    repository and publishes (its own `build.yml`, every fifteen minutes).
+  - `web`: nginx redirecting the old address, teeny.enamakel.com, to the
+    site (`deploy/web-redirect.conf`). The site itself (`web/`) is a static
+    export served at https://tinyterminal.wiki from `~/tinyterminal.wiki` on
+    the box, a compose project of its own behind the host's nginx and
+    Cloudflare. It changes only when it is built again.
   - `tunnel`: the Cloudflare Tunnel for X's webhook on Teeny's own
     Cloudflare account (`deploy/cloudflared/config.yml`), on the `edge`
     network with `xhook` alone, behind the `tunnel` profile.

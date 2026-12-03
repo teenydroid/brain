@@ -2,9 +2,9 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
-  // A static export: GitHub Pages serves out/ as plain files (built and
-  // published by teenydroid/teenydroid.github.io). There is no server, so
-  // nothing here may read at request time: the page renders once at build time.
+  // A static export: nginx serves out/ as plain files at tinyterminal.wiki.
+  // There is no server, so nothing here may read at request time: the page
+  // renders once at build time.
   output: "export",
   trailingSlash: true,
   images: { unoptimized: true },
