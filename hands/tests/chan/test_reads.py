@@ -30,6 +30,9 @@ class PlainTextTest(Scratch):
             "mail me at [address] please")
         self.assertEqual(reads.plain("write to a+b@sub.example.co.uk."),
                          "write to [address].")
+        self.assertEqual(
+            reads.plain("mail josé@example.com or jane@exämple.com please"),
+            "mail [address] or [address] please")
 
 
 class BoardFenceTest(Scratch):
