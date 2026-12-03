@@ -9,6 +9,7 @@ the way the shell would give it.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -198,6 +199,56 @@ class ChangedSinceTest(unittest.TestCase):
                 del os.environ["TEENY_CLI"]
             else:
                 os.environ["TEENY_CLI"] = old
+
+    def write_state(self, **over):
+        state = {"name": "dispatch-queue", "last_hash": "x", "last_seen": T0,
+                 "gap_seconds": 7200, "next_look_at": T1}
+        state.update(over)
+        Path(self.state_dir).mkdir(parents=True, exist_ok=True)
+        Path(self.state_dir, "dispatch-queue.json").write_text(json.dumps(state), encoding="utf-8")
+
+    def test_a_next_look_far_past_the_cap_is_due_not_hidden_work(self):
+        # a clock that went backwards, or an edited file, must not hide work
+        # for as long as the file says.
+        self.write_state(next_look_at="9999-12-31T00:00:00Z")
+        result = self.due("dispatch-queue", T1)
+        self.assertTrue(result["due"])
+        self.write_state(next_look_at="2026-12-04T13:00:00Z")  # 13h past T0: over the cap
+        self.assertTrue(self.due("dispatch-queue", T0)["due"])
+        self.write_state(next_look_at="2026-12-04T12:00:00Z")  # exactly the cap: still honoured
+        self.assertFalse(self.due("dispatch-queue", T0)["due"])
+
+    def test_a_gap_the_tool_could_not_have_written_is_corrupt_and_due(self):
+        for bad in ("Infinity", "100000000000000000000", "-5", "true", '"7200"', "43201", "7200.5"):
+            with self.subTest(gap=bad):
+                self.write_state()
+                path = Path(self.state_dir, "dispatch-queue.json")
+                path.write_text(path.read_text(encoding="utf-8").replace("7200", bad), encoding="utf-8")
+                self.assertTrue(self.due("dispatch-queue", T0)["due"])
+                again = self.check("dispatch-queue", QUEUE_SAME, T0)
+                self.assertEqual(again["result"], "changed")
+
+    def test_a_time_out_of_range_in_the_state_is_corrupt_and_due(self):
+        self.write_state(next_look_at="0001-01-01T00:00:00+05:00")
+        self.assertTrue(self.due("dispatch-queue", T0)["due"])
+
+    def test_huge_numbers_and_times_are_usage_errors_not_tracebacks(self):
+        code, _ = self.run_tool("dispatch-queue", "--now", "0001-01-01T00:00:00+05:00")
+        self.assertEqual(code, 1)
+        code, _ = self.run_tool("dispatch-queue", "--now", "9999-12-31T23:59:59Z", stdin_data=QUEUE_SAME)
+        self.assertEqual(code, 1)
+        code, _ = self.run_tool("stats", "--hours", "9" * 20, "--now", T0)
+        self.assertEqual(code, 1)
+        # a duration too large to hold is the cap, as 1d is
+        huge = self.check("dispatch-queue", QUEUE_SAME, T0, min_gap="9" * 400 + "d")
+        self.assertEqual(huge["next_look_at"], "2026-12-04T12:00:00Z")
+
+    def test_the_hash_does_not_depend_on_how_the_stream_is_chunked(self):
+        data = b"x" * ((1 << 20) + 5)
+        whole = hashlib.sha256(data).hexdigest()
+        self.assertEqual(changed_since.hash_stdin(io.BytesIO(data)), whole)
+        self.assertEqual(changed_since.hash_stdin(io.StringIO(data.decode())), whole)
+        self.assertEqual(changed_since.hash_stdin(io.BytesIO(b"")), hashlib.sha256(b"").hexdigest())
 
 
 if __name__ == "__main__":

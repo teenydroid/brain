@@ -56,11 +56,11 @@ def parse_time(text):
         return None
     try:
         dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.astimezone(datetime.timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=datetime.timezone.utc)
-    return dt.astimezone(datetime.timezone.utc)
 
 
 def fmt_time(dt):
@@ -86,7 +86,11 @@ def parse_duration(text):
         return None
     amount, unit = float(match.group(1)), match.group(2)
     seconds = amount * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[unit]
-    return min(datetime.timedelta(seconds=seconds), MAX_GAP)
+    try:
+        return min(datetime.timedelta(seconds=seconds), MAX_GAP)
+    except OverflowError:
+        # Too large for a timedelta at all: the cap is what it asks for.
+        return MAX_GAP
 
 
 def default_work_dir():
@@ -132,19 +136,27 @@ def load_state(path):
         return None
     if not isinstance(state, dict):
         return None
-    try:
-        if state.get("name") is None or state.get("last_hash") is None:
-            return None
-        parse_time(state.get("last_seen"))
-        int(state.get("gap_seconds"))
-        parse_time(state.get("next_look_at"))
-    except (TypeError, ValueError):
+    if state.get("name") is None or state.get("last_hash") is None:
+        return None
+    # A gap the tool could not have written (a float, a negative, past the
+    # 12 hour cap) means the file was edited or damaged: treat it as corrupt.
+    gap = state.get("gap_seconds")
+    if isinstance(gap, bool) or not isinstance(gap, int) or not 0 <= gap <= MAX_GAP.total_seconds():
         return None
     if parse_time(state.get("last_seen")) is None:
         return None
     if parse_time(state.get("next_look_at")) is None:
         return None
     return state
+
+
+def look_is_due(state, at):
+    """Is the next look due at `at`? A next_look_at more than the 12 hour
+    cap ahead cannot come from this tool (the clock went backwards, or the
+    file was edited), and honouring it would hide work for as long as it
+    says, so it counts as due."""
+    next_look = parse_time(state.get("next_look_at"))
+    return next_look is None or at >= next_look or next_look - at > MAX_GAP
 
 
 def save_state(path, state):
@@ -248,19 +260,20 @@ def fail(message):
     return 1
 
 
-def read_stdin(stdin):
-    """Read the check output as bytes. Tests pass a BytesIO or a
-    StringIO; the shell gives the real stdin."""
+def hash_stdin(stdin):
+    """sha256 of the check output, read in chunks so a huge output costs
+    no memory. Tests pass a BytesIO or a StringIO; the shell gives the
+    real stdin."""
     stream = sys.stdin if stdin is None else stdin
     if stdin is None and hasattr(stream, "buffer"):
-        data = stream.buffer.read()
-    else:
-        data = stream.read()
-    if data is None:
-        return b""
-    if isinstance(data, str):
-        return data.encode("utf-8")
-    return bytes(data)
+        stream = stream.buffer
+    digest = hashlib.sha256()
+    while True:
+        chunk = stream.read(1 << 20)
+        if not chunk:
+            break
+        digest.update(chunk.encode("utf-8") if isinstance(chunk, str) else bytes(chunk))
+    return digest.hexdigest()
 
 
 def resolve_paths(flags):
@@ -276,8 +289,7 @@ def resolve_paths(flags):
 def cmd_check(flags, name, min_gap, at, stdin):
     state_dir, log = resolve_paths(flags)
     path = state_path(state_dir, name)
-    data = read_stdin(stdin)
-    digest = hashlib.sha256(data).hexdigest()
+    digest = hash_stdin(stdin)
     with locked(path):
         state = load_state(path)
         if state is None:
@@ -285,8 +297,7 @@ def cmd_check(flags, name, min_gap, at, stdin):
             was_due = True
             gap = min_gap
         else:
-            next_look = parse_time(state.get("next_look_at"))
-            was_due = next_look is None or at >= next_look
+            was_due = look_is_due(state, at)
             changed = digest != state.get("last_hash")
             if changed:
                 gap = min_gap
@@ -316,9 +327,8 @@ def cmd_due(flags, name, at):
             due = True
             next_look_at = None
         else:
-            next_look = parse_time(state.get("next_look_at"))
-            due = next_look is None or at >= next_look
-            next_look_at = fmt_time(next_look)
+            due = look_is_due(state, at)
+            next_look_at = fmt_time(parse_time(state.get("next_look_at")))
         append_log(log, {"at": fmt_time(at), "name": name, "due": due, "changed": None})
     print(json.dumps({"name": name, "due": due, "next_look_at": next_look_at}, sort_keys=True))
     return 0
@@ -358,6 +368,13 @@ def cmd_stats(flags, pos, at):
 
 
 def main(argv=None, stdin=None):
+    try:
+        return _main(argv, stdin)
+    except OverflowError:
+        return fail("a time or duration is out of range")
+
+
+def _main(argv=None, stdin=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     flags, pos = split_flags(argv)
     if not pos:
