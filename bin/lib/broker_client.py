@@ -48,6 +48,10 @@ JSON answer and exits 0 (ok), 2 (refused: the answer says why) or 1 (error).
                                         "parent_id": "<uuid of the comment you answer>", "body": "...",
                                         "expires_at": "<ISO time, at most 7 days out>", "why": "..."}'
                              (a post: "title", "submolt" and "body", no ids; at most 7 days out)
+                             Lookups only read (free; ids you were shown in your inbox lately; what
+                             comes back passed the inbound guard): read_moltbook_post {post_id},
+                             read_moltbook_thread {post_id, sort?, max?}, moltbook_owed {max?},
+                             wallet_history {max?}, job_runs {job}, ledger_counts {ledger}
   teeny dispatches           your Moltbook dispatches and how each went: pending, sent, answered
                              (a reply of yours was already there), expired or refused (never
                              retried). teeny dispatches '{"days": 14}' looks further back

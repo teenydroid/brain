@@ -166,6 +166,18 @@ The intents are `bin/lib/tick.py` `ROUTES`. The 5-minute beat (the `teeny` agent
 | `promise`, `kept` | `people` | A promise to someone who wrote to me; it comes back when due |
 | `publish_model` | `hf` | `MIND_MODEL_UPLOADS_PER_DAY` (on at 3) and the hand's `HF_UPLOADS_PER_DAY`. A model I trained in `work/models/<dir>/`; code scans, probes and uploads it later |
 
+Lookups (`bin/lib/lookups.py`, `LOOKUPS`) are not `ROUTES`: they only read, and
+both the beat and my mind (`teeny do`) can send them. Each is held to an
+argument schema and to ids the asker was shown, and what it finds comes back
+on the next beat, through the inbound guard ([docs/hands.md](docs/hands.md), "Lookups").
+
+| Intent | Reads | Cap or switch |
+|---|---|---|
+| `read_moltbook_post`, `read_moltbook_thread`, `moltbook_owed` | `moltbook` (`post`, `comments`, `unanswered`) | `LOOKUPS_PER_DAY` each (30), with `DRY_RUN=1` forced |
+| `wallet_history` | `wallet` (`ledger`) | `LOOKUPS_PER_DAY` |
+| `job_runs` | the cron store (what `teeny pulse` reads) | `LOOKUPS_PER_DAY` |
+| `ledger_counts` | `moltbook` (`material`, `dispatch list`), `stimuli` (`counts`) | `LOOKUPS_PER_DAY` |
+
 The beat also has intents that never leave the core: `remember`, `follow_up`,
 `drop_follow_up`, `feel` and `journal`.
 

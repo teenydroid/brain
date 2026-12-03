@@ -85,6 +85,9 @@ SURFACES = (
     # A RentAHuman bounty Teeny posts, a message to the person it hired, and
     # what applicants and workers say back (hands/rent).
     "rentahuman",
+    # What a lookup brought back for its beat or its mind (bin/lib/lookups.py).
+    # Inbound only.
+    "tool",
 )
 
 DIRECTIONS = ("inbound", "outbound", "narrative", "article")
