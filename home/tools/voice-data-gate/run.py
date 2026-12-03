@@ -124,7 +124,7 @@ def main():
     ask.add_argument("--holdout-manifest")
     ask.add_argument("--log", default="work/voice-data-gate.jsonl")
     args = ask.parse_args()
-    if bool(args.holdout_data) != bool(args.holdout_manifest):
+    if (args.holdout_data is None) != (args.holdout_manifest is None):
         ask.error("--holdout-data and --holdout-manifest must be supplied together")
 
     report = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -134,7 +134,7 @@ def main():
         data = read(args.data, "dataset")
         report["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
         report.update(check(data, read(args.manifest, "manifest"), args.min_own))
-        if args.holdout_data:
+        if args.holdout_data is not None:
             holdout_data = read(args.holdout_data, "holdout dataset")
             holdout = check(holdout_data, read(args.holdout_manifest, "holdout manifest"), args.min_own)
             holdout["digest"] = "sha256:" + hashlib.sha256(holdout_data).hexdigest()
@@ -143,7 +143,7 @@ def main():
             report["pass"] = report["pass"] and holdout["pass"]
         code = 0 if report["pass"] else 1
     except Unreadable as exc:
-        report["error"] = str(exc)
+        report.update({"pass": False, "error": str(exc)})
     # The log comes first: a pass that left no row is not a pass.
     try:
         with open(args.log, "a", encoding="utf-8") as log:

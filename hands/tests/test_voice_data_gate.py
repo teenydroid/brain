@@ -151,6 +151,26 @@ class VoiceDataGateTest(unittest.TestCase):
             self.assertEqual((proc.returncode, proc.stdout), (2, ""))
             self.assertIn("must be supplied together", proc.stderr)
 
+    def test_an_empty_holdout_path_is_not_skipped(self):
+        self.mix(85)
+        for args in (("--holdout-data", ""), ("--holdout-manifest", ""),
+                     ("--holdout-data", "", "--holdout-manifest", "")):
+            proc = subprocess.run([sys.executable, "-I", str(TOOL), "--data", "data.jsonl", "--manifest", "labels.json",
+                                   *args], cwd=self.home, capture_output=True, text=True, timeout=60)
+            self.assertEqual(proc.returncode, 2, args)
+            self.assertNotIn('"pass": true', proc.stdout)
+
+    def test_an_unreadable_holdout_never_leaves_pass_true(self):
+        self.mix(85)
+        (self.home / "bad.jsonl").write_text("not json\n")
+        (self.home / "labels.json").write_text(json.dumps({f"r{n}": "own" for n in range(100)}))
+        for args in (("--holdout-data", "missing.jsonl", "--holdout-manifest", "labels.json"),
+                     ("--holdout-data", "bad.jsonl", "--holdout-manifest", "labels.json")):
+            code, out = self.run_tool(*args)
+            self.assertEqual((code, out["pass"]), (2, False), args)
+            self.assertIn("error", out)
+            self.assertFalse(self.log()[-1]["pass"])
+
 
 class PromptTest(unittest.TestCase):
     def test_the_mind_needs_a_passing_report_before_a_voice_run(self):
