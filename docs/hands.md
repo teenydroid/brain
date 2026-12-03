@@ -2218,6 +2218,9 @@ receipt, their answer to the decision and the first check in its goal, so that r
 A person who goes on themselves and finishes it (or finds they cannot)
 settles the row with `hands/tasks resolve ID --by-person --note "..."`, so the
 task ends and whoever queued it hears how.
+A person runs it: teeny-guardrails refuses `hands/tasks resolve` to every agent's shell
+(`OPERATOR_VERBS` in `core/plugins/teeny-guardrails/exec.ts`), so no agent can
+record that a person did something.
 The one stop the operator does not write is the desk's own: when a code
 never arrives (`_hand_over`), the desk records its one-line reason, which
 names the inbox and the wait but has no three fields or receipt, since no
