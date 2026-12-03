@@ -152,6 +152,69 @@ class PostQueueTest(unittest.TestCase):
         code, _ = self.run_tool("refused", "deadbeef", "--reason", "gap", "--now", T0)
         self.assertEqual(code, 1)
 
+    def test_voice_refusal_stays_needs_rewrite_at_three_refusals(self):
+        entry = self.add("notes/draft-v3.md", "5")
+        self.run_tool("refused", entry["id"], "--reason", "gap", "--now", T0)
+        self.run_tool("refused", entry["id"], "--reason", "gap", "--now", T1)
+        _, data = self.run_tool("refused", entry["id"], "--reason", "voice", "--now", T2)
+        self.assertEqual(data["entry"]["status"], "needs-rewrite")
+        _, stats = self.run_tool("stats")
+        self.assertEqual(stats["needs_rewrite"], 1)
+
+    def test_refused_only_works_on_a_queued_entry(self):
+        entry = self.add("notes/draft-nq.md", "5")
+        self.run_tool("refused", entry["id"], "--reason", "voice", "--now", T0)
+        code, _ = self.run_tool("refused", entry["id"], "--reason", "gap", "--now", T1)
+        self.assertEqual(code, 1)
+
+    def test_expired_entries_are_closed_and_their_ref_can_be_queued_again(self):
+        entry = self.add("notes/draft-exp.md", "5", expiry=T1)
+        _, data = self.run_tool("next", "--now", T2)
+        self.assertIsNone(data["entry"])
+        _, stats = self.run_tool("stats")
+        self.assertEqual(stats["expired"], 1)
+        code, again = self.run_tool("add", "notes/draft-exp.md", "5", "--now", T2)
+        self.assertEqual(code, 0)
+        self.assertFalse(again["already_queued"])
+        self.assertNotEqual(again["entry"]["id"], entry["id"])
+
+    def test_add_closes_an_expired_duplicate_without_a_next(self):
+        self.add("notes/draft-exp2.md", "5", expiry=T1)
+        _, again = self.run_tool("add", "notes/draft-exp2.md", "5", "--now", T2)
+        self.assertFalse(again["already_queued"])
+
+    def test_two_runs_at_once_keep_every_entry(self):
+        import subprocess, sys
+        procs = [subprocess.Popen([sys.executable, str(TOOL), "--queue", self.queue,
+                                   "add", f"notes/d{i}.md"], stdout=subprocess.DEVNULL)
+                 for i in range(12)]
+        for p in procs:
+            self.assertEqual(p.wait(), 0)
+        _, stats = self.run_tool("stats")
+        self.assertEqual(stats["total"], 12)
+        self.assertEqual([f for f in Path(self.queue).parent.iterdir()
+                          if f.name.endswith(".tmp")], [])
+
+    def test_default_queue_path_is_the_homes_work_folder_with_the_box(self):
+        import os
+        old = os.environ.get("TEENY_CLI")
+        os.environ["TEENY_CLI"] = "/h/bin/teeny"
+        try:
+            self.assertEqual(post_queue.default_queue_path(), "/h/work/post-queue.jsonl")
+        finally:
+            if old is None:
+                del os.environ["TEENY_CLI"]
+            else:
+                os.environ["TEENY_CLI"] = old
+
+    def test_the_mind_prompt_names_a_command_its_shell_can_run(self):
+        # The mind's home has bin/teeny only, not bin/box: it runs a tool from
+        # its copy of the repo, as the voice-data-gate skill does.
+        text = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
+        self.assertIn("python3 -I repo/home/tools/post-queue/run.py next", text)
+        self.assertNotIn("bin/box post-queue", text)
+        self.assertIn("voice-data-gate", text)
+
 
 if __name__ == "__main__":
     unittest.main()

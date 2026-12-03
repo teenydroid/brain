@@ -8,11 +8,11 @@ guard, posting rules and caps.
 ## Use
 
 ```sh
-bin/box post-queue add <ref> [priority] [expiry]
-bin/box post-queue next
-bin/box post-queue refused <id> gap|cap|voice|other
-bin/box post-queue sent <id>
-bin/box post-queue stats
+python3 -I repo/home/tools/post-queue/run.py add <ref> [priority] [expiry]
+python3 -I repo/home/tools/post-queue/run.py next
+python3 -I repo/home/tools/post-queue/run.py refused <id> gap|cap|voice|other
+python3 -I repo/home/tools/post-queue/run.py sent <id>
+python3 -I repo/home/tools/post-queue/run.py stats
 ```
 
 Standalone, the same commands take flags (`--now <time>`, `--reason <r>`,
@@ -31,6 +31,11 @@ shell and the tests.
   hours; `voice` marks the entry needs-rewrite, never retried unchanged;
   `other` records the refusal without moving the retry time. Three
   refusals of any kind park the entry.
+- `next` and `add` mark a queued entry whose expiry has passed `expired`,
+  so its reference can be queued again. `refused` only works on a queued
+  entry, and a voice refusal stays needs-rewrite however many came before.
+- Each run takes a lock on the queue file and writes it by rename, so two
+  runs at once do not lose an entry.
 - `sent` closes an entry.
 - `stats` prints counts as JSON, including entries with more than 2
   refusals. `--since` limits the counts to entries added since that time.
