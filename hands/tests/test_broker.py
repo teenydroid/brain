@@ -2217,8 +2217,76 @@ class NotesAppendTest(BrokerCase):
 
     def test_help_names_the_append_verbs_and_the_snapshots(self):
         out = self.client("help").stdout
-        for text in ("teeny journal", "teeny note", "notes/.keep/"):
+        for text in ("teeny journal", "teeny note", "notes/.keep/", "teeny check"):
             self.assertIn(text, out)
+
+
+class ChecksTest(NotesAppendTest):
+    """`teeny check`: notes/CHECKS.md changed one line at a time, in place. `teeny note` could only append,
+    so on 2026-12-03 the file was 66 KB, one line 18,778 characters, and 34 of its 54 times unreadable."""
+
+    def checks(self):
+        return (self.notes / "CHECKS.md").read_text()
+
+    def run_check(self, body, code=0):
+        proc = self.client("check", json.dumps(body))
+        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_add_done_and_drop_each_change_one_line_and_the_digest_reads_the_result(self):
+        import datetime as dt
+        import sys
+        sys.path.insert(0, str(REPO / "bin" / "lib"))
+        import wake_digest as wd
+        (self.notes / "CHECKS.md").write_text("# CHECKS\n\nmy own words stay\n\n- pulse | every 6h | last 2026-11-23T18:00Z\n")
+        added = self.run_check({"add": {"name": "dispatch queue", "every": "6h"}})
+        self.assertEqual((added["added"], added["checks"]), ("- dispatch queue | every 6h | last never", 2))
+        now = dt.datetime.now(dt.timezone.utc).timestamp()
+        # a new check is due at once, and so is the old pulse
+        self.assertEqual(wd.due_checks(self.checks(), now), ["pulse", "dispatch queue"])
+        done = self.run_check({"name": "PULSE", "done": True})
+        self.assertRegex(done["done"], r"^- pulse \| every 6h \| last \d{4}-\d\d-\d\dT\d\d:\d\dZ$")
+        self.assertEqual(wd.due_checks(self.checks(), now), ["dispatch queue"])
+        self.run_check({"add": {"name": "star-farm re-sample", "every": "2 weeks"}})
+        self.run_check({"drop": "dispatch queue"})
+        text = self.checks()
+        self.assertIn("my own words stay", text)
+        self.assertNotIn("dispatch queue", text)
+        self.assertEqual([line for line in text.splitlines() if line.startswith("- ")],
+                         [done["done"], "- star-farm re-sample | every 2 weeks | last never"])
+        self.assertNotIn("###", text)
+
+    def test_a_duplicate_a_bad_interval_a_missing_name_and_a_full_list_are_refused_and_change_nothing(self):
+        self.run_check({"add": {"name": "pulse", "every": "every 6h"}})
+        before = self.checks()
+        self.assertIn("already has", self.run_check({"add": {"name": "Pulse", "every": "1h"}}, code=2)["reason"])
+        self.assertIn("`every` must", self.run_check({"add": {"name": "x", "every": "sometimes"}}, code=2)["reason"])
+        self.assertIn("no `|`", self.run_check({"add": {"name": "a | b", "every": "1h"}}, code=2)["reason"])
+        self.assertIn("add it first", self.run_check({"name": "nope", "done": True}, code=2)["reason"])
+        self.assertIn("no check named", self.run_check({"drop": "nope"}, code=2)["reason"])
+        self.assertIn("a check is", self.run_check({"name": "pulse"}, code=2)["reason"])
+        self.assertEqual(self.checks(), before)
+        # replace changes the interval and keeps the last time
+        self.run_check({"name": "pulse", "done": True})
+        last = self.checks().splitlines()[-1].rsplit("|", 1)[-1]
+        self.assertEqual(self.run_check({"add": {"name": "pulse", "every": "daily"}, "replace": True})["replaced"],
+                         f"- pulse | daily |{last}")
+        for i in range(29):
+            self.run_check({"add": {"name": f"c{i}", "every": "1d"}})
+        self.assertIn("holds 30 checks", self.run_check({"add": {"name": "one more", "every": "1d"}}, code=2)["reason"])
+
+    def test_note_refuses_checks_and_points_at_teeny_check(self):
+        answer = json.loads(self.client("note", json.dumps({"file": "CHECKS", "text": "pulse ok"})).stdout)
+        self.assertEqual(answer["status"], "refused")
+        self.assertIn("teeny check", answer["reason"])
+        self.assertFalse((self.notes / "CHECKS.md").exists())
+
+    def test_check_never_writes_through_a_link(self):
+        elsewhere = self.scratch / "elsewhere.md"
+        elsewhere.write_text("- pulse | every 6h | last never\n")
+        (self.notes / "CHECKS.md").symlink_to(elsewhere)
+        self.run_check({"name": "pulse", "done": True}, code=2)
+        self.assertEqual(elsewhere.read_text(), "- pulse | every 6h | last never\n")
 
 
 class NotesKeepTest(BrokerCase):
