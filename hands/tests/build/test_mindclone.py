@@ -25,6 +25,8 @@ from teeny_hands.gh import reads
 
 CHECKOUT = Path(__file__).resolve().parents[3]
 PR_URL = "https://github.com/tiny-terminal/brain/pull/9"
+#: Lines the fake repository tracks beside its few real files.
+TRACKED = 300_000
 #: Token-shaped, as the secret scan's GitHub rule reads one.
 LEAKED = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"
 
@@ -50,6 +52,9 @@ class MindScratch(Scratch):
             "brain/SOUL.md": "# soul\nsmall and kind\n",
             "bin/doctor": "#!/bin/sh\necho doctor\n",
             ".gitignore": "__pycache__/\nnode_modules/\n",
+            # A repository about as long as the real one, so the gate's share
+            # (mindclone.MAX_CHANGE_PCT of its lines) is never the cap that bites.
+            "docs/long.md": "a line\n" * TRACKED,
         }, "the first brain")
         self.me()
         self.gh.route("POST", "/repos/tiny-terminal/brain/pulls", {"number": 9, "html_url": PR_URL}, status=201)
@@ -870,10 +875,10 @@ class UpdateTest(ReviseCase):
         self.edit({"brain/SOUL.md": "# soul\nagain\n"})
         real = mindclone._check_branch
 
-        def rewind_then_check(branch):
+        def rewind_then_check(branch, **kw):
             # an operator rewinds the branch after the mind's checks read it
             git("--git-dir", str(self.origin), "update-ref", f"refs/heads/{BRANCH}", main, first)
-            return real(branch)
+            return real(branch, **kw)
 
         with mock.patch.object(mindclone, "_check_branch", rewind_then_check):
             refused = self.update_refused()

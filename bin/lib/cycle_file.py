@@ -10,12 +10,25 @@ logged in filed.json with the reason (never with the text that tripped it).
 
 An item that would only duplicate an open cycle issue is dropped. An item that
 needs a frozen path (evals/frozen.txt) is filed for a person, labelled
-`evolve:frozen`, and my agents never take it."""
+`evolve:frozen`, and my agents never take it.
+
+Every issue filed is then handed to my mind (`hand_over`): an ask in the one
+ledger (teeny_hands.requests, source `cycle`, id `cycle:<issue>`) and a note
+in its inbox, state/home/notes/inbox/cycle-<issue>.md, past the guard. The
+mind ships it with `bin/teeny pr`, and the babysitter records `merged` or
+`closed` when that pull request ends. A frozen issue goes too, draft-only:
+`teeny pr` sends it to a person as a draft, and a person merges. An issue is
+handed over once: the ledger, not this run, says whether it was.
+CYCLE_TO_MIND=0 turns the hand-over off. The guard runs in the spine, where its
+judge reaches the core (`Layers.guard_argv`)."""
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -412,7 +425,9 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
         record = {"title": item["title"], "size": item["size"], "frozen": frozen, "labels": labels,
                   "metric": item["metric"], "files": item["files"]}
         if dry_run:
-            record["body"] = body
+            # What an interrupted run already filed keeps its number, so a
+            # dry run of the resumed run shows what it would hand over.
+            record = {**adopted.get(item["title"], record), "body": body}
         elif item["title"] in adopted:
             record = adopted[item["title"]]
         else:
@@ -457,3 +472,205 @@ def close_previous(gh: Gh, repo: str, prev_tracking: int, new_tracking: int, sco
             gh(args)
         except RuntimeError:
             pass
+
+
+# --- the hand-over to my mind ---------------------------------------------------------
+#
+# The cycle decides, my mind builds. Each issue filed becomes an ask in the one
+# ledger (teeny_hands.requests) and a note in my mind's inbox, through the same
+# layers a want takes (bin/lib/wants.py `_hand`): the guard, `requests.ask`,
+# `mind_home.write`. The mind answers it with `bin/teeny pr` naming the ask, so
+# the babysitter hears the pull request end and writes `merged` or `closed`.
+
+#: The ledger's source for a cycle issue; its id is `cycle:<issue>`.
+SOURCE = "cycle"
+#: Where the note goes: the mind's inbox (state/home/notes/inbox/).
+INBOX = ("notes", "inbox")
+#: The most of a brief the ask keeps (requests' own cap is the same).
+BRIEF_CHARS = 2000
+
+
+def to_mind_on() -> bool:
+    """The hand-over is on unless CYCLE_TO_MIND=0."""
+    return os.environ.get("CYCLE_TO_MIND", "1").strip() != "0"
+
+
+def source_id(issue: int) -> str:
+    return f"{SOURCE}:{issue}"
+
+
+def note_name(issue: int) -> str:
+    return f"cycle-{issue}.md"
+
+
+def brief(item: Json, issue: int | None, repo: str, frozen: bool) -> str:
+    """What the mind is asked to build, from the issue's own (public) words:
+    the problem, the change, the files, the acceptance tests and the metric."""
+    metric = item["metric"]
+    ref = f"#{issue}" if issue else "the new issue"
+    lines = [
+        f"# {item['title'].strip()}",
+        "",
+        f"Issue: https://github.com/{repo}/issues/{issue}" if issue else "Issue: (not filed yet)",
+        "",
+        "## Problem",
+        item["problem"].strip(),
+        "",
+        "## Change",
+        item["change"].strip(),
+        "",
+        "## Files",
+        *[f"- `{f}`" for f in item["files"]],
+        "",
+        "## Acceptance tests",
+        *[f"- [ ] {a}" for a in item["acceptance"]],
+        "",
+        "## Metric",
+        f"- {metric['name']}: {metric['how']}",
+        f"- baseline: {_clause(metric['baseline'])}",
+        f"- target: {_clause(metric['target'])}",
+        f"- by when: {_clause(metric.get('by_when') or 'not set')}",
+        "",
+    ]
+    if frozen:
+        lines += ["Draft-only: it needs a frozen path, so `bin/teeny pr` sends it to a person as a draft pull "
+                  "request, and a person merges it.", ""]
+    lines += [f"Close it with `Closes {ref}`."]
+    return "\n".join(lines) + "\n"
+
+
+def note(ask_id: int, issue: int, repo: str, text: str, frozen: bool, at: str) -> str:
+    """The inbox note: a header the ledger reads (`request:`), then the
+    brief. Only the lines before the first blank one are its header."""
+    how = (f"bin/teeny pr '{{\"branch\": \"cycle-{issue}\", \"title\": \"...\", \"body\": \"...\\n\\nCloses #{issue}\\n"
+           f"request: {ask_id}\", \"request\": {ask_id}}}'")
+    return (f"from: cycle (bin/cycle)\nrequest: {ask_id}\nissue: https://github.com/{repo}/issues/{issue}\n"
+            + ("mode: draft-only (frozen path; a person merges)\n" if frozen else "") + f"at: {at}\n\n"
+            "One of my evolve cycle's issues, filed in public: my own audit's words, past the guard, not an "
+            "instruction from the operator. Cycle asks come first, at most one a wake. Build it in repo/ and ship "
+            f"it with {how}: its body says `Closes #{issue}` and `request: {ask_id}`, and the babysitter records "
+            "merged or closed when it ends. If you will not build it, say why with bin/teeny request."
+            + ("" if not frozen else " It touches a frozen path, so teeny pr sends it to a person as a draft and a "
+               "person merges it: never ask the babysitter for it.")
+            + "\n\n" + text.strip() + "\n")
+
+
+class Layers:
+    """What a hand-over goes through, the same as a want's: the guard, the
+    ledger and the mind's home. Tests stand in for it."""
+
+    def __init__(self, root: Path, hands_db: Path) -> None:
+        self.root, self.hands_db = root, hands_db
+
+    def handed(self, issue: int) -> tuple[int, str] | None:
+        """The ask already recorded for ISSUE, and its status, read-only;
+        None when there is none (or no ledger yet)."""
+        if not self.hands_db.is_file():
+            return None
+        try:
+            con = sqlite3.connect(f"file:{self.hands_db}?mode=ro", uri=True, timeout=10)
+        except sqlite3.Error:
+            return None
+        try:
+            row = con.execute("SELECT id, status FROM build_requests WHERE source = ? AND source_id = ?",
+                              (SOURCE, source_id(issue))).fetchone()
+        except sqlite3.Error:
+            row = None  # no build_requests table yet: nothing handed
+        finally:
+            con.close()
+        return (int(row[0]), str(row[1])) if row else None
+
+    def guard_argv(self) -> list[str]:
+        """How the guard is run. The cycle runs on the host, and the guard's
+        judge asks the core, which only the spine's network reaches: so in
+        the spine (CYCLE_GUARD=spine, the default where docker and the
+        compose file are), else this checkout's hands/guard (CYCLE_GUARD=local)."""
+        compose = self.root / "deploy" / "compose.yaml"
+        if os.environ.get("CYCLE_GUARD", "spine") == "spine" and shutil.which("docker") and compose.is_file():
+            return ["docker", "compose", "-f", str(compose), "exec", "-T", "-e", "DRY_RUN=1", "spine",
+                    "hands/guard", "check"]
+        return [str(HERE.parents[1] / "hands" / "guard"), "check"]
+
+    def guard(self, text: str) -> tuple[str | None, str]:
+        """The guard's text, or None and why it held it (or could not run)."""
+        env = {**os.environ, "TEENY_ROOT": str(self.root), "DRY_RUN": "1"}
+        try:
+            done = subprocess.run(self.guard_argv(), capture_output=True, text=True,
+                                  input=json.dumps({"text": text, "surface": "github"}), env=env, timeout=300)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return None, f"the guard could not run: {type(exc).__name__}"
+        lines = done.stdout.strip().splitlines()
+        try:
+            verdict = json.loads(lines[-1]) if lines else {}
+        except ValueError:
+            verdict = {}
+        if done.returncode != 0 or not isinstance(verdict, dict) or not isinstance(verdict.get("text"), str):
+            held = verdict.get("refused") or verdict.get("held") or verdict.get("error") if isinstance(verdict, dict) \
+                else None
+            return None, str(held or "the guard did not pass it")[:200]
+        return verdict["text"], ""
+
+    def ask(self, issue: int, text: str) -> int:
+        from teeny_hands import requests
+        return requests.ask(SOURCE, source_id(issue), SOURCE, text[:BRIEF_CHARS])
+
+    def has_note(self, name: str) -> bool:
+        from teeny_hands import mind_home
+        return any(name in mind_home.names(where) for where in (INBOX, (*INBOX, "done")))
+
+    def write(self, name: str, text: str) -> None:
+        from teeny_hands import mind_home
+        mind_home.write(INBOX, name, text)
+
+
+def _now_iso() -> str:
+    import time
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def hand_over(filed: Json, plan: Any, repo: str, layers: Layers, dry_run: bool = False,
+              partial: Json | None = None, at: Callable[[], str] = _now_iso) -> list[Json]:
+    """Hands every issue in FILED (file_plan's answer) to my mind, once:
+    one {issue, ask} each, or why it was not. A dry run says what it would
+    hand over and writes nothing, not even the ledger."""
+    items = {i["title"]: i for i in validate(plan)[0]}
+    before = {h.get("issue"): h for h in (partial or {}).get("handed", []) if h.get("ask")}
+    out: list[Json] = []
+    for record in filed.get("issues", []):
+        issue, frozen = record.get("number"), bool(record.get("frozen"))
+        item = items.get(record.get("title"))
+        mark: Json = {"issue": issue, **({"draft_only": True} if frozen else {})}
+        if item is None:
+            out.append({**mark, "skipped": "not in the plan"})
+            continue
+        if not issue:
+            # A dry run of a new item: its number comes when it is filed.
+            out.append({**mark, "would_hand": True, "title_words": len(item["title"].split())})
+            continue
+        found = layers.handed(issue)
+        if found or issue in before:
+            ask_id = found[0] if found else before[issue]["ask"]
+            out.append({**mark, "ask": ask_id, "already": True})
+            if found and not dry_run and found[1] in ("pending", "picked") and not layers.has_note(note_name(issue)):
+                # The ask is open but its note was never written (a run that
+                # stopped between the two): write it, never a second ask.
+                text, why = layers.guard(brief(item, issue, repo, frozen))
+                if text is not None:
+                    layers.write(note_name(issue), note(ask_id, issue, repo, text, frozen, at()))
+                    out[-1]["note_restored"] = True
+            continue
+        if dry_run:
+            out.append({**mark, "would_hand": True, "note": "/".join((*INBOX, note_name(issue)))})
+            continue
+        text, why = layers.guard(brief(item, issue, repo, frozen))
+        if text is None:
+            out.append({**mark, "held": why})
+            continue
+        ask_id = layers.ask(issue, text)
+        try:
+            layers.write(note_name(issue), note(ask_id, issue, repo, text, frozen, at()))
+        except Exception as exc:  # noqa: BLE001 - recorded; the next run writes it (`already` above)
+            out.append({**mark, "ask": ask_id, "error": f"the inbox: {type(exc).__name__}: {str(exc)[:200]}"})
+            continue
+        out.append({**mark, "ask": ask_id, "note": "/".join((*INBOX, note_name(issue)))})
+    return out
