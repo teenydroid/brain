@@ -37,6 +37,10 @@ export const METERED_SERVICE_NAME = "teeny-metered";
 export const OTEL_PLUGIN_ID = "diagnostics-otel";
 
 /** Plugins nothing of Teeny's needs; belt and braces over the allowlist. */
+/** How long after a model call OpenClaw may prune again: short enough that every call in a tool loop can. */
+export const CONTEXT_PRUNING_TTL = "1s";
+/** What a cleared tool result reads as, so the agent knows the output is gone, not empty. */
+export const CONTEXT_PRUNING_PLACEHOLDER = "[Old tool result cleared to save room. Run the command again if you still need it.]";
 const DENIED_PLUGINS = ["telegram", "x", "imap", "a2a", "bonjour", "admin-http-rpc", "session-share", "openclaw-id-access", "device-pair"];
 
 export interface AgentEntry {
@@ -346,6 +350,11 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
                   // cap"): contextTokens folds a thread at the trigger instead of at the window.
                   ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}),
                   contextTokens: m.contextWindow ? Math.min(m.contextWindow, input.compactionTriggerTokens) : input.compactionTriggerTokens,
+                  // schema: models.providers.*.models[].compat.supportsPromptCacheKey. It is what makes an
+                  // openai-completions model eligible for contextPruning below (docs/concepts/session-pruning.md,
+                  // "For a custom OpenAI-compatible provider"). The key it adds costs nothing: the meter
+                  // (gateway/meter.ts) already replaces every request's prompt_cache_key with its own.
+                  compat: { supportsPromptCacheKey: true },
                 })),
               },
             },
@@ -368,6 +377,18 @@ export function buildGatewayConfig(input: GatewayConfigInput): Record<string, un
         timeoutSeconds: input.agentTimeoutSecs,
         // schema: agents.defaults.compaction.{enabled,mode,keepRecentTokens}
         compaction: { enabled: true, mode: "default", keepRecentTokens: input.keepRecentTokens },
+        // schema: agents.defaults.contextPruning.{mode,ttl,hardClear} (docs/concepts/session-pruning.md).
+        // Old tool output is what fills a long wake: on 2026-12-03, 27 of 42 mind wakes passed the 75k
+        // budget and folded, up to four times each, almost all of it file and command output read once.
+        // Pruning works inside a turn, before every model call: past 30% of the window it trims each tool
+        // result older than the last three assistant turns to its first and last 1,500 characters, and
+        // past 50% it clears the oldest to the placeholder. The 1s ttl opens a round before every call
+        // (the gate counts from the last call's start); the transcript keeps every original.
+        contextPruning: {
+          mode: "cache-ttl",
+          ttl: CONTEXT_PRUNING_TTL,
+          hardClear: { enabled: true, placeholder: CONTEXT_PRUNING_PLACEHOLDER },
+        },
       },
       // schema: agents.entries.<id>
       entries: guardedEntries(input.agents, input.guardrailsPath !== undefined && input.guardrailsProven === true),
