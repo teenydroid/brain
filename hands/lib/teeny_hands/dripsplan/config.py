@@ -24,7 +24,7 @@ import sys
 
 MAX_ENTRIES = 200
 TOTAL_WEIGHT = 100
-_SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
+_SLUG = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/(?!\.{1,2}$)[\w.-]+$")
 _ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _INT = re.compile(r"^[+-]?\d+$")
 
