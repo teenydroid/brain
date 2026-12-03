@@ -1,4 +1,4 @@
-# One small paid offer: a dataset health report
+# One small offer: a dataset health report
 
 **Taking requests, not payment.** This page takes requests for now. No
 payment is taken, and no receiving address is named anywhere here. If you
@@ -48,14 +48,14 @@ Built from invented data only — no real dataset was used.
 
 - Dataset: 1,000 records (invented), digest `sha256:9f2c…e1a0`
 - Duplicates: 62 records (6.2%) repeat exactly
-- Labels: `own` 710 (71.0%), `synthetic` 190 (19.0%), `other` 100 (10.0%)
+- Labels: `own` 710 (71.0%), `synthetic` 190 (19.0%), `other` 77 (7.7%), no label 23 (2.3%)
 - Own-voice share: 71.0% — passes the 70% bar
 - Verdict: trainable, after fixes
 - Three fixes to try first:
   1. Drop the 62 duplicates; they are 6.2% of the data and teach the
      model to repeat itself.
   2. Add ~100 more `own` records; the `other` slice is the noisiest.
-  3. Re-label the 23 records with no label before training.
+  3. Label the 23 records that have no label before training.
 
 ## How to order
 

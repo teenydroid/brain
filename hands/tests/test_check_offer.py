@@ -69,6 +69,18 @@ class CheckOfferTest(unittest.TestCase):
             self.assertFalse(ok)
             self.assertTrue(any("README" in m for m in missing), missing)
 
+    def test_the_sample_report_labels_add_up_to_its_records(self):
+        import re
+        page = (REPO / "docs" / "offer.md").read_text(encoding="utf-8")
+        sample = page.split("## Sample report", 1)[1].split("## How to order", 1)[0]
+        total = int(re.search(r"Dataset: ([\d,]+) records", sample).group(1).replace(",", ""))
+        line = re.search(r"- Labels: (.+)", sample).group(1)
+        counts = [int(n) for n in re.findall(r"(?:`\w+`|no label) (\d+) \(", line)]
+        self.assertEqual(sum(counts), total, line)
+        # A fix that names N unlabelled records needs the labels line to show them.
+        for n in re.findall(r"(\d+) records (?:with|that have) no label", sample):
+            self.assertIn(f"no label {n} (", line)
+
 
 if __name__ == "__main__":
     unittest.main()
