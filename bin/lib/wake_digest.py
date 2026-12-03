@@ -38,6 +38,9 @@ bin/lib/reply_pass.py puts the answer in front of each mind turn:
   run history, read with a short timeout; never the mind's own wakes);
 - my goals whose deadline is a day away or has passed while they are still
   open (`goals` in hands.db).
+- the hand fixes its workarounds stand in for (teeny_hands.workarounds)
+  still not merged after 7 days. A person's to land, so they are listed on
+  every wake, quiet or not, and never make a wake busy on their own.
 
 Beside what changed, and never counted as a change, it carries a read-only
 extract of brain/MEMORY.md, the page the dream rewrites twice a day: its
@@ -142,6 +145,7 @@ class Digest:
     stale_asks: list[str] = field(default_factory=list)
     settled_asks: list[str] = field(default_factory=list)
     reopened: list[str] = field(default_factory=list)
+    workaround_asks: list[str] = field(default_factory=list)
     outbox: list[str] = field(default_factory=list)
     own_wake: str | None = None
     wakes_due: list[str] = field(default_factory=list)
@@ -492,6 +496,12 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
         stale, settled = [], []
     reopened = list(reopened or [])
     try:
+        from teeny_hands import workarounds
+        owed_fixes = workarounds.digest_lines()
+    except Exception as exc:  # noqa: BLE001
+        print(f"wake-digest: workarounds: {exc}", file=sys.stderr)
+        owed_fixes = []
+    try:
         if str(Path(__file__).resolve().parent) not in sys.path:
             sys.path.insert(0, str(Path(__file__).resolve().parent))
         import outbox as outbox_lib  # noqa: PLC0415
@@ -531,6 +541,7 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
     digest = Digest(kind=kind, since=since, quiet_streak=streak, new_notes=new_notes, due_checks=due,
                     unblocked=unblocked, soonest_until=soonest, pr_activity=activity, owed=owed,
                     unreadable=unreadable, stale_asks=stale, settled_asks=settled, reopened=reopened,
+                    workaround_asks=owed_fixes,
                     outbox=unanswered,
                     own_wake=mine, wakes_due=wakes_due, cron_failed=cron_failed, goals=goals, memory=held)
     # The wake told to start a project starts the count again, or every quiet
@@ -639,6 +650,7 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
             lines.append(_listed(OUTBOX_LABEL, d.outbox, shown))
         if d.goals:
             lines.append(_listed("goal deadlines (no change since your last wake)", d.goals, shown))
+        lines += _owed_fixes(d, shown)
         if d.quiet_streak >= PROJECT_EVERY:
             lines.append(f"Quiet wakes since your last project: {d.quiet_streak}. Your rule: the third starts a project. Pick one from "
                          "notes/PROJECTS.md and do a real piece of it.")
@@ -674,6 +686,7 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
             lines.append(_listed("goal deadlines (bin/teeny goals)", d.goals, shown))
         if d.unreadable:
             lines.append(_listed("there but not readable by code, look yourself", d.unreadable, shown))
+        lines += _owed_fixes(d, shown)
         if d.outbox:
             lines.append(_listed(OUTBOX_LABEL, d.outbox, shown))
         if d.soonest_until:
@@ -681,6 +694,13 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
         else:
             lines.append("Read only what is listed here.")
     return lines
+
+
+def _owed_fixes(d: Digest, shown: int) -> list[str]:
+    if not d.workaround_asks:
+        return []
+    return [_listed("hand fixes your workarounds stand in for, open 7+ days (a person's to land)", d.workaround_asks,
+                    shown)]
 
 
 def build(owed: int, reopened: list[str] | None = None, job: str | None = None) -> str:
