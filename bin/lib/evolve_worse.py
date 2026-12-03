@@ -45,6 +45,7 @@ Frozen with bin/: a candidate cannot change how it is judged.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Any, Iterable, Mapping
 
 import evolve_outcomes as eo
@@ -71,6 +72,22 @@ SENDS = {
     "telegram": (("telegram_sent", "at", ""),),
     "github": (("gh_actions", "at", ""),),
 }
+#: Each kind of write a hold names (its context's `post_kind`) on a surface,
+#: and the sends of that kind: a share of holds is compared kind by kind,
+#: since kinds differ in how often they carry what the guard holds (a pull
+#: request body links far more than a comment), and a lane that starts
+#: writing one kind more moves the pooled share without anyone writing
+#: worse (g24c1: the mind's pull requests began in the week after it merged).
+KINDS = {
+    "github": {"pr": (("gh_actions", "at", "verb = 'open-pr'"),),
+               "issue": (("gh_actions", "at", "verb = 'open-issue'"),),
+               "comment": (("gh_actions", "at", "verb IN ('comment', 'reply-thread')"),)},
+    "moltbook": {"post": (("moltbook_posts", "at", "status != 'verification_failed'"),),
+                 "comment": (("moltbook_comments", "at", "status != 'verification_failed'"),)},
+    "x": {"post": (("x_posts", "created_at", "kind IN ('post', 'quote')"),),
+          "reply": (("x_posts", "created_at", "kind = 'reply'"),)},
+}
+
 #: A refused intent's sender, as a check names it.
 VERB, PLAYBOOK = "verb", "playbook"
 
@@ -131,18 +148,78 @@ class _Strict:
         return got
 
 
-def holds(db: eo._Db, check: Mapping[str, Any], since: float, until: float) -> int | None:
+def holds(db: eo._Db, check: Mapping[str, Any], since: float, until: float,
+          kind: str | None = None) -> int | None:
     """Teeny's own outbound guard holds CHECK takes (category, surface) in
-    [SINCE, UNTIL), as eo.count counts them; zero when no `guard_holds`
-    table exists yet, and None when a read fails."""
+    [SINCE, UNTIL), as eo.count counts them, of the one KIND of write when
+    given; zero when no `guard_holds` table exists yet, and None when a read
+    fails."""
     tables = _strict(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'guard_holds'")
     if tables is None:
         return None
     if not tables:
         return 0
     strict = _Strict(db)
-    n = sum(1 for r in eo.guard_hold_rows(strict, check, since, until) if not r["code_wrote"])  # type: ignore[arg-type]
+    n = sum(1 for r in eo.guard_hold_rows(strict, check, since, until)  # type: ignore[arg-type]
+            if not r["code_wrote"] and (kind is None or r.get("post_kind") == kind))
     return None if strict.failed else n
+
+
+def _count_sends(db: eo._Db, tables: Iterable[tuple[str, str, str]], present: set[str], since: float, until: float,
+                 strict_where: bool) -> int | None:
+    """The rows of TABLES in [SINCE, UNTIL); a table not PRESENT is zero.
+    A table's WHERE applies when every column it names exists, or, with
+    STRICT_WHERE (a kind's own filter), always: a kind's sends cannot be
+    told apart without it, so a missing column is a failed read."""
+    n = 0
+    for table, column, where in tables:
+        if table not in present:
+            continue
+        info = _strict(db, f"PRAGMA table_info({table})")
+        if not info:
+            return None  # a table that exists has columns: none is a failed read
+        cols = {str(r[1]) for r in info}
+        named = set(re.findall(r"\b([a-z_]+)\s*(?:!=|=|IN\b)", where))
+        extra = f" AND {where}" if where and (strict_where or named <= cols) else ""
+        rows = _strict(db, f"SELECT count(*) FROM {table} WHERE {column} >= ? AND {column} < ?{extra}",
+                       (since, until))
+        if not rows:
+            return None
+        n += int(rows[0][0])
+    return n
+
+
+def _present(db: eo._Db) -> set[str] | None:
+    tables = _strict(db, "SELECT name FROM sqlite_master WHERE type = 'table'")
+    return None if tables is None else {str(r[0]) for r in tables}
+
+
+def kind_shares(check: Mapping[str, Any], src: eo.Sources, since: float,
+                until: float) -> dict[str, tuple[int, int]] | None:
+    """{kind: (holds, sends + holds)} of an outbound guard_holds CHECK in
+    [SINCE, UNTIL), one per kind of write KINDS knows on its surface; None
+    when the surface has none or a ledger cannot be read."""
+    surface = check.get("surface")
+    if check.get("kind") != "guard_holds" or check.get("hold_direction", "outbound") != "outbound" \
+            or surface not in KINDS:
+        return None
+    db = eo._Db(src.hands_db)
+    try:
+        if not db.ok:
+            return None
+        present = _present(db)
+        if present is None:
+            return None
+        out: dict[str, tuple[int, int]] = {}
+        for kind, tables in KINDS[surface].items():
+            got = holds(db, check, since, until, kind)
+            sent = _count_sends(db, tables, present, since, until, True)
+            if got is None or sent is None:
+                return None
+            out[kind] = (got, sent + got)
+        return out
+    finally:
+        db.close()
 
 
 def sends(db: eo._Db, surface: str | None, since: float, until: float) -> int | None:
@@ -153,25 +230,15 @@ def sends(db: eo._Db, surface: str | None, since: float, until: float) -> int | 
     surfaces = [surface] if surface else list(SENDS)
     if any(s not in SENDS for s in surfaces):
         return None
-    tables = _strict(db, "SELECT name FROM sqlite_master WHERE type = 'table'")
-    if tables is None:
+    present = _present(db)
+    if present is None:
         return None
-    present = {str(r[0]) for r in tables}
     n = 0
     for s in surfaces:
-        for table, column, where in SENDS[s]:
-            if table not in present:
-                continue
-            info = _strict(db, f"PRAGMA table_info({table})")
-            if not info:
-                return None  # a table that exists has columns: none is a failed read
-            cols = {str(r[1]) for r in info}
-            extra = f" AND {where}" if where and "status" in cols else ""
-            rows = _strict(db, f"SELECT count(*) FROM {table} WHERE {column} >= ? AND {column} < ?{extra}",
-                           (since, until))
-            if not rows:
-                return None
-            n += int(rows[0][0])
+        got = _count_sends(db, SENDS[s], present, since, until, False)
+        if got is None:
+            return None
+        n += got
     return n
 
 
@@ -245,6 +312,26 @@ def compare(check: Mapping[str, Any], src: eo.Sources, before: tuple[float, floa
         out["p"] = round(tail, 6)
     if got == "no-data":
         out["why"] = f"{a[1]} and {b[1]} of what it is a share of, too few to tell"
+    if got == "hurt":
+        ka, kb = kind_shares(check, src, *before), kind_shares(check, src, *after)
+        if ka is not None and kb is not None:
+            # Worse only where one kind of write got worse on its own: a
+            # pooled rise from more of a kind that is held more is a change
+            # in what was written, not in how.
+            by_kind: Json = {}
+            for kind in ka:
+                v, t = evolve_reach.verdict(direction, ka[kind], kb[kind], min_events, p)
+                by_kind[kind] = {"before": {"events": ka[kind][0], "of": ka[kind][1]},
+                                 "after": {"events": kb[kind][0], "of": kb[kind][1]}, "verdict": v,
+                                 **({"p": round(t, 6)} if t is not None else {})}
+            out["by_kind"] = by_kind
+            # Holds of a kind no send is counted for (a diary page, a
+            # hold with no kind) are left to the pooled share: the kinds
+            # speak for the rise only when they hold most of it.
+            known = 2 * sum(kb[k][0] for k in kb) >= b[0]
+            if known and not any(k["verdict"] == "hurt" for k in by_kind.values()):
+                out["worse"] = False
+                out["why"] = "no one kind of write got worse on its own: the pooled share moved with the mix"
     return out
 
 
@@ -332,3 +419,20 @@ def refusal_times(src: eo.Sources, since: float, until: float, rules: Iterable[s
 def refusal_check(by: str, name: str, rule: str) -> Json:
     """The `refusals` check of one group of `refusal_times`."""
     return {"kind": "refusals", "rule": rule, by: name, "direction": "fall"}
+
+
+def narrow(check: Mapping[str, Any], src: eo.Sources, since: float, until: float) -> tuple[Json, int | None]:
+    """A refusals CHECK that names its rule alone, narrowed to the one
+    sender (a beat's verb or a playbook) with the most of that rule's
+    refusals in [SINCE, UNTIL), and that sender's count; CHECK as it is,
+    and None, for any other check or when none were refused. The cause of a
+    rise is where its refusals came from (g16c3: 67 of its 69 `duplicate`
+    refusals were `upvote_moltbook`, Moltbook's code), never the beat's
+    code that every verb passes through."""
+    if check.get("kind") != "refusals" or check.get(VERB) or check.get(PLAYBOOK) or not check.get("rule"):
+        return dict(check), None
+    groups = refusal_times(src, since, until, [str(check["rule"])])
+    if not groups:
+        return dict(check), None
+    (by, name, rule), times = max(sorted(groups.items()), key=lambda kv: len(kv[1]))
+    return {**refusal_check(by, name, rule), "direction": check.get("direction") or "fall"}, len(times)

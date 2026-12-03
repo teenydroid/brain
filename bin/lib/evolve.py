@@ -3448,6 +3448,19 @@ def _cron_failure_runs(since: float) -> list[Json] | None:
                     "output": str(r.get("output") or "")[-2000:]} for r in rows), key=lambda r: r["at"])
 
 
+def _cron_start() -> float | None:
+    """When the cron store's oldest run on record finished (read-only), or
+    None when it cannot be read or holds none: before it the store knows
+    nothing, which is not the same as no failures (the core's store began
+    on 2026-11-27, when the jobs moved to it)."""
+    try:
+        times = [float(r["finished_ms"]) / 1000 for r in cron_store.runs()
+                 if isinstance(r.get("finished_ms"), (int, float))]
+    except cron_store.Unavailable:
+        return None
+    return min(times) if times else None
+
+
 def _cron_runs(names: tuple[str, ...], since: float, until: float) -> list[float] | None:
     """When each finished run, ok or not, of the cron job known by any of
     NAMES (its command, or its name) ended in [SINCE, UNTIL), read-only: a
@@ -8025,7 +8038,7 @@ def error_class(output: str) -> str:
 
 
 def cron_spike(counted: list[Json] | None, left: list[Json], reach: Reach, t0: float, end: float,
-               cfg: Config) -> Json | None:
+               cfg: Config, start: float | None = None) -> Json | None:
     """The cron-failure check: `spike` over the failures the change could
     have caused (sort_failures), with how many of each job fell in each
     window, the error classes, and the runs left out. A broad reach (a file
@@ -8033,11 +8046,18 @@ def cron_spike(counted: list[Json] | None, left: list[Json], reach: Reach, t0: f
     rise must still be a spike after the job with the most failures since
     the merge is left out of both windows (`spread`). A broadcast change that
     breaks things breaks many jobs; one job running away alone (g21c2:
-    bin/surplus-sweep) is that job's own trouble."""
+    bin/surplus-sweep) is that job's own trouble. START is when the store's
+    oldest run finished: a store that does not reach back over the week
+    before the merge has no baseline to rise from, so nothing spikes (g32c1
+    merged eight hours before the core's store began, and every failure
+    after it rose from an empty week)."""
     if counted is None:
         return None
     got = spike([r["at"] for r in counted], t0, end, cfg)
     assert got is not None
+    if start is not None and start > t0 - 7 * 86400:
+        got.update(spike=False, why=f"the cron store holds runs only since {iso(start)}, not the week before "
+                                    "the merge")
     sides = (("before", lambda t: t0 - 7 * 86400 <= t < t0), ("after", lambda t: t0 <= t < end))
     got["left_out"] = {side: {why: sum(1 for r in left if r["why"] == why and inside(r["at"]))
                               for why in ("boot", "infra", "unreached")} for side, inside in sides}
@@ -8157,16 +8177,23 @@ def worse_of(cfg: Config, entry: Mapping[str, Any], days: int, src: evolve_outco
     return got
 
 
+#: bin/spine's own words when the OpenClaw Gateway did not answer its boot
+#: wait in time (`boot_failed`): the Gateway's timeout, not a change's.
+#: g29c3's last-good boot of 2026-11-27 recorded the first of them.
+GATEWAY_WAIT = re.compile(r"the OpenClaw Gateway did not take (?:a cron_list in|cron within) \d+s")
+
+
 def boot_blame(cand: Mapping[str, Any], fallback: Mapping[str, Any]) -> tuple[bool, str]:
     """Whether a last-good boot after CAND's merge can be laid on CAND, and
     why. A boot the box or the provider failed (INFRA_ERROR in its reason: a
-    timeout, the core unreachable) is not the change's; nor is any boot after
-    a change of words a draft reads (a playbook, a prompt file: its reach is
-    narrower than every job), which the gate's doctor passed before it
-    merged. g29c3 (2026-11-27) was reverted on a Gateway timeout at boot and
-    g32c1 on a boot-log bug (#652), both changes of words."""
+    timeout, the core unreachable; or GATEWAY_WAIT, spine's Gateway wait
+    running out) is not the change's; nor is any boot after a change of
+    words a draft reads (a playbook, a prompt file: its reach is narrower
+    than every job), which the gate's doctor passed before it merged. g29c3
+    (2026-11-27, a skill) was reverted on a Gateway timeout at boot and g32c1
+    (SOUL.md) on a boot-log bug (#652)."""
     reason = str(fallback.get("reason") or "")
-    if INFRA_ERROR.search(reason):
+    if INFRA_ERROR.search(reason) or GATEWAY_WAIT.search(reason):
         return False, "the boot failed on the box or the provider, not on anything the change touched"
     reach = change_reach(cand)
     if not reach.every:
@@ -8175,7 +8202,8 @@ def boot_blame(cand: Mapping[str, Any], fallback: Mapping[str, Any]) -> tuple[bo
     return True, "the change touched code, or files no narrower reach is known for"
 
 
-def refusal_spikes(cfg: Config, reach: Reach, t0: float, end: float) -> list[Json]:
+def refusal_spikes(cfg: Config, reach: Reach, t0: float, end: float,
+                   earlier: tuple[str, float] | None = None) -> list[Json]:
     """The content refusals (evolve_findings.CONTENT_RULES) the change could
     have caused, by who sent the refused intent: a beat's verb when it
     reaches bin/tick, a playbook's when it reaches bin/act <playbook>. Each
@@ -8184,10 +8212,17 @@ def refusal_spikes(cfg: Config, reach: Reach, t0: float, end: float) -> list[Jso
     that playbook's actions (`per_intent`, evolve_worse.compare): a spike
     stands only when the share rose too. g16c3 (2026-11-18): 61
     upvote_moltbook duplicates in a day against 4 to 7, nearly all of a day
-    of upvotes the beat sent again."""
+    of upvotes the beat sent again.
+
+    EARLIER is (id, merged at) of the first other merge in the day before
+    this one: a spike already there between that merge and this one (in
+    count and in share alike) began before this change and is not laid on
+    it (`predates`). g17c4 merged four hours after g16c3, into g16c3's
+    duplicate upvotes, and was not their cause."""
     src = outcome_sources(cfg)
     week = t0 - 7 * 86400
-    groups = evolve_worse.refusal_times(src, week, end, evolve_findings.CONTENT_RULES)
+    start = min(week, earlier[1] - 7 * 86400) if earlier is not None else week
+    groups = evolve_worse.refusal_times(src, start, end, evolve_findings.CONTENT_RULES)
     out = []
     for (by, name, rule), times in groups.items():
         check = evolve_worse.refusal_check(by, name, rule)
@@ -8202,6 +8237,16 @@ def refusal_spikes(cfg: Config, reach: Reach, t0: float, end: float) -> list[Jso
                                         cfg["EVOLVE_WATCH_MIN_EVENTS"])
             rec["per_intent"] = rate
             rec["spike"] = rate.get("worse") is True
+        if rec["spike"] and earlier is not None:
+            first_id, first = earlier
+            already = spike(times, first, t0, cfg)
+            if already and already["spike"]:
+                before = evolve_worse.compare(check, src, (first - 7 * 86400, first), (first, t0),
+                                              cfg["EVOLVE_WATCH_P"], cfg["EVOLVE_WATCH_MIN_EVENTS"])
+                if before.get("worse") is True:
+                    rec["spike"] = False
+                    rec["predates"] = {"since": first_id, "after": already["after"],
+                                       "per_intent": {k: before.get(k) for k in ("before", "after", "p")}}
         out.append(rec)
     return sorted(out, key=lambda r: (not r["spike"], -r["after"], json.dumps(r["check"], sort_keys=True)))
 
@@ -8333,9 +8378,11 @@ def corroborated(entry: Mapping[str, Any], spans: Iterable[int], since: float) -
     return None
 
 
-def _hurt_evidence(cand: Mapping[str, Any], days: int) -> tuple[list[str], Json, Json]:
+def _hurt_evidence(cfg: Config, cand: Mapping[str, Any], days: int) -> tuple[list[str], Json, Json]:
     """(reasons, checks, evidence) of CAND's corroborated hurt at DAYS: the
-    revert's issue and the cause's evidence, counts only."""
+    revert's issue and the cause's evidence, counts only. A refusals check
+    that names its rule alone is narrowed, for the cause, to the sender
+    most of its refusals after the merge came from (evolve_worse.narrow)."""
     outcome = cand.get(evolve_outcomes.key(days)) or {}
     worse = outcome.get("worse") or {}
     described = evolve_outcomes.describe(cand["check"])
@@ -8347,8 +8394,15 @@ def _hurt_evidence(cand: Mapping[str, Any], days: int) -> tuple[list[str], Json,
                     "outcome": {k: outcome.get(k) for k in ("days", "verdict", "before", "after", "p", "window",
                                                            "overlaps", "check") if k in outcome},
                     "worse": dict(worse)}
-    evidence = {"check": dict(cand["check"]), "events": int(outcome.get("after") or 0), "days": days,
-                "said": f"{described} scored hurt at {days} days: {evolve_worse.said(worse)}"}
+    said = f"{described} scored hurt at {days} days: {evolve_worse.said(worse)}"
+    try:
+        check, most = evolve_worse.narrow(cand["check"], outcome_sources(cfg), t0, t0 + days * 86400)
+    except Exception:  # noqa: BLE001 - an unreadable run log leaves the check as it is
+        check, most = dict(cand["check"]), None
+    if most is not None:
+        said += f"; {most} of them from {_who(check)}"
+        checks["narrowed"] = {"check": check, "events": most}
+    evidence = {"check": check, "events": int(outcome.get("after") or 0), "days": days, "said": said}
     return reasons, checks, evidence
 
 
@@ -8393,7 +8447,7 @@ def worse_reverts(cfg: Config, scored: list[Json], states: Json, publisher: "Pub
         if pending.get("reasons"):
             reasons, checks, evidence = pending["reasons"], pending.get("checks") or {}, pending.get("evidence")
         else:
-            reasons, checks, evidence = _hurt_evidence(cand, int(pending["days"]))
+            reasons, checks, evidence = _hurt_evidence(cfg, cand, int(pending["days"]))
         cause = (cause_of(cfg, cand, evidence["check"], int(evidence["events"]), int(evidence["days"]),
                           str(evidence["said"])) if evidence else None)
         _private_json(watch_dir() / f"{cid}.json", {"id": cid, "gen": cand.get("gen"), "reasons": reasons,
@@ -8555,7 +8609,8 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
         rows = _cron_failure_runs(t0 - 8 * 86400)
         counted, left = sort_failures(rows, _boot_times(), reach, cfg) if rows is not None else (None, [])
         for name, got in (("guard holds", hold_spike(cfg, t0, end)),
-                          ("cron failures", cron_spike(counted, left, reach, t0, end, cfg))):
+                          ("cron failures", cron_spike(counted, left, reach, t0, end, cfg,
+                                                       _cron_start() if rows is not None else None))):
             checks[name] = got
             if got and got["spike"]:
                 reasons.append(f"{name}: {got['after']} in {round((end - t0) / 3600, 1)} h, "
@@ -8565,8 +8620,10 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
                                + (f"; per outbound attempt: {evolve_worse.said(got['per_attempt'])}"
                                   if isinstance(got.get("per_attempt"), Mapping)
                                   and got["per_attempt"].get("worse") is not None else ""))
+        others = [(str(e["id"]), w) for e in done[:-1]
+                  if (w := _when_of({"at": e["merged_at"]})) is not None and t0 - 86400 <= w < t0]
         try:
-            spikes = refusal_spikes(cfg, reach, t0, end)
+            spikes = refusal_spikes(cfg, reach, t0, end, min(others, key=lambda o: o[1]) if others else None)
         except Exception as exc:  # noqa: BLE001 - an unreadable run log is no evidence
             say(f"evolve-watch: counting refusals failed: {str(exc)[:200]}")
             spikes = []

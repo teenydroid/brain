@@ -136,12 +136,20 @@ class CronCase(EvolveCase):
             entry["patch"] = "9/cand-4.patch"
         evolve.record(entry)
 
-    def cron(self, failures):
+    def cron(self, failures, since: float | None = MERGED - 30 * DAY):
+        """The store's failed runs, and one ok run at SINCE: a store that
+        reaches back over the week before the merge (None: one that holds
+        nothing older than its failures)."""
         conn = sqlite3.connect(self.storage)
         conn.execute("create table if not exists docs (coll text, id text, body text, deleted integer default 0)")
         for job, (name, command) in JOBS.items():
             conn.execute("insert into docs (coll, id, body) values ('cron.jobs', ?, ?)",
                          (job, json.dumps({"name": name, "command": command, "job_type": "shell"})))
+        if since is not None:
+            ms = int(since * 1000)
+            conn.execute("insert into docs (coll, id, body) values ('cron.runs', 'r-first', ?)",
+                         (json.dumps({"job_id": next(iter(JOBS)), "status": "ok", "started_ms": ms - 3000,
+                                      "finished_ms": ms, "output": ""}),))
         for i, (when, job, output) in enumerate(failures):
             ms = int((at(when) if isinstance(when, str) else when) * 1000)
             conn.execute("insert into docs (coll, id, body) values ('cron.runs', ?, ?)",
@@ -206,6 +214,18 @@ class WatchNoise(CronCase):
         self.assertLess(got["p"], 1e-4)
         private = json.loads((evolve.secrets_dir() / "evolve-watch" / "g9c4.json").read_text())
         self.assertTrue(any(r.startswith("cron failures: 20") for r in private["reasons"]))
+
+    def test_a_store_that_began_inside_the_week_has_no_baseline_to_spike_from(self):
+        """g32c1 (2026-11-27) merged eight hours before the core's cron store
+        began: every failure after it rose from a week the store never held."""
+        self.merge()
+        day = [(MERGED + HOUR + i * HOUR, "J-curate", BROKEN) for i in range(20)]
+        self.cron(day, since=MERGED - DAY)
+        out, got = self.watched()
+        self.assertNotIn("reverted", out)
+        self.assertFalse(got["spike"])
+        self.assertEqual(got["after"], 20)
+        self.assertIn("holds runs only since", got["why"])
 
     def test_failures_around_a_restart_or_from_the_provider_do_not_count_but_the_same_failures_otherwise_do(self):
         self.merge(patch=None)

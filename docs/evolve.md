@@ -2872,6 +2872,13 @@ and every run record `merged_at` and `merge_sha`) for `EVOLVE_WATCH_HOURS`
   running away alone is that job's own trouble, whatever merged. A narrow
   reach (a playbook) needs the spike alone, in its own jobs. If nothing
   attributable spikes, nothing reverts.
+- a cron store that does not reach back over the week before the merge has
+  no baseline, so nothing in it spikes (`cron_spike`'s `start`, the oldest
+  run the store holds, `_cron_start`). The core's store began on 2026-11-27
+  at 20:23, when the jobs moved to it; g32c1 merged eight hours earlier, and
+  in a replay of the live ledgers (2026-12-03) its first day's 25 failures,
+  most of them the babysitter's right after the move, "spiked" from an
+  empty week.
 
   This came from two reverts. gen-9-c4 (2026-11-16): a moltbook-curate edit
   reverted on four failures, two from a deploy restart and two from other
@@ -2890,17 +2897,26 @@ and every run record `merged_at` and `merge_sha`) for `EVOLVE_WATCH_HOURS`
   (`evolve_worse.compare`). g16c3's shape (2026-11-18): 61 `upvote_moltbook`
   duplicates of 70 upvotes in a day, against 7 of 210 in the week before.
   The 2026-11-29 shape, 61 of 6,100 against 7 of 700, is volume, not harm.
+  A spike that was already there before this merge, since the first other
+  merge of the day before it (in count and in share alike, the same tests
+  from that merge on), began with that one and is not laid on this one
+  (`predates`): g17c4 merged four hours into g16c3's duplicate upvotes.
+  Two merges a few seconds apart cannot be told apart; the newer is watched.
 - a guard-hold spike stands only when Teeny's own holds per outbound attempt
   (sends on every surface plus holds) rose too, when `hands.db` can be read
-  (`hold_spike`); g21c1 and g24c1 were link holds that rose with GitHub
-  writes.
+  (`hold_spike`), and, on a surface whose kinds of write are known, the
+  share of one kind rose on its own (below); g21c1 and g24c1 were link
+  holds that rose with GitHub writes.
 - a last-good boot counts only when the change could have failed the boot
   (`boot_blame`): not when the boot's reason is an infrastructure error
-  (`INFRA_ERROR`: a timeout, the core unreachable), and never after a change
+  (`INFRA_ERROR`: a timeout, the core unreachable; or `GATEWAY_WAIT`,
+  bin/spine's own words when the Gateway did not take cron in time), and
+  never after a change
   of words a draft reads (a playbook or a prompt file: its reach is narrower
   than every job), which the gate's doctor passed before it merged. g29c3
-  was reverted on a Gateway timeout at boot and g32c1 on a boot-log bug
-  (#652), both changes of words; the left-out boot is still named in any
+  (a skill, so every job) was reverted on a Gateway timeout at boot, "the
+  OpenClaw Gateway did not take a cron_list in 120s", and g32c1 (SOUL.md,
+  words) on a boot-log bug (#652); the left-out boot is still named in any
   issue.
 - once, the persona and memory probes on the live core, against gen-0
 - at 72 hours, J from `hands/world history`: lower than at the merge
@@ -2928,7 +2944,12 @@ cause in code (g16c3's was the moltbook hand refusing a repeat upvote
 instead of treating it as done). From the evidence's own check (the hand,
 verb or playbook and rule that refused; the playbook that failed; the
 surface and category held) `evolve_route` works out the code that holds
-it and checks it against `evals/frozen.txt` as of main, as 1b does:
+it and checks it against `evals/frozen.txt` as of main, as 1b does. A
+refusals check that names its rule alone is first narrowed to the verb or
+playbook most of its refusals after the merge came from
+(`evolve_worse.narrow`): g16c3's own check counted `duplicate` across every
+sender, and 67 of its 69 were `upvote_moltbook`, so its cause is Moltbook's
+code, not the beat's `bin/lib/tick.py`:
 
 - **mine to change**: my mind gets it as an ask now (`wants.hand_over`,
   outside the once-a-day draw): a want of kind `finding`, its note in my
@@ -3093,14 +3114,24 @@ while two more prompt rules were tried). A count moves with volume, so a
 | `refusals` | intents of that verb in the beats, actions of that playbook in bin/act, or both |
 | `act_failed` | runs of the playbook (a skipped one left out) |
 | `cron_failed` | runs of the job |
-| `guard_holds` (outbound) | outbound attempts on that surface: what Teeny sent there (`x_posts`, Moltbook posts and comments, `mail_sent`, `telegram_sent`, `gh_actions`: every GitHub write) plus what the guard held there |
+| `guard_holds` (outbound) | outbound attempts on that surface: what Teeny sent there (`x_posts`, Moltbook posts and comments, `mail_sent`, `telegram_sent`, `gh_actions`: every GitHub write) plus what the guard held there; then kind by kind (below) |
 | `reach` | the items its share already is of (replies answered per reply sent, ...) |
 | `outbound` with `contains` | sends on that surface |
 | anything else (`outbound`, `actions`, `hand_used`, `judged`) | nothing: `worse` is null, and it never undoes a change |
 
 `worse.worse` is Fisher's exact test on the two shares over the same windows
 at `EVOLVE_WATCH_P` (0.01, stricter than the outcome's 0.1): true when the
-share moved against the check's direction. `worse.reaches` is whether the
+share moved against the check's direction. Kinds of write differ in what
+the guard holds (a pull request body carries links far more than a
+comment), so a hold share that rose is then compared kind by kind
+(`evolve_worse.KINDS`: GitHub pull requests, issues and comments; Moltbook
+posts and comments; X posts and replies) and stays worse only when one kind
+rose on its own (`by_kind`). Holds of a kind no send is counted for (a diary
+page) are left to the pooled share when they are most of the rise. g24c1
+(2026-11-22) rose from 1 hold in 324 GitHub writes to 19 in 750 because my
+mind's pull requests began that week (none before, 39 after, 11 of the 19
+holds); per pull request, issue and comment nothing rose (p 0.10, 0.40,
+0.19). `worse.reaches` is whether the
 change could have moved the count at all (`evolve_worse.reaches`, from
 `change_reach`): a beat's refusals need a change that reaches `bin/tick`
 (a prompt file), a playbook's its own playbook, a cron job's that job; a

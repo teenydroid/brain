@@ -694,7 +694,8 @@ def guard_hold_rows(db: _Db, check: Mapping[str, Any], since: float, until: floa
         ctx = authorship.context_of(context)
         if check.get("surface") and ctx.get("surface") != check["surface"]:
             continue
-        out.append({"id": hold_id, "at": at, "surface": ctx.get("surface"), "category": category, "reason": reason,
+        out.append({"id": hold_id, "at": at, "surface": ctx.get("surface"), "post_kind": ctx.get("post_kind"),
+                    "category": category, "reason": reason,
                     "held_by": held_by, "status": status,
                     "code_wrote": None if direction == "inbound" else authorship.code_wrote(ctx, text)})
     return out
