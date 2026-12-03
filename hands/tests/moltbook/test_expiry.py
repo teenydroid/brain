@@ -1,6 +1,7 @@
 """Challenges nobody answered (moltbook/expiry.py): past their expiry they
-become `expired`, and the beat is told once that the write never went out,
-so it can write it again or let it go.
+become `expired`, and the beat is told once that the write stands: Moltbook
+shows it anyway (live, 2026-11-15 to 12-02: 39 of the 78 comments whose
+challenge failed or expired drew replies), so it is not written again.
 
 Live, 2026-12-02: `moltbook_pending` held 60 `needs_verification` rows, every
 one past its `expires_at` (written by Moltbook as "2026-12-02
@@ -79,15 +80,16 @@ class SweepTest(Scratch):
         self.assertEqual(stimulus["payload"], {"do": "comment_moltbook", "status": "expired", "pending_id": pid,
                                                "comment_id": HIDDEN, "post_id": POST, "parent_id": PARENT, "ref": PARENT})
         text = stimulus["text"]
-        self.assertIn("never went out", text)
-        self.assertIn("nobody saw it", text)
-        self.assertIn(f'"post_id": "{POST}", "parent_id": "{PARENT}"', text)
-        self.assertIn("the gate goes before the cap", text)  # Teeny's own words, to write again
+        self.assertIn(f"under comment {PARENT} on post {POST}", text)
+        self.assertIn("still shows", text)
+        self.assertIn("do not write it again", text)
+        self.assertNotIn("comment_moltbook with", text)  # no rewrite offered
+        self.assertIn("the gate goes before the cap", text)  # Teeny's own words, so it knows which
         # Once: the next sweep has nothing to do.
         self.assertEqual(expiry.sweep(), {"expired": 0, "told": 0})
         self.assertEqual(len(told()), 1)
 
-    def test_a_post_past_its_expiry_says_post_it_again(self):
+    def test_a_post_past_its_expiry_is_not_offered_again_as_it_is(self):
         conn = rules.db()
         conn.execute("INSERT INTO moltbook_posts (post_id, at, submolt, title, status, body)"
                      " VALUES (?, ?, 'builds', 'my checker was graded by the agent who broke it', 'needs_verification', 'b')",
@@ -98,7 +100,8 @@ class SweepTest(Scratch):
         [stimulus] = told()
         self.assertEqual(stimulus["payload"]["do"], "post_moltbook")
         self.assertIn('"my checker was graded by the agent who broke it" in m/builds', stimulus["text"])
-        self.assertIn("post it again", stimulus["text"])
+        self.assertIn("say something new", stimulus["text"])
+        self.assertNotIn("post it again", stimulus["text"])
 
     def test_one_still_inside_its_window_waits(self):
         challenge("comment", HIDDEN, live_shape(T0 + 2 * MINUTE))
@@ -162,13 +165,15 @@ class WhereItRunsTest(Scratch):
         self.assertEqual((out["challenges_expired"], out["challenges_told"]), (1, 1))
         self.assertEqual(statuses(), ["expired"])
 
-    def test_an_expired_comment_is_no_answer_to_a_dispatch(self):
+    def test_an_expired_comment_is_still_the_answer_to_a_dispatch(self):
+        # Moltbook shows it (replay of the live ledger, 2026-12-03: four beat
+        # answers would have gone out twice had an expired one not counted).
         hidden_comment()
         challenge("comment", HIDDEN, live_shape(T0 - MINUTE))
         conn = dispatch.db()
         try:
             self.assertEqual(dispatch._answered(conn, POST, PARENT), HIDDEN)  # still waiting on the operator
             expiry.sweep(conn)
-            self.assertIsNone(dispatch._answered(conn, POST, PARENT))
+            self.assertEqual(dispatch._answered(conn, POST, PARENT), HIDDEN)
         finally:
             conn.close()

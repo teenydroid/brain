@@ -26,7 +26,7 @@ its back-off (`again` counts them). Teeny's own posts are walked up to
 
 Each scan first sweeps the challenges nobody answered (expiry.py): past their
 expiry they are marked `expired`, and the beat is told once that the write
-never went out (`challenges_expired`, `challenges_told`).
+stands, so it does not write it again (`challenges_expired`, `challenges_told`).
 """
 
 from __future__ import annotations

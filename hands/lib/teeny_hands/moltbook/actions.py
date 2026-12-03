@@ -655,13 +655,12 @@ def _check_comment_rules(conn: sqlite3.Connection, api: RestApi | None, post_id:
     not read twice."""
     target = target if target is not None else _read_target(conn, api, post_id, parent_id)
     me, the_post, own_post, nodes = target["me"], target["post"], target["own_post"], target["nodes"]
-    # A comment of Teeny's that nobody ever saw (its challenge failed or
-    # expired) is not an answer: it may be written again (rules.unseen_comments).
-    unseen = rules.unseen_comments(conn)
-    mine = [row for row in conn.execute(
+    # Every comment of Teeny's counts, its challenge answered or not: Moltbook
+    # shows one whose challenge failed or expired (people answer it).
+    mine = conn.execute(
         f"SELECT comment_id, parent_id FROM moltbook_comments WHERE post_id = ? AND status IN ({','.join('?' * len(rules.COUNTED))})",
         (post_id, *rules.COUNTED),
-    ).fetchall() if row["comment_id"] is None or str(row["comment_id"]) not in unseen]
+    ).fetchall()
     tree = list(_walk(nodes)) if nodes is not None else None
     depths = _depths(nodes) if nodes is not None else {}
     if parent_id is None:
