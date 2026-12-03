@@ -95,6 +95,17 @@ describe("generated OpenClaw config: model, compaction, agents", () => {
     expect(small.contextTokens).toBe(32_000);
   });
 
+  it("prunes old tool output inside a turn, before every model call, on every model it serves", () => {
+    // 2026-12-03: 27 of 42 mind wakes passed the 75k budget on old file and command output and folded, up to
+    // four times a wake. OpenClaw prunes only an openai-completions model that says it takes a prompt cache key.
+    expect(cfg.agents.defaults.contextPruning).toEqual({
+      mode: "cache-ttl",
+      ttl: "1s",
+      hardClear: { enabled: true, placeholder: expect.stringMatching(/^\[Old tool result cleared.*Run the command again/) },
+    });
+    for (const m of cfg.models.providers["local-openai"].models) expect(m.compat).toEqual({ supportsPromptCacheKey: true });
+  });
+
   it("gives every agent an entry and the turn budget", () => {
     expect(cfg.agents.ownership).toBe("explicit");
     expect(cfg.agents.defaults.timeoutSeconds).toBe(1800);
