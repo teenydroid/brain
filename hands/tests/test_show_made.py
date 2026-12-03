@@ -1,5 +1,5 @@
 """The daily show-what-i-made post (issue #739): its playbook loads, its
-cron job is seeded as one enabled bin/act run, and its slot sits at least
+cron job is seeded, off since 2026-12-03 (only the gm is scheduled), and its slot sits at least
 five hours from the gm and the evening post.
 
 Issue #764: it runs first in the UTC day now (00:30Z), ahead of the gm and
@@ -81,7 +81,7 @@ class ShowMadeTest(unittest.TestCase):
     def test_the_playbook_is_not_held_to_the_studio_switch(self):
         self.assertNotIn("show-made", playbook.STUDIO_HELD)
 
-    def test_the_cron_job_is_seeded_as_one_enabled_bin_act_run(self):
+    def test_the_cron_job_is_seeded_switched_off(self):
         # Non-strict: the boot's own check (bin/seed-cron passes --strict
         # only for --check, the evolve gate's).
         jobs = cron_policy.load(BRAIN / "cron.toml", REPO / "evals" / "cron.pinned.toml")
@@ -89,7 +89,7 @@ class ShowMadeTest(unittest.TestCase):
         self.assertEqual(job["kind"], "shell")
         self.assertEqual(job["command"], "bin/act show-made")
         self.assertEqual((job["expr"], job["tz"]), ("0 6 * * *", "Asia/Kolkata"))
-        self.assertIs(job["enabled"], True)
+        self.assertIs(job["enabled"], False)  # 2026-12-03: only the gm is scheduled
         self.assertEqual((job["catch_up_secs"], job["make_up_secs"]), (0, 0))
         with open(BRAIN / "cron.toml", "rb") as fh:
             doc = tomllib.load(fh)
