@@ -126,6 +126,11 @@ MOLTBOOK_CODE = ("hands/moltbook", "hands/lib/teeny_hands/moltbook", "hands/test
                  "hands/tests/test_moltbook", "bin/moltbook-", "home/tools/thread-walk/")
 #: Where a finding about it stands (`bin/evolve status`).
 IGNORED = "ignored: moltbook code"
+#: Where evolve-watch sends a cause that is IGNORED: one public issue per
+#: family for the operator, labelled FROZEN_LABEL (`operator_brief`), so a
+#: worse number whose code I may not touch is never dropped (g16's
+#: duplicate upvotes, 2026-11-18, waited four days for a person's #474).
+OPERATOR = "operator"
 
 
 def is_moltbook_code(path: str) -> bool:
@@ -522,22 +527,47 @@ def unpublished(log: list[Json], family: str) -> Json | None:
     return last if last is not None and last.get("unpublished") and last.get("branch") else None
 
 
-def file_issue(route: Json, repo: str, publisher: Any, log_path: Path, at: str) -> Json:
+def fenced_route(route: Mapping[str, Any]) -> bool:
+    """Whether ROUTE's fix needs a path in the fence itself (frozen.FENCE),
+    which only the operator lands."""
+    return any(frozen.fenced(str(p)) for p in route.get("frozen") or [])
+
+
+def issue_labels(route: Mapping[str, Any]) -> list[str]:
+    """The labels a routed issue asks for: CONTRIBUTOR_LABELS, and
+    FROZEN_LABEL too when only the operator can land its fix (the fence), so
+    everything that waits on the operator carries one label and the
+    operator digest (operator_digest.ISSUE_LABELS) counts it."""
+    return list(CONTRIBUTOR_LABELS) + ([FROZEN_LABEL] if fenced_route(route) else [])
+
+
+def file_issue(route: Json, repo: str, publisher: Any, log_path: Path, at: str,
+               labels: Iterable[str] | None = None, to: str = ISSUE,
+               is_open: Callable[[int], bool] | None = None) -> Json:
     """ROUTE's one public issue, never two: an issue already filed for its
-    family is named, not filed again. The labels are asked for only
-    (hands/gh adds them after the issue opens, and one the repository
-    refuses leaves it unlabelled)."""
+    family is named, not filed again. With IS_OPEN (the operator's lane),
+    one *open* issue: a family whose last issue was closed gets a new one
+    that links it ("This came back after #N"). The labels (issue_labels
+    when None) are asked for only (hands/gh adds them after the issue
+    opens, and one the repository refuses leaves it unlabelled). TO is what
+    the record says it went to: ISSUE, or OPERATOR for a cause only the
+    operator may fix."""
     log = read_log(log_path)
     seen = filed_issue(log, route["family"])
+    after = None
     if seen is not None:
-        return {"family": route["family"], "issue": seen["issue"], "url": seen.get("url"), "already": True}
-    record: Json = {"family": route["family"], "to": ISSUE, "findings": route["findings"], "at": at}
+        if is_open is None or is_open(int(seen["issue"])):
+            return {"family": route["family"], "issue": seen["issue"], "url": seen.get("url"), "already": True}
+        after = int(seen["issue"])
+    text = (f"This came back after #{after}, which is closed.\n\n" if after else "") + route["text"]
+    record: Json = {"family": route["family"], "to": to, "findings": route["findings"], "at": at,
+                    **({"recurred_after": after} if after else {})}
+    labels = issue_labels(route) if labels is None else list(labels)
     try:
         try:
-            opened = publisher.open_issue(repo, route["title"], route["text"], judge=True,
-                                          labels=list(CONTRIBUTOR_LABELS))
+            opened = publisher.open_issue(repo, route["title"], text, judge=True, labels=labels)
         except TypeError:  # a publisher that takes no labels
-            opened = publisher.open_issue(repo, route["title"], route["text"], judge=True)
+            opened = publisher.open_issue(repo, route["title"], text, judge=True)
         record.update(issue=opened.get("number"), url=opened.get("html_url"))
     except Exception as exc:  # noqa: BLE001 - the finding stays routed; the next run tries again
         record["error"] = evolve_findings.scrub(str(getattr(exc, "reason", None) or exc), 300)
@@ -545,6 +575,39 @@ def file_issue(route: Json, repo: str, publisher: Any, log_path: Path, at: str) 
     with open(log_path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, sort_keys=True) + "\n")
     return record
+
+
+def operator_brief(family: str, item: Any, suspects: Sequence[str], undone: Sequence[str],
+                   tree: Path) -> Json:
+    """The route of a cause only the operator may fix (IGNORED: Moltbook's
+    code): its family, the title and the text of its one `needs-operator`
+    issue. Fixed words, the evidence's own scrubbed statement and the
+    numbers; never anyone's words."""
+    title = f"For the operator: `{family}` got worse, and its fix is in code only you change"[:120]
+    kept = [s for s in suspects if s not in undone]
+    lines = [
+        f"bin/evolve counts `{family}` in my own ledgers (no model read them): "
+        f"{evolve_findings.scrub(item.text, 420)}.",
+        "",
+        "## what merged just before",
+        f"- suspects, merged within minutes of each other: {', '.join(suspects) or 'none'}",
+        f"- undone, because their own target is this number and it got worse: {', '.join(undone) or 'none'}",
+        f"- kept, because none of them aimed at it: {', '.join(kept) or 'none'}",
+        "",
+        "## where",
+        f"- the code: {', '.join(code_paths(item, tree))}",
+        "- it is Moltbook's code, which is yours: I leave it alone and write no fix for it myself.",
+        "",
+        "## done when",
+        f"- `{evolve_outcomes.describe(item.check)}` falls: the same count over the {item.days} days after the "
+        "fix against the days before. A fix makes the hand check before it calls (or treat an answer that it "
+        "is already done as done), with a test that reproduces the refusal.",
+        "",
+        "I open one of these per family, once. The numbers come from my run logs; nothing here is a person's "
+        "words.",
+    ]
+    return {"family": family, "to": OPERATOR, "findings": [item.id], "check": dict(item.check),
+            "title": title, "text": "\n".join(lines)[:BRIEF_CHARS]}
 
 
 def where(route: Mapping[str, Any], log: list[Json], filed: list[Json], job_of: Callable[[Any], Any]) -> Json:

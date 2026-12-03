@@ -126,7 +126,10 @@ class Fixture(Scratch):
                     "created_at": iso(T0 - number * DAY), "labels": [], **more}
 
         self.issues("evolve:frozen", [issue(3), issue(5)])
-        self.issues("help wanted", [issue(7), issue(8, pull_request={"url": "x"})])  # a pull request is not an issue
+        waits = issue(9, labels=[{"name": "help wanted"}, {"name": "needs-operator"}])  # a fix in the fence
+        self.issues("help wanted", [issue(7), issue(8, pull_request={"url": "x"}), waits])  # a pull request is not an issue
+        self.issues("needs-operator", [waits, issue(10, labels=[{"name": "needs-operator"}]),
+                                       issue(15, pull_request={"url": "x"}, labels=[{"name": "needs-operator"}])])
         self.issues(digest.LABEL, [issue(digest_issue, user="tiny-terminal")] if digest_issue else [])
 
         def pull(number, ref, draft=False, labels=()):
@@ -177,7 +180,7 @@ class GatherTest(Fixture):
         q = self.queues()
         expect = {"guard:outbound:links": 3, "guard:outbound:judge": 1, "guard:inbound": 4, "tasks": 2,
                   "moltbook": 1, "moltbook:expired": 2, "outbox": 2, "asks": 1, "issues:evolve:frozen": 2,
-                  "issues:help wanted": 1, "prs:babysit": 2, "prs:frozen": 2}
+                  "issues:help wanted": 1, "issues:needs-operator": 2, "prs:babysit": 2, "prs:frozen": 2}
         self.assertEqual({k: q[k].count for k in expect}, expect)
         self.assertTrue(all(q[k].error is None for k in expect))
         self.assertEqual(digest.age(T0 - q["guard:outbound:links"].oldest), "20d")
@@ -187,6 +190,9 @@ class GatherTest(Fixture):
         self.assertEqual(q["prs:babysit"].refs, ["#11 (needs the operator)", "#12 (blocked)"])
         self.assertEqual(q["prs:frozen"].refs, ["#15", "#16"])
         self.assertEqual(q["issues:evolve:frozen"].refs, ["#3", "#5"])
+        # An issue that waits on the operator is counted under that label alone.
+        self.assertEqual(q["issues:help wanted"].refs, ["#7"])
+        self.assertEqual(q["issues:needs-operator"].refs, ["#9", "#10"])
         self.assertEqual(q["guard:outbound:links"].refs, ["1-3"])
 
     def test_without_github_the_github_queues_say_so_and_fresh_audits_still_count(self):
@@ -253,7 +259,8 @@ class RenderTest(Fixture):
             self.assertIn(command, text)
         self.assertIn("| Guard holds: my drafts, links cut | 3 | 20d |", text)
         self.assertIn("#11 (needs the operator), #12 (blocked)", text)
-        self.assertIn("21 things wait on a person", text)  # the expired challenges are not counted as waiting
+        self.assertIn("23 things wait on a person", text)  # the expired challenges are not counted as waiting
+        self.assertIn("| Open issues labelled `needs-operator` | 2 |", text)
 
     def test_strangers_words_never_appear(self):
         self.github()

@@ -421,6 +421,19 @@ def refusal_check(by: str, name: str, rule: str) -> Json:
     return {"kind": "refusals", "rule": rule, by: name, "direction": "fall"}
 
 
+def targets(own: Any, spike: Mapping[str, Any]) -> bool:
+    """Whether a merged change's own check OWN counts what a refusal SPIKE
+    counts: the same rule, and the same sender when OWN names one (a rule
+    alone counts every sender's). g16c3's own check, `duplicate` refusals
+    from everyone, targets the 2026-11-18 spike in `upvote_moltbook`'s
+    duplicates; g16c4's, my X posts, does not."""
+    if not isinstance(own, Mapping) or own.get("kind") != "refusals" or spike.get("kind") != "refusals":
+        return False
+    if not own.get("rule") or own.get("rule") != spike.get("rule"):
+        return False
+    return all(own.get(k) in (None, spike.get(k)) for k in ("verb", "playbook"))
+
+
 def narrow(check: Mapping[str, Any], src: eo.Sources, since: float, until: float) -> tuple[Json, int | None]:
     """A refusals CHECK that names its rule alone, narrowed to the one
     sender (a beat's verb or a playbook) with the most of that rule's
