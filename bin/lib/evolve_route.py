@@ -11,8 +11,10 @@ text under brain/ only).
 
 A finding is **routed** on first sight when the ledgers say no playbook's
 words are behind it (`Finding.cause`, evolve_findings: a refusal of a beat's
-action, or runs that all failed at an input script). Any other is when its
-family has had EVOLVE_ROUTE_AFTER (K)
+action, or runs that all failed at an input script), and once one
+prompt-level candidate on its family merged and scored `hurt` (`hurt_by`,
+2026-12-02: after g16c3's hurt two more prompt rules were tried). Any other
+is when its family has had EVOLVE_ROUTE_AFTER (K)
 prompt-level candidates and they did not help: its number has not fallen
 under where it stood at the latest of them on its own id, or every one of
 them that merged scored no-effect, no-data or hurt. Its family:
@@ -34,9 +36,12 @@ refusing hand (`hands/<hand>`, `hands/lib/teeny_hands/<hand>/`), the hands a
 failing playbook calls (or `bin/act` when it calls none), the guard for a
 hold. When none of them is frozen (evals/frozen.txt) it becomes a want of
 kind `finding` for the agentic mind (bin/wants hands it over as a note in
-the mind's inbox, as it does a memory want; `want_id`). When some are, and
-the wants lane is on (FROZEN_TO_MIND, bin/evolve passes WANTS) and none is in
-the fence itself (frozen.FENCE), it goes to the mind all the same, its brief
+the mind's inbox, as it does a memory want; `want_id`). When some are and
+none is in the fence itself (frozen.FENCE), bin/evolve writes the patch
+itself and opens it as a draft for a person (DRAFT, FROZEN_TO_DRAFT:
+evolve.frozen_fix, EVOLVE_FROZEN_PRS_PER_DAY; since 2026-12-02). With that off
+or its tries given up (MAX_FIX_TRIES), and the wants lane on (FROZEN_TO_MIND,
+bin/evolve passes WANTS), it goes to the mind all the same, its brief
 saying which paths are frozen (2026-12-02): the mind writes the patch and
 `teeny pr` sends it as a draft pull request from teeny/frozen-<branch> for a
 person to land (mindclone's frozen route), so the operator gets a patch, not
@@ -44,6 +49,9 @@ prose. Otherwise Teeny cannot ship it, so it becomes one public GitHub issue
 (`file_issue`), labelled for contributors, filed once per family
 (state/evolve/routed.jsonl). Until 2026-11-24 the first kind went to the
 builder, retired that day.
+
+A change evolve-watch undid hands its evidence here too (`Cause`, `route`):
+what it made worse goes to whoever can edit the cause, the same way.
 
 Moltbook's code is left alone (the operator, 2026-11-25): a finding that is
 the moltbook hand's refusal, or that would go to code and is a moltbook
@@ -79,6 +87,14 @@ ATTEMPTED = ("opened", "parked", "rejected", "regressed", "pr-error", "inconclus
 #: Outcomes of a merged try that did not help.
 FLAT = ("no-effect", "no-data", "hurt")
 MIND, ISSUE = "mind", "issue"
+#: A fix that needs frozen code, which bin/evolve writes itself and opens as
+#: a draft pull request for a person (evolve.frozen_fix, since 2026-12-02).
+DRAFT = "draft"
+#: The branch and label of that draft: those of `teeny pr`'s frozen route
+#: (build/mindclone.py FROZEN_BRANCH_PREFIX, FROZEN_LABEL), so the
+#: babysitter never merges it (babysit/policy.py, FROZEN_BRANCH).
+FROZEN_BRANCH = "teeny/frozen-"
+FROZEN_LABEL = "needs-operator"
 #: Where a want went before the builder was retired (2026-11-24): read back
 #: from old filings only.
 BUILDER = "builder"
@@ -94,6 +110,13 @@ FROZEN_FIX = ("This is a fix, not a feature, and it needs frozen code ({paths}),
               "the operator to review and merge (MIND_FROZEN_PRS_PER_DAY, one a day). Keep it to the fix; touch "
               "nothing in the fence (evals/, DIRECTIVE.md, docs/governance.md, .github/, secrets/, the code that holds "
               "your caps or decides what merges: FENCE in bin/lib/frozen.py) and no Moltbook code, or it is refused whole.")
+#: What bin/evolve's own fix turn is told when the fix needs frozen code (DRAFT).
+FIX_ASK = ("This is a fix, not a feature, and it needs frozen code ({paths}), which only a person lands. Write the "
+           "fix and a regression test that reproduces the refusal under hands/tests/. It opens as a draft pull "
+           "request from teeny/frozen-<branch>, labelled needs-operator, for the operator to review and merge; "
+           "the babysitter never merges it. Keep it to the fix; touch "
+           "nothing in the fence (evals/, DIRECTIVE.md, docs/governance.md, .github/, secrets/, the code that holds "
+           "your caps or decides what merges: FENCE in bin/lib/frozen.py) and no Moltbook code.")
 MAX_TRIED = 5
 _HAND = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 #: Moltbook's code: the hand, its package, their tests, the box's tool, the
@@ -161,19 +184,66 @@ def attempts(entries: Mapping[str, Json], item: Any) -> list[Json]:
     return sorted(out, key=lambda e: (str(e.get("at") or ""), e.get("gen") or 0, e.get("cand") or 0))
 
 
-def decide(entries: Mapping[str, Json], item: Any, after: int, spans: Iterable[int]) -> Json | None:
-    """Why ITEM goes to code, or None while prompts may still fix it."""
+#: What one candidate touched (its patch on record), or None when there is
+#: none: evolve passes `_patch_paths`.
+Touched = Callable[[Mapping[str, Any]], "list[str] | None"]
+
+
+def words_only(paths: Iterable[str] | None) -> bool:
+    """Whether a change of PATHS is prompt-level: only Markdown under brain/
+    or docs/ (prompts, playbooks, skills, docs), and at least one. None (no
+    patch on record: one merged before patches were kept) counts as one; an
+    empty list (a patch named on the entry that cannot be read) does not."""
+    if paths is None:
+        return True
+    paths = list(paths)
+    return bool(paths) and all(p.endswith(".md") and p.startswith(("brain/", "docs/")) for p in paths)
+
+
+def hurt_by(entry: Mapping[str, Any], spans: Iterable[int], touched: Touched | None = None) -> str | None:
+    """The horizon key (`outcome_<n>d`) at which a merged, prompt-level ENTRY
+    scored `hurt`, or None. A hurt the volume-aware comparison then called no
+    worse (evolve_worse: the count rose with the activity it is a share of,
+    as g21c1's and g24c1's holds did with GitHub writes) does not count, nor
+    does one of a candidate that changed code (TOUCHED: what its patch
+    touched): a hand edit that hurt says nothing about prompt rules."""
+    if not entry.get("merged_at"):
+        return None
+    if touched is not None and not words_only(touched(entry)):
+        return None
+    for days in evolve_outcomes.spans_of(entry, spans):
+        got = entry.get(evolve_outcomes.key(days))
+        if isinstance(got, Mapping) and got.get("verdict") == "hurt" \
+                and (got.get("worse") or {}).get("worse") is not False:
+            return evolve_outcomes.key(days)
+    return None
+
+
+def decide(entries: Mapping[str, Json], item: Any, after: int, spans: Iterable[int],
+           touched: Touched | None = None) -> Json | None:
+    """Why ITEM goes to code, or None while prompts may still fix it. A
+    prompt-level fix on its family that merged and scored `hurt` sends it
+    at once (2026-12-02: g16c3 scored hurt on 2026-11-20, and two more
+    prompt rules were tried before a person fixed the hand); otherwise
+    AFTER tries that did not move it."""
     if after <= 0 or getattr(item, "kind", None) not in ROUTABLE or evolve_findings.is_growth(item):
         return None
     tried = attempts(entries, item)
     if getattr(item, "cause", None):
         return {"family": family_of(item.check), "tried": len(tried), "why": item.cause}
+    spans = tuple(spans)
+    hurt = [(e, hurt_by(e, spans, touched)) for e in tried]
+    hurt = [(e, k) for e, k in hurt if k]
+    if hurt:
+        e, k = hurt[-1]
+        return {"family": family_of(item.check), "tried": len(tried),
+                "why": f"{e.get('id')}, a prompt-level fix on its family, merged and scored hurt "
+                       f"({k.split('_', 1)[1]}): another prompt rule is not tried"}
     if len(tried) < after:
         return None
     levels = [e["learning"]["events"] for e in tried
               if e["learning"].get("id") == item.id and isinstance(e["learning"].get("events"), int)]
     fallen = bool(levels) and item.events < levels[-1]
-    spans = tuple(spans)
     merged = [e for e in tried if e.get("merged_at")]
     outcomes = [evolve_outcomes.outcome_of(e, spans) for e in merged]
     flat = bool(merged) and all(o in FLAT for o in outcomes)
@@ -247,17 +317,23 @@ def code_paths(item: Any, tree: Path) -> list[str]:
     return ["hands/guard", "hands/lib/teeny_hands/guard"]
 
 
-def destination(item: Any, tree: Path, patterns: Sequence[str], frozen_to_mind: bool = False
-                ) -> tuple[str, list[str], list[str]]:
-    """(mind | issue, the code paths, the frozen ones among them). A fix
-    that needs frozen paths goes to the mind only with FROZEN_TO_MIND and
-    none of them in the fence (its `teeny pr` sends it to a person as a
-    draft); else to an issue."""
+def destination(item: Any, tree: Path, patterns: Sequence[str], frozen_to_mind: bool = False,
+                frozen_to_draft: bool = False) -> tuple[str, list[str], list[str]]:
+    """(mind | draft | issue, the code paths, the frozen ones among them).
+    A fix that needs no frozen path goes to the mind. One that needs some,
+    none of them in the fence, is written by bin/evolve itself and opened as
+    a draft for a person with FROZEN_TO_DRAFT (EVOLVE_FROZEN_PRS_PER_DAY on,
+    and its tries not given up), else goes to the mind with FROZEN_TO_MIND
+    (its `teeny pr` sends it to a person as a draft); else to an issue."""
     paths = code_paths(item, tree)
     stuck = [p for p in paths if frozen.frozen_pattern(p, patterns)]
     if not stuck:
         return MIND, paths, stuck
-    if frozen_to_mind and not any(frozen.fenced(p) for p in stuck):
+    if any(frozen.fenced(p) for p in stuck):
+        return ISSUE, paths, stuck
+    if frozen_to_draft:
+        return DRAFT, paths, stuck
+    if frozen_to_mind:
         return MIND, paths, stuck
     return ISSUE, paths, stuck
 
@@ -308,7 +384,7 @@ def _tried_lines(tried: list[Json], spans: Iterable[int]) -> list[str]:
 
 
 def brief(family: str, items: list[Any], tried: list[Json], paths: list[str], stuck: list[str],
-          spans: Iterable[int], *, issue: bool) -> tuple[str, str]:
+          spans: Iterable[int], *, issue: bool, draft: bool = False) -> tuple[str, str]:
     """The title and the text of a routed family's want or issue: fixed
     words, the findings' own (scrubbed) statements, the numbers, the tries."""
     lead = items[0]
@@ -339,6 +415,8 @@ def brief(family: str, items: list[Any], tried: list[Json], paths: list[str], st
     if issue:
         lines += ["", "Teeny cannot change frozen paths (evals/frozen.txt) itself, so this is open for anyone to "
                   "pick up. The numbers come from Teeny's run logs; nothing here is a person's words."]
+    elif draft:
+        lines += ["", FIX_ASK.format(paths=", ".join(stuck))]
     elif stuck:
         lines += ["", FROZEN_FIX.format(paths=", ".join(stuck))]
     else:
@@ -346,26 +424,53 @@ def brief(family: str, items: list[Any], tried: list[Json], paths: list[str], st
     return title, "\n".join(lines)[:BRIEF_CHARS]
 
 
+def route(family: str, items: list[Any], tried: list[Json], tree: Path, pats: Sequence[str], spans: Iterable[int],
+          frozen_to_mind: bool = False, frozen_to_draft: bool = False) -> Json:
+    """One family's route: where it goes (`destination`), the code, the
+    frozen paths among it, and the brief."""
+    items = sorted(items, key=lambda f: (-f.events, f.id))
+    dest, paths, stuck = destination(items[0], tree, pats, frozen_to_mind, frozen_to_draft)
+    title, text = brief(family, items, tried, paths, stuck, spans, issue=dest == ISSUE, draft=dest == DRAFT)
+    return {"family": family, "to": dest, "findings": [f.id for f in items], "want": want_id(family),
+            "check": dict(items[0].check), "paths": paths, "frozen": stuck, "tried": [e["id"] for e in tried],
+            "title": title, "text": text}
+
+
 def routes(entries: Mapping[str, Json], findings: Sequence[Any], after: int, spans: Iterable[int], tree: Path,
-           frozen_to_mind: bool = False) -> list[Json]:
+           frozen_to_mind: bool = False, frozen_to_draft: bool | Callable[[str], bool] = False,
+           pats: Sequence[str] | None = None, touched: Touched | None = None) -> list[Json]:
     """Every routed family among FINDINGS, with its destination and brief
-    (FROZEN_TO_MIND: `destination`)."""
+    (FROZEN_TO_MIND, FROZEN_TO_DRAFT: `destination`; the latter may be asked
+    per family, so one whose drafts were given up falls back). PATS: the
+    frozen list as of main (TREE's when None)."""
     spans = tuple(spans)
-    pats = patterns(tree)
+    pats = patterns(tree) if pats is None else pats
     grouped: dict[str, list[Any]] = {}
     for f in findings:
-        if decide(entries, f, after, spans) is not None:
+        if decide(entries, f, after, spans, touched) is not None:
             grouped.setdefault(family_of(f.check) or f.id, []).append(f)
     out = []
     for family, items in grouped.items():
+        draft = frozen_to_draft(family) if callable(frozen_to_draft) else frozen_to_draft
         items = sorted(items, key=lambda f: (-f.events, f.id))
-        dest, paths, stuck = destination(items[0], tree, pats, frozen_to_mind)
-        tried = attempts(entries, items[0])
-        title, text = brief(family, items, tried, paths, stuck, spans, issue=dest == ISSUE)
-        out.append({"family": family, "to": dest, "findings": [f.id for f in items], "want": want_id(family),
-                    "check": dict(items[0].check), "paths": paths, "frozen": stuck, "tried": [e["id"] for e in tried],
-                    "title": title, "text": text})
+        out.append(route(family, items, attempts(entries, items[0]), tree, pats, spans, frozen_to_mind, draft))
     return out
+
+
+class Cause:
+    """A worse verdict's evidence as a routable item (`route`): what a
+    reverted change made worse, counted (evolve_worse). Never a finding of
+    the proposer's: it carries `cause`, so it goes to code at once."""
+
+    def __init__(self, check: Mapping[str, Any], events: int, days: int, text: str, files: Iterable[str],
+                 cause: str) -> None:
+        self.kind = str(check.get("kind"))
+        self.check = dict(check)
+        family = family_of(check) or self.kind
+        self.id = "f:" + family.replace("*", "any")
+        self.events, self.days, self.text = int(events), max(1, int(days)), text
+        self.files = sorted(set(files))
+        self.cause = cause
 
 
 # --- the issue ---------------------------------------------------------------------------------------------
@@ -388,6 +493,33 @@ def read_log(path: Path) -> list[Json]:
 
 def filed_issue(log: list[Json], family: str) -> Json | None:
     return next((r for r in reversed(log) if r.get("family") == family and r.get("issue")), None)
+
+
+def drafted(log: list[Json], family: str) -> Json | None:
+    """The draft pull request bin/evolve opened for FAMILY's fix, if any."""
+    return next((r for r in reversed(log) if r.get("family") == family and r.get("to") == DRAFT and r.get("pr")),
+                None)
+
+
+#: Fix turns that wrote no usable patch before a family falls back to the
+#: mind (or an issue).
+MAX_FIX_TRIES = 2
+
+
+def draft_tries(log: list[Json], family: str) -> int:
+    """How many of bin/evolve's fix turns for FAMILY came to nothing."""
+    return sum(1 for r in log if r.get("family") == family and r.get("to") == DRAFT and not r.get("pr")
+               and not r.get("dry_run") and r.get("failed") and not r.get("unpublished") and not r.get("not_ready"))
+
+
+def unpublished(log: list[Json], family: str) -> Json | None:
+    """FAMILY's latest fix whose patch was good but whose draft did not open
+    (GitHub refused the push or the pull request): kept to publish again,
+    never counted as a fix try. None once a draft opened or a later turn ran."""
+    mine = [r for r in log if r.get("family") == family and r.get("to") == DRAFT and not r.get("dry_run")
+            and (r.get("pr") or (r.get("failed") and not r.get("not_ready")))]
+    last = mine[-1] if mine else None
+    return last if last is not None and last.get("unpublished") and last.get("branch") else None
 
 
 def file_issue(route: Json, repo: str, publisher: Any, log_path: Path, at: str) -> Json:
@@ -419,6 +551,12 @@ def where(route: Mapping[str, Any], log: list[Json], filed: list[Json], job_of: 
     """Where a routed family is now, for `bin/evolve status`: its issue, its
     want's note for the agentic mind, or (a filing from before 2026-11-24)
     its build request and job."""
+    if route["to"] == DRAFT:
+        seen = drafted(log, route["family"])
+        if seen is None:
+            return {"to": DRAFT, "said": "bin/evolve writes the fix as a draft for a person (not opened yet)"}
+        return {"to": DRAFT, "pr": seen["pr"], "url": seen.get("url"),
+                "said": f"a draft pull request for a person (#{seen['pr']})"}
     if route["to"] == ISSUE:
         seen = filed_issue(log, route["family"])
         if seen is None:

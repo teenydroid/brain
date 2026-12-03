@@ -35,7 +35,9 @@ per horizon, so a later full re-record of the entry (credit) cannot drop it.
 `bin/evolve status` shows it, `observe` hands the recent ones back to the
 next proposer (`proposer_block`), and the dream reads what was scored since
 it last dreamed (`dream_section`). Nothing here reverts: `hurt` is recorded,
-and evolve-watch's own rules decide reverts.
+and evolve-watch undoes the change only when the share of the activity the
+count comes from agrees and the change could have moved it
+(bin/lib/evolve_worse.py, evolve.worse_reverts).
 
 Frozen with bin/: a candidate cannot change how its own check is scored.
 """
@@ -269,6 +271,10 @@ def validate(check: Any, tree: Path, dropped: list[str] | None = None) -> Json:
             raise BadCheck(f"no hand refuses with the rule {out['rule']}")
         if "verb" in out and not _RULE.match(out["verb"]):
             raise BadCheck(f"the check's verb is a beat's `do`, like comment_moltbook, not {out['verb'][:40]!r}")
+        if out.get("verb") and out.get("playbook"):
+            # A playbook's refusals are bin/act's and a verb's are the beats':
+            # naming both counts nothing in either (count, evolve_worse.intents).
+            raise BadCheck("a refusals check names a playbook (bin/act) or a verb (the beats), not both")
     if kind == "cron_failed":
         jobs = _jobs(tree)
         if out["job"] not in jobs:
