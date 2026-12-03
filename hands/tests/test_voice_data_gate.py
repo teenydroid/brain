@@ -125,6 +125,32 @@ class VoiceDataGateTest(unittest.TestCase):
         code, out = self.mix(85)
         self.assertEqual((code, out["pass"]), (2, False))
 
+    def holdout(self, own: int, *args: str):
+        labels = {f"h{n}": "own" if n < own else "other" for n in range(100)}
+        (self.home / "holdout.jsonl").write_text("".join(json.dumps(record(n) | {"id": f"h{n}"}) + "\n" for n in range(100)))
+        (self.home / "holdout-labels.json").write_text(json.dumps(labels))
+        return self.run_tool("--holdout-data", "holdout.jsonl", "--holdout-manifest", "holdout-labels.json", *args)
+
+    def test_the_holdout_must_pass_too(self):
+        labels = {f"r{n}": "own" for n in range(100)}
+        self.gate([record(n) for n in range(100)], labels)
+        code, out = self.holdout(31)
+        self.assertEqual((code, out["pass"]), (1, False))
+        self.assertEqual(out["reasons"], [])
+        self.assertEqual(out["holdout"]["reasons"], ["too little own voice"])
+        self.assertEqual(out["holdout"]["shares"]["own"], 0.31)
+        self.assertTrue(out["holdout"]["digest"].startswith("sha256:"))
+        code, out = self.holdout(85)
+        self.assertEqual((code, out["pass"], out["holdout"]["pass"]), (0, True, True))
+
+    def test_a_holdout_needs_both_its_data_and_manifest(self):
+        self.mix(85)
+        for args in (("--holdout-data", "holdout.jsonl"), ("--holdout-manifest", "holdout-labels.json")):
+            proc = subprocess.run([sys.executable, "-I", str(TOOL), "--data", "data.jsonl", "--manifest", "labels.json",
+                                   *args], cwd=self.home, capture_output=True, text=True, timeout=60)
+            self.assertEqual((proc.returncode, proc.stdout), (2, ""))
+            self.assertIn("must be supplied together", proc.stderr)
+
 
 class PromptTest(unittest.TestCase):
     def test_the_mind_needs_a_passing_report_before_a_voice_run(self):

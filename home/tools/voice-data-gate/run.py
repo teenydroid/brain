@@ -5,6 +5,8 @@
 --data      JSON Lines, one record per line, each with a unique string "id".
 --manifest  one JSON object, {"<record id>": "own" | "synthetic" | "other"}.
 --min-own   the smallest share of "own" records that passes (default 0.70).
+--holdout-data / --holdout-manifest
+            optionally check the held-out split too. Supply both or neither.
 --log       where the report is appended (default work/voice-data-gate.jsonl,
             from my home folder).
 
@@ -118,8 +120,12 @@ def main():
     ask.add_argument("--data", required=True)
     ask.add_argument("--manifest", required=True)
     ask.add_argument("--min-own", type=share, default=MIN_OWN)
+    ask.add_argument("--holdout-data")
+    ask.add_argument("--holdout-manifest")
     ask.add_argument("--log", default="work/voice-data-gate.jsonl")
     args = ask.parse_args()
+    if bool(args.holdout_data) != bool(args.holdout_manifest):
+        ask.error("--holdout-data and --holdout-manifest must be supplied together")
 
     report = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "data": args.data, "min_own": args.min_own, "digest": None, "pass": False}
@@ -128,6 +134,13 @@ def main():
         data = read(args.data, "dataset")
         report["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
         report.update(check(data, read(args.manifest, "manifest"), args.min_own))
+        if args.holdout_data:
+            holdout_data = read(args.holdout_data, "holdout dataset")
+            holdout = check(holdout_data, read(args.holdout_manifest, "holdout manifest"), args.min_own)
+            holdout["digest"] = "sha256:" + hashlib.sha256(holdout_data).hexdigest()
+            holdout["data"] = args.holdout_data
+            report["holdout"] = holdout
+            report["pass"] = report["pass"] and holdout["pass"]
         code = 0 if report["pass"] else 1
     except Unreadable as exc:
         report["error"] = str(exc)
