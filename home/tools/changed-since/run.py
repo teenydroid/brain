@@ -81,7 +81,7 @@ def load_state(path):
         if not dt.timedelta(0) < gap <= MAX_GAP:
             raise ValueError("bad gap")
         return value
-    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, json.JSONDecodeError):
         return None
 
 
@@ -159,6 +159,7 @@ def command_stats(directory, flags, at):
         raise ValueError("hours must be between 1 and 8784")
     # A corrupt log is data to ignore, never a reason to hide a due check.
     since = at - dt.timedelta(hours=hours)
+    append_log(directory, {"at": fmt_time(at), "name": "stats", "kind": "stats", "hours": hours})
     counts = {"checks_made": 0, "skipped": 0, "changed": 0, "unchanged": 0, "due_calls": 0}
     try:
         lines = (directory / "log.jsonl").read_text(encoding="utf-8").splitlines()
@@ -169,6 +170,8 @@ def command_stats(directory, flags, at):
             entry = json.loads(line)
             timestamp = parse_time(entry["at"])
             if timestamp is None or timestamp < since or timestamp > at:
+                continue
+            if entry.get("kind") == "stats":
                 continue
             if entry.get("kind") == "read":
                 counts["checks_made"] += 1

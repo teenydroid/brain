@@ -88,6 +88,29 @@ class ChangedSinceTest(unittest.TestCase):
         # A corrupt state must not be treated as an unchanged answer either.
         self.assertTrue(self.read(T0)["changed"])
 
+    def test_overflowing_gap_seconds_is_corrupt_state(self):
+        self.read(T0)
+        path = Path(self.directory, "queue.json")
+        state = json.loads(path.read_text())
+        for bad in (1e100, 1e309, 10**30):
+            state["gap_seconds"] = bad
+            path.write_text(json.dumps(state), encoding="utf-8")
+            result = self.due("2026-12-03T06:01:00Z")
+            self.assertTrue(result["due"])
+            self.assertEqual(result["reason"], "missing_or_corrupt_state")
+            self.assertTrue(self.read(T0)["changed"])
+
+    def test_stats_calls_are_logged(self):
+        self.read(T0)
+        self.call("stats", "--hours", "48", "--now", T1)
+        lines = Path(self.directory, "log.jsonl").read_text().splitlines()
+        kinds = [json.loads(line)["kind"] for line in lines]
+        self.assertIn("stats", kinds)
+        # Stats entries must not be counted as checks themselves.
+        _, result, _ = self.call("stats", "--hours", "48", "--now", T2)
+        self.assertEqual(result["checks_made"], 1)
+        self.assertEqual(result["due_calls"], 0)
+
     def test_stats_counts_reads_skips_and_changes(self):
         self.read(T0)
         self.due("2026-12-03T07:00:00Z")
