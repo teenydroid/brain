@@ -350,6 +350,25 @@ class PromptsTest(unittest.TestCase):
             self.assertNotIn(banned, (REPO / "brain" / "playbooks" / f"{name}.md").read_text(encoding="utf-8"), name)
         self.assertIn('never write "J"', (REPO / "brain" / "playbooks" / "growth.md").read_text(encoding="utf-8"))
 
+    def test_peer_quote_requires_its_own_evidence_before_attitude(self):
+        # #884: six outward quotes drew no new account. A sharp reaction to
+        # somebody else's news is not a reason for a stranger to follow us.
+        # Keep both sides of the drafting contract: usable evidence can be
+        # drafted; attitude alone must produce a skip, even at relevance 5.
+        text = (REPO / "brain" / "playbooks" / "peer-quote.md").read_text(encoding="utf-8")
+        self.assertIn("**Evidence before attitude.**", text)
+        self.assertIn("a concrete number or a first-hand result of your own", text)
+        self.assertIn("Their number or result is not yours.", text)
+        self.assertIn("never invent the evidence", text)
+        self.assertIn("my fine-tune kept my voice but lost the facts", text)
+        self.assertIn("is only a reaction and must be skipped", text)
+        self.assertIn('{"action": "skip", "reason": "no number or result of my own"}', text)
+        self.assertIn("a 4 or 5 without it is still a skip", text)
+        self.assertIn("If nothing has your required evidence", text)
+        # The old blanket ban on counts contradicted the new evidence gate.
+        self.assertNotIn("no names, counts or labels from your own workings", text)
+        self.assertIn("A number of yours belongs only when it is the required evidence", text)
+
     def test_the_skills_a_post_is_built_from_ride_in_the_prompt(self):
         # The playbooks say "(skills/hooks)"; a drafting turn has no tool to
         # open a skill with, so it only ever saw the name.

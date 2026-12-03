@@ -9,7 +9,11 @@ goes through the existing broker, guard, posting rules and caps.
     python3 run.py next [--now <time>]
     python3 run.py refused <id> [--reason gap|cap|voice|other]
     python3 run.py sent <id>
-    python3 run.py stats [--since <time>]
+    python3 run.py stats [--since <time> | --days N]
+
+`add` also accepts `--kind release|show|news|thought` (default `thought`),
+`--ready <time>` and `--expires <time>`. Old positional arguments and old
+queue rows remain valid.
 
 Every command also takes --queue <path> (default work/post-queue.jsonl, or
 <state/home>/work/post-queue.jsonl when TEENY_CLI is set) and --now <time>
@@ -20,24 +24,32 @@ only plain words.
 
 Rules (issue #839):
 
-- `add` stores a draft reference, a priority (higher first, default 0) and
-  an optional expiry. The same reference cannot be queued twice while a
-  queued entry for it exists; re-adding prints the queued entry. A sent,
+- `add` stores a draft reference, kind, ready time, a priority (higher
+  first, default 0) and an optional expiry. The same reference cannot be
+  queued twice while an active entry for it exists; re-adding prints that
+  entry. A sent,
   parked or needs-rewrite entry does not block a fresh add of the same
   reference (a rewritten draft gets a new queue slot; the old entry stays
   as the record).
 - `next` returns at most one entry that is due, or says when to look again.
-  An entry is due when it is queued, not expired, and its retry time (if
-  any) has passed. Parked and needs-rewrite entries are never returned.
+  An entry is due when it is active, not expired, and its ready and retry
+  times have passed. Releases come first, then entries expiring within 24
+  hours (soonest first), then age; priority breaks ties. Parked and
+  needs-rewrite entries are never returned.
 - `refused` records a refusal. `gap` and `cap` set one later retry time
-  (6 hours for a minimum-gap refusal, 24 hours for a daily-cap refusal:
-  starting points the maintainer can tune). `voice` marks the entry
+  (6 hours for a minimum-gap refusal, the next UTC midnight for a daily-cap
+  refusal). A cap refusal becomes `waiting`
+  and records `carried` with reason `no-slot`, never a failed post. `voice`
+  marks the entry
   needs-rewrite, which is never retried unchanged. `other` records the
-  refusal without moving the retry time. Three refusals of any kind park
-  the entry.
-- `sent` closes an entry.
-- `stats` prints counts as JSON, including entries with more than
-  2 refusals.
+  refusal without moving the retry time. Three non-cap refusals park the
+  entry.
+- `sent` closes an entry and records `posted`.
+- Every result is appended to `events`: `posted`, `carried`, `expired` or
+  `refused`. `stats --days 7` counts those events in the window, including
+  `no_slot_refused` separately. `no_slot_lost` counts final expiry/refusal
+  events after a no-slot carry, and `longest_ready_to_posted_seconds` is
+  the longest completed wait. Legacy entries without events still load.
 
 Exit codes: 0 on success, 1 on a usage error (unknown id, bad reason, bad
 time), 2 when the queue file cannot be read.
@@ -51,9 +63,12 @@ import sys
 import uuid
 
 GAP_RETRY = datetime.timedelta(hours=6)
-CAP_RETRY = datetime.timedelta(hours=24)
+STALE_WINDOW = datetime.timedelta(hours=24)
 PARK_AFTER_REFUSALS = 3
 REASONS = ("gap", "cap", "voice", "other")
+KINDS = ("release", "show", "news", "thought")
+RESULTS = ("posted", "carried", "expired", "refused")
+ACTIVE_STATUSES = ("queued", "waiting")
 
 
 def parse_time(text):
@@ -77,6 +92,11 @@ def fmt_time(dt):
 
 def now_utc():
     return datetime.datetime.now(datetime.timezone.utc)
+
+
+def next_utc_day(at):
+    """The next daily-cap reset: midnight at the start of the next UTC day."""
+    return (at + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def default_queue_path():
@@ -146,14 +166,23 @@ def locked(path):
         os.close(fd)
 
 
+def record_result(entry, result, at, reason=None):
+    """Append one immutable outcome; stats reads these events, not statuses."""
+    event = {"result": result, "at": fmt_time(at)}
+    if reason is not None:
+        event["reason"] = reason
+    entry.setdefault("events", []).append(event)
+
+
 def close_expired(entries, at):
-    """Mark queued entries whose expiry has passed as expired; True if any."""
+    """Expire active entries whose expiry has passed; True if any changed."""
     changed = False
     for e in entries:
         expires = parse_time(e.get("expires"))
-        if e.get("status") == "queued" and expires is not None and expires <= at:
+        if e.get("status") in ACTIVE_STATUSES and expires is not None and expires <= at:
             e["status"] = "expired"
             e["next_try"] = None
+            record_result(e, "expired", at)
             changed = True
     return changed
 
@@ -165,7 +194,8 @@ def split_flags(argv):
     i = 0
     while i < len(argv):
         arg = argv[i]
-        if arg in ("--queue", "--now", "--reason", "--since") and i + 1 < len(argv):
+        if arg in ("--queue", "--now", "--reason", "--since", "--days",
+                   "--kind", "--ready", "--expires") and i + 1 < len(argv):
             flags[arg[2:]] = argv[i + 1]
             i += 2
         else:
@@ -179,25 +209,31 @@ def fail(message):
     return 1
 
 
-def new_entry(ref, priority, expires, at):
+def new_entry(ref, priority, expires, at, kind="thought", ready=None):
     return {
         "id": uuid.uuid4().hex[:8],
         "ref": ref,
+        "kind": kind,
         "priority": priority,
         "added": fmt_time(at),
+        "ready": fmt_time(ready or at),
         "expires": fmt_time(expires),
         "status": "queued",
         "next_try": None,
         "refusals": [],
         "refusal_count": 0,
+        "events": [],
     }
 
 
 def is_due(entry, at):
-    if entry.get("status") != "queued":
+    if entry.get("status") not in ACTIVE_STATUSES:
         return False
     expires = parse_time(entry.get("expires"))
     if expires is not None and expires <= at:
+        return False
+    ready = parse_time(entry.get("ready") or entry.get("added"))
+    if ready is not None and ready > at:
         return False
     next_try = parse_time(entry.get("next_try"))
     if next_try is not None and next_try > at:
@@ -205,25 +241,51 @@ def is_due(entry, at):
     return True
 
 
+def next_score(entry, at):
+    """Releases, then entries stale within 24h, then oldest; legacy priority
+    remains the final tie-breaker so old queue files and commands still work."""
+    expires = parse_time(entry.get("expires"))
+    stale = expires is not None and expires <= at + STALE_WINDOW
+    return (
+        0 if entry.get("kind", "thought") == "release" else 1,
+        0 if stale else 1,
+        fmt_time(expires) if stale else "",
+        entry.get("ready") or entry.get("added") or "",
+        -int(entry.get("priority", 0)),
+        entry.get("id", ""),
+    )
+
+
 def cmd_add(flags, pos, at):
     if not pos:
-        return fail("usage: add <ref> [priority] [expiry]")
+        return fail("usage: add <ref> [priority] [expiry] [--kind KIND] [--ready TIME]")
     ref = pos[0]
     try:
         priority = int(pos[1]) if len(pos) > 1 else 0
     except ValueError:
         return fail(f"priority must be an integer, got {pos[1]!r}")
-    expires = parse_time(pos[2]) if len(pos) > 2 else None
-    if len(pos) > 2 and expires is None:
-        return fail(f"expiry must be an ISO 8601 time, got {pos[2]!r}")
+    kind = flags.get("kind", "thought")
+    if kind not in KINDS:
+        return fail(f"kind must be one of {', '.join(KINDS)}, got {kind!r}")
+    if flags.get("expires") and len(pos) > 2:
+        return fail("give expiry either positionally or with --expires, not both")
+    expiry_text = flags.get("expires") or (pos[2] if len(pos) > 2 else None)
+    expires = parse_time(expiry_text)
+    if expiry_text is not None and expires is None:
+        return fail(f"expiry must be an ISO 8601 time, got {expiry_text!r}")
+    ready = parse_time(flags.get("ready")) if flags.get("ready") else at
+    if ready is None:
+        return fail(f"ready must be an ISO 8601 time, got {flags['ready']!r}")
     path = flags.get("queue") or os.environ.get("POST_QUEUE_FILE") or default_queue_path()
     entries = load_queue(path)
-    close_expired(entries, at)
+    expired_changed = close_expired(entries, at)
     for entry in entries:
-        if entry.get("ref") == ref and entry.get("status") == "queued":
+        if entry.get("ref") == ref and entry.get("status") in ACTIVE_STATUSES:
+            if expired_changed:
+                save_queue(path, entries)
             print(json.dumps({"already_queued": True, "entry": entry}, sort_keys=True))
             return 0
-    entry = new_entry(ref, priority, expires, at)
+    entry = new_entry(ref, priority, expires, at, kind, ready)
     entries.append(entry)
     save_queue(path, entries)
     print(json.dumps({"already_queued": False, "entry": entry}, sort_keys=True))
@@ -239,18 +301,20 @@ def cmd_next(flags, pos, at):
     if close_expired(entries, when):
         save_queue(path, entries)
     due = [e for e in entries if is_due(e, when)]
-    due.sort(key=lambda e: (-int(e.get("priority", 0)), e.get("added", "")))
+    due.sort(key=lambda e: next_score(e, when))
     future = []
     for e in entries:
-        if e.get("status") != "queued":
+        if e.get("status") not in ACTIVE_STATUSES:
             continue
         expires = parse_time(e.get("expires"))
         if expires is not None and expires <= when:
             continue
+        ready = parse_time(e.get("ready") or e.get("added"))
         retry = parse_time(e.get("next_try"))
-        if retry is not None and retry > when:
-            if expires is None or retry < expires:
-                future.append(retry)
+        available = max(t for t in (ready, retry) if t is not None) if ready or retry else None
+        if available is not None and available > when:
+            if expires is None or available < expires:
+                future.append(available)
     look_again = fmt_time(min(future)) if future else None
     print(json.dumps({"entry": due[0] if due else None, "look_again_at": look_again}, sort_keys=True))
     return 0
@@ -268,17 +332,25 @@ def cmd_refused(flags, pos, at):
     entry = next((e for e in entries if e.get("id") == entry_id), None)
     if entry is None:
         return fail(f"no entry with id {entry_id!r}")
-    if entry.get("status") != "queued":
-        return fail(f"entry {entry_id!r} is {entry.get('status')}, not queued")
+    if entry.get("status") not in ACTIVE_STATUSES:
+        return fail(f"entry {entry_id!r} is {entry.get('status')}, not active")
+    close_expired(entries, at)
+    if entry.get("status") == "expired":
+        save_queue(path, entries)
+        return fail(f"entry {entry_id!r} expired before the refusal was recorded")
     entry.setdefault("refusals", []).append({"reason": reason, "at": fmt_time(at)})
     entry["refusal_count"] = len(entry["refusals"])
-    if reason == "gap":
-        entry["next_try"] = fmt_time(at + GAP_RETRY)
-    elif reason == "cap":
-        entry["next_try"] = fmt_time(at + CAP_RETRY)
-    elif reason == "voice":
-        entry["status"] = "needs-rewrite"
-        entry["next_try"] = None
+    if reason == "cap":
+        entry["status"] = "waiting"
+        entry["next_try"] = fmt_time(next_utc_day(at))
+        record_result(entry, "carried", at, "no-slot")
+    else:
+        record_result(entry, "refused", at, reason)
+        if reason == "gap":
+            entry["next_try"] = fmt_time(at + GAP_RETRY)
+        elif reason == "voice":
+            entry["status"] = "needs-rewrite"
+            entry["next_try"] = None
     if entry["refusal_count"] >= PARK_AFTER_REFUSALS and entry["status"] == "queued":
         entry["status"] = "parked"
         entry["next_try"] = None
@@ -296,8 +368,15 @@ def cmd_sent(flags, pos, at):
     entry = next((e for e in entries if e.get("id") == entry_id), None)
     if entry is None:
         return fail(f"no entry with id {entry_id!r}")
+    if entry.get("status") not in ACTIVE_STATUSES:
+        return fail(f"entry {entry_id!r} is {entry.get('status')}, not active")
+    close_expired(entries, at)
+    if entry.get("status") == "expired":
+        save_queue(path, entries)
+        return fail(f"entry {entry_id!r} expired before it was posted")
     entry["status"] = "sent"
     entry["next_try"] = None
+    record_result(entry, "posted", at)
     save_queue(path, entries)
     print(json.dumps({"entry": entry}, sort_keys=True))
     return 0
@@ -307,25 +386,58 @@ def cmd_stats(flags, pos, at):
     since = parse_time(flags.get("since") or (pos[0] if pos else None))
     if pos and since is None and not flags.get("since"):
         return fail(f"bad time {pos[0]!r}")
+    days = None
+    if flags.get("days"):
+        try:
+            days = int(flags["days"])
+        except ValueError:
+            return fail(f"days must be a positive integer, got {flags['days']!r}")
+        if days < 1:
+            return fail("days must be a positive integer")
+        since = at - datetime.timedelta(days=days)
     path = flags.get("queue") or os.environ.get("POST_QUEUE_FILE") or default_queue_path()
     entries = load_queue(path)
-    if since is not None:
+    if since is not None and days is None:
         entries = [e for e in entries if (parse_time(e.get("added")) or since) >= since]
     counts = {
         "total": len(entries),
         "queued": 0,
+        "waiting": 0,
         "needs_rewrite": 0,
         "parked": 0,
         "expired": 0,
         "sent": 0,
         "more_than_two_refusals": 0,
+        "no_slot_refused": 0,
     }
+    if days is not None:
+        counts.update({"posted": 0, "carried": 0, "expired": 0, "refused": 0,
+                       "no_slot_lost": 0, "longest_ready_to_posted_seconds": 0})
     for e in entries:
         status = str(e.get("status")).replace("-", "_")
-        if status in counts:
+        if status in counts and (days is None or status not in RESULTS):
             counts[status] += 1
         if int(e.get("refusal_count", 0)) > 2:
             counts["more_than_two_refusals"] += 1
+        events = e.get("events", [])
+        had_no_slot = any(event.get("reason") == "no-slot" for event in events)
+        for event in events:
+            when = parse_time(event.get("at"))
+            if since is not None and (when is None or when < since):
+                continue
+            result = event.get("result")
+            if result in RESULTS and days is not None:
+                counts[result] += 1
+                if result in ("expired", "refused") and had_no_slot:
+                    counts["no_slot_lost"] += 1
+            if result == "refused" and event.get("reason") == "no-slot":
+                counts["no_slot_refused"] += 1
+            if result == "posted" and days is not None and when is not None:
+                ready = parse_time(e.get("ready") or e.get("added"))
+                if ready is not None:
+                    wait = max(0, int((when - ready).total_seconds()))
+                    counts["longest_ready_to_posted_seconds"] = max(
+                        counts["longest_ready_to_posted_seconds"], wait)
     print(json.dumps(counts, sort_keys=True))
     return 0
 

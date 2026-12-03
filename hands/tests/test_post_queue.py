@@ -44,10 +44,14 @@ class PostQueueTest(unittest.TestCase):
         text = out.getvalue()
         return code, json.loads(text) if text.strip() else None
 
-    def add(self, ref, priority="0", expiry=None, now=T0):
+    def add(self, ref, priority="0", expiry=None, now=T0, kind=None, ready=None):
         argv = ["add", ref, priority]
         if expiry is not None:
             argv.append(expiry)
+        if kind is not None:
+            argv += ["--kind", kind]
+        if ready is not None:
+            argv += ["--ready", ready]
         argv += ["--now", now]
         code, data = self.run_tool(*argv)
         self.assertEqual(code, 0, data)
@@ -61,6 +65,77 @@ class PostQueueTest(unittest.TestCase):
         self.assertEqual(data["entry"]["id"], first["id"])
         entries = post_queue.load_queue(self.queue)
         self.assertEqual(len(entries), 1)
+
+    def test_release_is_returned_ahead_of_an_older_thought(self):
+        thought = self.add("notes/old-thought.md", "99", now=T0)
+        release = self.add("notes/new-release.md", "0", now=T1, kind="release")
+        code, data = self.run_tool("next", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["id"], release["id"])
+        self.assertNotEqual(data["entry"]["id"], thought["id"])
+
+    def test_expiring_entry_beats_an_older_entry_without_expiry(self):
+        old = self.add("notes/old-thought.md", "99", now=T0)
+        expiring = self.add("notes/stale-show.md", "0", expiry=T2, now=T1, kind="show")
+        code, data = self.run_tool("next", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["id"], expiring["id"])
+        self.assertNotEqual(data["entry"]["id"], old["id"])
+
+    def test_ready_time_defers_an_entry_and_reports_the_next_look(self):
+        entry = self.add("notes/later.md", ready=T2)
+        code, data = self.run_tool("next", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertIsNone(data["entry"])
+        self.assertEqual(data["look_again_at"], T2)
+        _, data = self.run_tool("next", "--now", T2)
+        self.assertEqual(data["entry"]["id"], entry["id"])
+
+    def test_cap_carries_entry_as_waiting_and_records_the_miss(self):
+        entry = self.add("notes/release.md", kind="release")
+        code, data = self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["status"], "waiting")
+        self.assertEqual(data["entry"]["events"][-1]["result"], "carried")
+        self.assertEqual(data["entry"]["events"][-1]["reason"], "no-slot")
+        _, stats = self.run_tool("stats", "--days", "7", "--now", T2)
+        self.assertEqual(stats["carried"], 1)
+        self.assertEqual(stats["waiting"], 1)
+        self.assertEqual(stats["no_slot_refused"], 0)
+
+    def test_legacy_entry_without_new_fields_still_loads_and_runs(self):
+        legacy = {"id": "legacy01", "ref": "notes/legacy.md", "priority": 4,
+                  "added": T0, "expires": None, "status": "queued",
+                  "next_try": None, "refusals": [], "refusal_count": 0}
+        Path(self.queue).write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+        code, data = self.run_tool("next", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["id"], "legacy01")
+        self.assertEqual(data["entry"].get("kind", "thought"), "thought")
+
+    def test_stats_days_counts_all_result_kinds(self):
+        posted = self.add("notes/posted.md")
+        self.run_tool("sent", posted["id"], "--now", T1)
+        carried = self.add("notes/carried.md")
+        self.run_tool("refused", carried["id"], "--reason", "cap", "--now", T1)
+        refused = self.add("notes/refused.md")
+        self.run_tool("refused", refused["id"], "--reason", "other", "--now", T1)
+        self.add("notes/expired.md", expiry=T1)
+        self.run_tool("next", "--now", T1)
+        code, stats = self.run_tool("stats", "--days", "7", "--now", T2)
+        self.assertEqual(code, 0)
+        for result in ("posted", "carried", "expired", "refused"):
+            self.assertEqual(stats[result], 1, result)
+
+    def test_no_slot_loss_and_longest_wait_are_measured(self):
+        lost = self.add("notes/lost.md", expiry=T2, kind="release")
+        self.run_tool("refused", lost["id"], "--reason", "cap", "--now", T1)
+        self.run_tool("next", "--now", T2)
+        posted = self.add("notes/posted.md", kind="release", ready=T1)
+        self.run_tool("sent", posted["id"], "--now", T2)
+        _, stats = self.run_tool("stats", "--days", "7", "--now", T2)
+        self.assertEqual(stats["no_slot_lost"], 1)
+        self.assertEqual(stats["longest_ready_to_posted_seconds"], 5 * 60 * 60)
 
     def test_next_returns_at_most_one_due_entry(self):
         low = self.add("notes/draft-low.md", "1")
@@ -101,10 +176,10 @@ class PostQueueTest(unittest.TestCase):
         entry = self.add("notes/draft-cap.md", "5")
         code, data = self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T1)
         self.assertEqual(code, 0)
-        self.assertEqual(data["entry"]["next_try"], "2026-12-04T07:00:00Z")
+        self.assertEqual(data["entry"]["next_try"], "2026-12-04T00:00:00Z")
         _, before = self.run_tool("next", "--now", T2)
         self.assertIsNone(before["entry"])
-        _, after = self.run_tool("next", "--now", "2026-12-04T07:00:00Z")
+        _, after = self.run_tool("next", "--now", "2026-12-04T00:00:00Z")
         self.assertEqual(after["entry"]["id"], entry["id"])
 
     def test_voice_refusal_is_never_retried_unchanged(self):
