@@ -267,11 +267,13 @@ def projects() -> list[str]:
     key = lambda title: re.sub(r"\W+", " ", CLOSED.sub("", title)).strip().casefold()  # noqa: E731
     still = {key(t) for t in now}
     gone = [t for t in before if key(t) not in still] if isinstance(before, list) else []
-    closed = [t for t in now if CLOSED.search(t)]
+    # Marked closed since the last dream: one still marked in the last dream's list was told then.
+    was = set(before) if isinstance(before, list) else set()
+    closed = [t for t in now if CLOSED.search(t) and t not in was]
     if not (gone or closed):
         return []
     lines = ["## your mind's projects", "",
-             f"notes/PROJECTS.md holds {len(now) - len(closed)} open now. Since the last dream:", ""]
+             f"notes/PROJECTS.md holds {sum(1 for t in now if not CLOSED.search(t))} open now. Since the last dream:", ""]
     lines += [f"- marked done or dropped: {t}" for t in closed[:MAX_PROJECTS]]
     lines += [f"- gone from the list (finished or dropped): {t}" for t in gone[:MAX_PROJECTS]]
     return ["\n".join(lines)]
