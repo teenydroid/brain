@@ -653,6 +653,20 @@ or so). It works from:
   `learning`: `remember`, the diary, and journal entries learned before
   2026-11-13; never a conversation),
   newest first, each with an alias such as `[c3]`;
+- what the mind did since the last dream (`bin/lib/mind_trail.py`): its
+  broker calls from `state/broker/ledger.jsonl` (each act with its status,
+  pull requests opened or refused with their titles, a refusal with the
+  broker's own words; the reads only counted), its journal entries
+  (`notes/JOURNAL.md`, newest first, each cut to 400 characters), and the
+  projects it finished or dropped (marked so in `notes/PROJECTS.md`, or gone
+  from it since the list the last dream kept in `state/dream/projects.json`).
+  Before this a dream saw only the beat's intents and the ledgers' totals,
+  so the page kept promises the mind had kept and never heard of the ones it
+  broke;
+- what the playbooks and the studio did (`state/act/*/runs.jsonl`,
+  `state/studio/runs.jsonl`): runs and actions counted per playbook, the
+  studio's runs by outcome, and the most common reasons a run or an action
+  did not act;
 - the follow-ups still waiting, and the page as it stands;
 - the scoreboard and the lab (`bin/lib/scoreboard.py`): the lines of
   `hands/stats board` and the average result per format, the open
@@ -696,7 +710,8 @@ The message is at most 60 KiB (`reflect.MAX_PROMPT_BYTES`): the core holds
 any prompt over 64 KiB for review and the turn fails, which on 2026-11-13
 stopped a 90,022-character dream. A busy day is cut to fit, a tenth at a
 time: first the oldest items of the longest extra list (what people said,
-the tasks, the learnings, each newest first, never below 10 items), then the
+the tasks, the learnings, what the mind did and its journal, each newest
+first, never below 10 items), then the
 earliest beats (never below 20), then each of the day's notes shortened to
 300 characters, then the earliest notes (never below 10): on 2026-11-14, 61
 notes alone came to 39 KB. Each cut is said in the message, so Teeny knows
@@ -1224,8 +1239,8 @@ Every scheduled job is in one of two files:
     notifications and new stars into the inbox through the inbound guard,
     off until `GH_INBOUND=1`;
   - `babysit` (`bin/babysit`, every 10 minutes), the pull-request
-    babysitter: audits every open pull request on teenydroid/brain and
-    teenydroid/diary in code and logs every prompt-injection attempt;
+    babysitter: audits every open pull request on tiny-terminal/brain and
+    tiny-terminal/diary in code and logs every prompt-injection attempt;
     labels and comments only with `BABYSIT=1`, merges a person-approved,
     green, clean head only with `BABYSIT_MERGE=1` (docs/hands.md, "babysit");
     and `babysitter`, the agent that works Teeny's own pull requests (§6a);
@@ -1248,7 +1263,7 @@ Every scheduled job is in one of two files:
     failed check; `probe_attempts` on its line and in `state/health.json`
     keeps that visible. Only a check whose every attempt failed counts. Two
     such failures in a row raise one alarm:
-    a `health` stimulus and one issue on teenydroid/brain, closed when the
+    a `health` stimulus and one issue on tiny-terminal/brain, closed when the
     model answers again. When it answers, `bin/health` also re-screens the
     guard holds an outage made (docs/hands.md, "Re-screening"). With
     `SPINE_FALLBACK_MODEL` in `secrets/spine.env`, the same two failures,
@@ -1277,7 +1292,7 @@ Every scheduled job is in one of two files:
     newer failure is folded into it, so cron's quick retries of one slot count
     once, and failures two minutes or more apart count separately. At
     `PLAYBOOK_ALARM_RUNS` (3, `secrets/teeny.env`) runs in a row it raises a
-    `health · alarm` stimulus and one issue on teenydroid/brain, unless the
+    `health · alarm` stimulus and one issue on tiny-terminal/brain, unless the
     model alarm above is open. The issue is fixed sentences, the run count,
     the times and one more thing: the class of the error, which is bin/act's
     own words up to the first colon, scrubbed. It never carries stderr, stdout
@@ -1573,7 +1588,7 @@ both.
   goes to the webhook, everything else to `web`. The tunnel carries only
   `/api/webhooks/x`, from the Worker teeny-xhook.teenydroid.workers.dev
   (`deploy/cloudflared/worker.js`) by a Workers VPC service.
-- **The receipts.** `teenydroid/diary` is a hash-chained, append-only
+- **The receipts.** `tiny-terminal/diary` is a hash-chained, append-only
   ledger of Teeny's actions at `receipts/YYYY/MM/YYYY-MM-DD.jsonl`, with the
   head in `head.json`. Each line holds checkable references (X post ids,
   Solana signatures, GitHub commits, Moltbook ids), a salted commitment to

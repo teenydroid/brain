@@ -165,6 +165,9 @@ hands/lib/teeny_hands/git.py
 hands/lib/teeny_hands/git_cli.py
 hands/lib/teeny_hands/guard/
 hands/lib/teeny_hands/hand.py
+# Which keys each hand reads (evals/hand-keys.toml, frozen with evals/**): the
+# tests that pin the allowance and the scan that keeps it whole are the operator's.
+hands/tests/test_hand_keys.py
 hands/lib/teeny_hands/hn/
 hands/lib/teeny_hands/keychain/
 hands/lib/teeny_hands/deliveries/

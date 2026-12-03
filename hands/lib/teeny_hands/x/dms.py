@@ -48,8 +48,8 @@ import sys
 from typing import Any, Iterable, Mapping
 
 from .. import hand
-from . import cache, oauth2, xchat
-from .client import XApi, XError
+from . import cache, credit, oauth2, xchat
+from .client import XApi, XError, XPaused, check_paused
 
 try:
     from ..guard.gate import check_fields
@@ -328,7 +328,16 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
         api = api or XApi.from_settings()
         token = oauth2.access_token(post)
         me = _me(api, token)
-        session = session or xchat.Session(me, lambda ids: _public_keys(api, token, ids))
+        unread: list[XPaused] = []
+
+        def keys(ids: list[str]) -> Json:
+            try:
+                return _public_keys(api, token, ids)
+            except XPaused as why:
+                unread.append(why)  # the SDK may swallow it and drop the message
+                raise
+
+        session = session or xchat.Session(me, keys)
         batches: dict[str, list[str]] = {}
         with hand.transaction(conn):
             for row in inbox:
@@ -341,8 +350,6 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
                 for cid, events in polled.items():
                     _keep_key_events(conn, cid, polled_keys.get(cid) or [])
                     batches.setdefault(cid, []).extend(events)
-                conn.execute("INSERT INTO x_dm_polls (name, at) VALUES ('events', ?)"
-                             " ON CONFLICT(name) DO UPDATE SET at = excluded.at", (hand.now(),))
         counts = {s: 0 for s in STATUSES}
         fresh: list[tuple[str, Json]] = []
         seen_events: set[str] = set()
@@ -356,7 +363,14 @@ def ingest(poll: bool = False, api: XApi | None = None, session: xchat.Session |
                     continue
                 seen_events.add(message["id"])
                 fresh.append((_conversation_id(message["conversation_id"]) or cid, message))
+        if unread:
+            raise unread[0]  # a key could not be fetched: the inbox stays as it is for the next run
         handles = _handles(api, sorted({m["sender_id"] for _, m in fresh}))
+        if polling:
+            # Only now is the poll done: a poll-only event has no inbox row, so a
+            # pause that stopped this run before here must leave the poll due.
+            conn.execute("INSERT INTO x_dm_polls (name, at) VALUES ('events', ?)"
+                         " ON CONFLICT(name) DO UPDATE SET at = excluded.at", (hand.now(),))
         for cid, message in fresh:
             participant = _participant(cid, me)
             status, note, hold_id = None, None, None
@@ -408,6 +422,10 @@ def pending(limit: int = 5) -> Json:
     """The conversations with messages waiting for their thread, the longest
     waiting first: each with its new messages, oldest first, and what the
     account said there from elsewhere (the mind's `reply_x_dm`) since."""
+    at = None if hand.dry_run() else credit.paused()
+    if at is not None:
+        # No thread is asked for an answer X would not take: they wait, whole.
+        return {"conversations": [], "paused": XPaused(at).detail}
     conn = db()
     rows = conn.execute(
         "SELECT conversation_id, MIN(seen_at) AS since FROM x_dm_messages WHERE status IN ('pending', 'failed')"
@@ -547,6 +565,7 @@ def send(body: Any, api: XApi | None = None, session: xchat.Session | None = Non
                                next='{"do": "open_delivery", "conversation_id": "<id>", "for": "<what>"} first, then ask')
 
     _check_ask_is_sealed()
+    check_paused()
     text = _guarded(raw, {"conversation_id": cid, "reply_to": reply_to})
     with hand.lock("x-dm-send"):
         cap = hand.number("X_DM_MAX_PER_DAY", DEFAULT_MAX_PER_DAY, 0, 500)

@@ -68,7 +68,7 @@ class FakeGitHub:
             return {}
         if path.endswith("/pulls"):
             self.pr = body
-            return {"number": 77, "html_url": "https://github.com/teenydroid/brain/pull/77"}
+            return {"number": 77, "html_url": "https://github.com/tiny-terminal/brain/pull/77"}
         raise AssertionError((method, path))
 
     def open_pr(self, owner, name, head, base, title, body):
@@ -161,7 +161,7 @@ class UpstreamTest(unittest.TestCase):
         self.assertEqual(json.loads(base64.b64decode(puts["core/package-lock.json"]["content"]))["packages"]["node_modules/openclaw"]["version"], NEW)
         self.assertEqual({p["branch"] for p in puts.values()}, {f"teeny/pin-bump-openclaw-{NEW}"})
         self.assertEqual((puts["core/package.json"]["sha"], puts["core/package-lock.json"]["sha"]), ("pkgsha", "locksha"))
-        self.assertEqual((self.gh.pr["owner"], self.gh.pr["name"], self.gh.pr["base"]), ("teenydroid", "brain", "main"))
+        self.assertEqual((self.gh.pr["owner"], self.gh.pr["name"], self.gh.pr["base"]), ("tiny-terminal", "brain", "main"))
         self.assertEqual(self.gh.pr["head"], f"teeny/pin-bump-openclaw-{NEW}")
         # never merged from here
         self.assertFalse([c for c in self.gh.calls if "merge" in c[1]])

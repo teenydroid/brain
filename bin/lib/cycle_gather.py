@@ -22,7 +22,7 @@ from typing import Any, Callable
 
 Json = dict[str, Any]
 
-REPO = os.environ.get("CYCLE_REPO", "teenydroid/brain")
+REPO = os.environ.get("CYCLE_REPO", "tiny-terminal/brain")
 HOURS = 48
 
 

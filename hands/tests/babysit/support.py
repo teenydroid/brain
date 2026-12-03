@@ -9,8 +9,8 @@ from typing import Any
 
 from gh.support import T0, TOKEN, Scratch  # noqa: F401 - re-exported
 
-REPO = "teenydroid/brain"
-DIARY = "teenydroid/diary"
+REPO = "tiny-terminal/brain"
+DIARY = "tiny-terminal/diary"
 HEAD = "a" * 40
 BASE = "b" * 40
 FROZEN = (Path(__file__).resolve().parents[3] / "evals" / "frozen.txt").read_text()

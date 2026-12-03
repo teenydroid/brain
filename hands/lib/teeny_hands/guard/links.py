@@ -47,7 +47,7 @@ DEFAULT_LINK_ALLOWLIST: tuple[str, ...] = (
     "pump.fun/",
     # Teeny's own code, its Moltbook, its inbox, and the
     # explorer its wallet's receipts are read on.
-    "github.com/teenydroid",
+    "github.com/tiny-terminal",
     "moltbook.com",
     "www.moltbook.com",
     "agentmail.to",

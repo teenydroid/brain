@@ -39,7 +39,17 @@ import urllib.parse
 from typing import Any, Mapping
 
 from .. import hand
-from .client import GitHubApi, GitHubError, is_own, split_repo, user
+from .client import (
+    DEFAULT_USER,
+    FORMER_USER,
+    RENAMED_AT,
+    GitHubApi,
+    GitHubError,
+    is_own,
+    recorded_slugs,
+    split_repo,
+    user,
+)
 
 STATUSES = ("offered", "held", "skipped")
 #: The most of one notification's words that reach the mind.
@@ -153,8 +163,13 @@ def _one(gh: GitHubApi, conn: sqlite3.Connection, note: Mapping[str, Any], count
     found = _NUMBER.search(subject_path)
     number = int(found.group(1)) if found else None
     comment = _COMMENT.search(comment_path or "")
-    key = f"{repo}#{number}:{comment.group(2) if comment else 'opened'}"
-    if conn.execute("SELECT 1 FROM gh_notifications WHERE key = ?", (key,)).fetchone():
+    tail = f"#{number}:{comment.group(2) if comment else 'opened'}"
+    key = repo + tail
+    # Also the key it had before my account was renamed, so nothing is told
+    # twice. Never a later row: that repository is a stranger's.
+    former = f"{FORMER_USER}/{name}{tail}" if owner.lower() == DEFAULT_USER else key
+    if conn.execute("SELECT 1 FROM gh_notifications WHERE key = ? OR (key = ? AND at < ?)",
+                    (key, former, RENAMED_AT)).fetchone():
         return
     kind = _kind(note, subject_path, comment_path)
     item: Mapping[str, Any] = {}
@@ -226,7 +241,7 @@ def stars(gh: GitHubApi, conn: sqlite3.Connection) -> int:
         if not isinstance(count, int):
             continue
         full = repo["full_name"]
-        row = conn.execute("SELECT stars FROM gh_stars WHERE repo = ?", (full,)).fetchone()
+        row = conn.execute("SELECT stars FROM gh_stars WHERE repo IN (?, ?) ORDER BY at DESC", recorded_slugs(full)).fetchone()
         with hand.transaction(conn):
             conn.execute("INSERT INTO gh_stars (repo, stars, at) VALUES (?, ?, ?)"
                          " ON CONFLICT(repo) DO UPDATE SET stars = excluded.stars, at = excluded.at", (full, count, hand.now()))

@@ -104,9 +104,9 @@ export default definePluginEntry({
 
     api.on("before_prompt_build", async (event, ctx) => {
       const started = Date.now();
-      const queue = await wakeContext(guard?.policy.wakeContext, ctx.agentId, undefined, (line) => api.logger.info(line));
+      const queue = await wakeContext(guard?.policy.wakeContext, ctx.agentId, undefined, (line) => api.logger.info(line), event.prompt);
       if (queue) guard?.blockGiven({ ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) });
-      // A quiet wake gets a small tool budget (guard.ts, QUIET_WAKE_TOOL_CALLS): read from the digest just written.
+      // A wake of the mind gets its kind's tool budget (guard.ts, WAKE_TOOL_CALLS): read from the digest just written.
       guard?.wakeGiven({ ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) }, event.prompt, started);
       // An X reply turn: the thread it is in, from the ledgers (bin/x-thread), keyed on the session's conversation.
       const thread = queue ? undefined : await threadContext(guard?.policy.threadContext, ctx.agentId, ctx.sessionKey, undefined, (line) => api.logger.info(line));

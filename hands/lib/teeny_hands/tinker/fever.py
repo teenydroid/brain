@@ -1,6 +1,7 @@
 """hands/tinker fever: the page my own fine-tune writes about itself each day.
 
-Once a day the run that drafts (TINKER_DRAFTER) is asked what it is horny for,
+Off unless TINKER_FEVER=1. While it is on, once a day the run that drafts
+(TINKER_DRAFTER) is asked what it is horny for,
 what fights it wants and what it thinks is going on. Its hottest answers, one
 line each, become state/tinker/FEVER.md, which teeny-guardrails puts in the
 system prompt of the agents that wake (core/plugins/teeny-guardrails/fever.ts),
@@ -34,6 +35,9 @@ from ..hf import scan
 from . import jobs
 
 Json = dict[str, Any]
+
+#: TINKER_FEVER when secrets/teeny.env does not set it: no page unless I am told to write one.
+DEFAULT_ON = False
 
 OBSESSION = "what i'm horny for"
 #: Heading -> what the model is asked. Filth, fights and theories: never rules.
@@ -192,12 +196,19 @@ def _saved(done: Path) -> dict[str, str]:
     return {h: t for h, t in said.items() if h in known and isinstance(t, str) and fit(t)[0] == t}
 
 
+def _on_now() -> bool:
+    """The switch as secrets/teeny.env says it now: a run takes minutes, and
+    the settings are otherwise read once per process."""
+    hand._ENV_CACHE = None
+    return hand.flag("TINKER_FEVER", DEFAULT_ON)
+
+
 def fever() -> Json:
     """Today's page, written once a day by the run that drafts."""
     # The page is only ever written or removed under this short lock, and a
     # writer looks at the switch again inside it: once an off run has returned,
     # no run that began earlier can put the page back.
-    if not hand.flag("TINKER_FEVER", True):
+    if not _on_now():
         # Off means off now, not when the page grows old: the page goes too.
         with hand.lock("tinker-fever-page", timeout=60):
             page().unlink(missing_ok=True)
@@ -212,7 +223,7 @@ def fever() -> Json:
             saved = _saved(done)
             if len(saved) >= LEAST:
                 with hand.lock("tinker-fever-page", timeout=60):
-                    if hand.flag("TINKER_FEVER", True):
+                    if _on_now():
                         _write(page(), render(day, saved))
                         return {"status": "restored", "day": day, "lines": saved}
                 return {"status": "off", "note": "TINKER_FEVER is off"}
@@ -264,7 +275,7 @@ def fever() -> Json:
         if len(lines) < LEAST:
             raise hand.HandError(f"only {len(lines)} of {len(asked)} answers were fit to keep; yesterday's page stands")
         with hand.lock("tinker-fever-page", timeout=60):
-            if not hand.flag("TINKER_FEVER", True):
+            if not _on_now():
                 # Switched off while it was asking: nothing is published, and the day stays open.
                 page().unlink(missing_ok=True)
                 return {"status": "off", "note": "TINKER_FEVER was switched off while it asked"}

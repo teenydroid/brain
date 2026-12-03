@@ -1031,7 +1031,7 @@ class Watch(EvolveCase):
         self.assertIn("pull/1", issue["body"])  # the revert
         self.assertIn("help", issue["body"].lower())
         self.assertNotIn("STRANGER TEXT", issue["body"])
-        self.assertEqual(pub.labels, [{"repo": "teenydroid/brain", "number": 101, "labels": ["help wanted"]}])
+        self.assertEqual(pub.labels, [{"repo": "tiny-terminal/brain", "number": 101, "labels": ["help wanted"]}])
 
 
 

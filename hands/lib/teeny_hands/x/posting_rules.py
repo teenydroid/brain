@@ -88,7 +88,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
 from .. import hand, tags
-from .client import number_setting
+from .client import XPaused, number_setting
 from .model import utf16_length
 
 #: X's classic length: what a post is written to, no longer a cap
@@ -764,6 +764,8 @@ def check_community(conn: sqlite3.Connection, author_id: str, handle: str | None
             if any(_is_their_recent_tiny_post(p, author_id) for p in search(tiny_search_query(handle)) or []):
                 return
             searched = "X's search finds no post of theirs about $TINY in the last 7 days"
+        except XPaused:
+            raise  # X is paused: not knowing yet is no verdict on the author
         except Exception as exc:  # noqa: BLE001 - a failed search is no proof of community
             searched = f"X's search failed ({type(exc).__name__})"
     who = f"@{handle}" if handle else f"account {author_id}"

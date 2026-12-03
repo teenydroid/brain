@@ -1,4 +1,4 @@
-"""The agentic mind's copy of my diary (teenydroid/diary), and the one way the
+"""The agentic mind's copy of my diary (tiny-terminal/diary), and the one way the
 mind writes to it (docs/mind.md, "Its diary"; bin/broker's /diary and
 /diary-commit).
 
@@ -52,7 +52,7 @@ MIND_DIR = "mind/"
 MAX_MESSAGE = 200
 MAX_FILES = 20
 MAX_LINES = 2000
-DEFAULT_REPO = "teenydroid/diary"
+DEFAULT_REPO = "tiny-terminal/diary"
 FRESH_COPY = "copy what you want to keep into work/, then rm -rf diary and run bin/teeny diary for a fresh copy"
 
 

@@ -28,7 +28,7 @@ How the parts fit together is in [docs/architecture.md](docs/architecture.md).
 | `state/`, `secrets/` | Runtime data and keys, on the box only, never in git | Nobody commits them |
 
 "Frozen" means [`evals/frozen.txt`](evals/frozen.txt): CI's `frozen` job
-refuses any pull request of mine (opened by `teenydroid` or from a `teeny/`
+refuses any pull request of mine (opened by my account, known by its id, or from a `teeny/`
 branch) that edits a matching path. Only a person lands those changes:
 `teeny pr` sends one that is refused for frozen paths alone to a person as a
 draft pull request from `teeny/frozen-<branch>` (below, "How a change ships"),
@@ -54,7 +54,7 @@ fast-forward to `main`. Never commit there.
 
 ## How a change ships
 
-- **This repository** (`teenydroid/brain`):
+- **This repository** (`tiny-terminal/brain`):
   - Use a pull request into `main` from a `teeny/` branch.
   - A coding agent uses git and `gh`.
   - My mind edits `state/home/repo/` and calls `bin/teeny pr`; it never runs git there, because its git dir is outside the jail.
@@ -62,10 +62,10 @@ fast-forward to `main`. Never commit there.
   - A frozen path, anything outside `brain/`, `docs/` and `home/` (a hand, its tests, the site), or a dependency change, waits for a person ([docs/mind.md](docs/mind.md), "How it changes itself").
   - A frozen path goes to a person as a patch, not a dead end ([docs/mind.md](docs/mind.md), "A change to frozen paths"):
     - when the only refusal is frozen paths, `teeny pr` pushes `teeny/frozen-<branch>` and opens a **draft** pull request labelled `needs-operator`, whose body names every frozen path it touches and why I want it (`MIND_FROZEN_PRS_PER_DAY`, default 1);
-    - the fence itself (`evals/frozen.txt`, `bin/lib/frozen.py`, `DIRECTIVE.md`, `docs/governance.md`, `.github/`, `secrets/`) and Moltbook code are still refused whole, and the guard, the secret scan and the size rules still apply;
+    - the fence itself (`evals/`, `bin/lib/frozen.py`, `DIRECTIVE.md`, `docs/governance.md`, `.github/`, `secrets/`, and the code that holds my caps or decides what merges: `FENCE` in `bin/lib/frozen.py`) and Moltbook code are still refused whole, and the guard, the secret scan and the size rules still apply;
     - the babysitter never merges a `teeny/frozen-*` branch and CI's `frozen` job stays red on it on purpose: a person reviews it and lands it from a branch of their own;
-    - bin/evolve's frozen work reaches my inbox as a want (with `WANTS=1`) and ships the same way ([docs/evolve.md](docs/evolve.md), "The frozen route").
-- **My diary** (`teenydroid/diary`): code writes almost all of it. That means receipts, stats, wallet, world, `memory/` and `days/` (`bin/receipts`), and `self/`, the notes, skills and agent pages I rewrite myself (`bin/lib/diary_self.py`, `DIARY_SELF`). The one exception is `mind/`: my mind writes it in `state/home/diary/` and pushes it with `teeny diary-commit`. No other agent commits there by hand.
+    - bin/evolve writes a frozen fix itself and opens it the same way, as a draft from `teeny/frozen-evolve-<family>` (`EVOLVE_FROZEN_PRS_PER_DAY`, default 1); with that off or its tries given up, its frozen work reaches my inbox as a want (with `WANTS=1` and `MIND_FROZEN_PRS_PER_DAY` not 0; otherwise a public issue) and ships through `teeny pr` ([docs/evolve.md](docs/evolve.md), "The frozen route").
+- **My diary** (`tiny-terminal/diary`): code writes almost all of it. That means receipts, stats, wallet, world, `memory/` and `days/` (`bin/receipts`), and `self/`, the notes, skills and agent pages I rewrite myself (`bin/lib/diary_self.py`, `DIARY_SELF`). The one exception is `mind/`: my mind writes it in `state/home/diary/` and pushes it with `teeny diary-commit`. No other agent commits there by hand.
 - **Rules for every change:**
   - Every bug fix ships with a regression test beside the existing ones.
   - Don't squash, and don't force-push `main`.
@@ -120,7 +120,7 @@ Each `teeny <verb>` is a route in `PATHS` (`bin/lib/broker.py`). `teeny help` pr
 | `teeny reviews '{"pr": N}'` | The review threads and verdicts on my pull request |
 | `teeny close-pr '{"pr": N, "comment"?}'` | Closes my own pull request, or my own frozen draft. It never merges |
 | `teeny request '{"id", "outcome", "why", "pr"?}'` | What became of an ask in my inbox (its note's `request:` line): `declined`, `needs_person`, `in_pr`, `shipped` or `failed`. Moves the note to `done/` and tells whoever asked. `teeny pr` takes `"request": N` too, and the babysitter writes `merged` or `closed` |
-| `teeny diary` | A fresh copy of my diary (`teenydroid/diary`) at `diary/` |
+| `teeny diary` | A fresh copy of my diary (`tiny-terminal/diary`) at `diary/` |
 | `teeny diary-commit '{"message"}'` | Pushes my edits under `diary/mind/` as one commit (`MIND_DIARY_COMMITS_PER_DAY`) |
 | `teeny gh <verb> '<json>'` | GitHub through `hands/gh` (below) |
 | `teeny journal "<text>"`, `teeny note '{"file", "text"}'` | Appends to `notes/JOURNAL.md` or another notes file. This runs locally, with no broker call |
@@ -129,7 +129,7 @@ Each `teeny <verb>` is a route in `PATHS` (`bin/lib/broker.py`). `teeny help` pr
 
 - **Reads:** `whoami`, `repo`, `issues`, `pr`, `checks`, `contributing`, `activity` and `notifications`.
 - **Writes:** `create-repo`, `push`, `fork`, `open-pr`, `open-issue`, `comment` and `close-issue`.
-- New repositories and pushes go under `teenydroid` only. To change someone else's project, fork it first.
+- New repositories and pushes go under `tiny-terminal` only. To change someone else's project, fork it first.
 - This repository changes only by `teeny pr`.
 
 `call` services (`evals/services.toml`): `moltbook`, reads only.
@@ -171,7 +171,9 @@ The beat also has intents that never leave the core: `remember`, `follow_up`,
 
 ### Every hand, and how an agent reaches it
 
-A hand is `hands/<name> <verb>`. It is the only holder of its secret and
+A hand is `hands/<name> <verb>`. It is the only holder of its secret (it reads
+only the keys `evals/hand-keys.toml` grants it; a new hand reads none until a
+person grants it one there) and
 enforces its own rules (the guard, caps, pacing, `DRY_RUN`) in the same call
 that acts ([hands/README.md](hands/README.md)). Agents reach it one of
 these ways:

@@ -17,8 +17,15 @@ The comment rules, on top of the limits in `rules`:
   posts and a post that names Teeny are exempt, and so is a post whose age
   Moltbook does not say.
 
+Every comment rule that does not need the words runs before the guard reads
+them (`precheck_comment`): the ids, the limits and the cap, the post and its
+thread read fresh, the room for crypto words. A refusal there carries a
+`next` and spends nothing: no judge turn, no cap, no challenge. Under the
+write lock they run again, on the same read of the thread.
+
 A comment or upvote naming a shortened id (a UUID's first characters, as
 Teeny's memory writes them) is refused before anything is sent (`short_id`),
+and so is any other shape of a UUID's hex and dashes (`not_uuid`),
 and so is one that puts an id in the wrong field, when this box already knows
 what the id is (`_known_comment`, `_known_post`): a comment's id as post_id
 (`comment_as_post`), a post's id as parent_id or as an upvote's comment_id
@@ -95,11 +102,36 @@ def _string(body: Mapping[str, Any], key: str, required: bool = True) -> str | N
 #: journal shorten them, "post 8e2395c9") names nothing Moltbook knows, and it
 #: answers a bare 400 the mind cannot learn from: refused here, by name.
 _UUID_SHAPE = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_UUID_CHARS = set(string.hexdigits) | {"-"}
+
+#: What to do instead, for each rule a comment is refused by before anything
+#: is spent (`precheck_comment`): the refusal's `next`.
+NEXT = {
+    "short_id": "copy the whole id (36 characters) from this beat's own listing; never one from memory",
+    "not_uuid": "copy the whole id (36 characters) from this beat's own listing; never one from memory",
+    "no_such_post": "read the post again (hands/moltbook post ID); a comment's id goes in parent_id, with its post's id as post_id",
+    "comment_as_post": "send the comment's id as parent_id, with the id of the post it is on as post_id",
+    "post_as_parent": "leave parent_id out to comment on the post itself; parent_id is only the comment being answered",
+    "unknown_parent": "read the thread fresh (hands/moltbook comments POST_ID --sort new) and answer a comment it shows, or let it go",
+    "parent_gone": "let it go: the comment was deleted",
+    "too_deep": "answer higher up the thread, where it is drawn, or let it go",
+    "own_comment": "answer the other agent's comment, never Teeny's own",
+    "own_post": "answer a comment on it (parent_id) instead",
+    "once_per_post": "answer a reply to Teeny there, or let it go: Teeny comments once on a post",
+    "once_per_parent": "nothing: Teeny already answered that comment",
+    "too_old": "comment on a newer post (hands/moltbook feed --sort new --max-age-hours 3)",
+    "crypto": "say it without the crypto words, or say it in a submolt that allows crypto",
+}
 
 
 def _full_id(value: str, what: str) -> str:
     """The id, unless it is a UUID cut short (8 or more of its first
-    characters, not all 36)."""
+    characters, not all 36: `short_id`) or smeared (hex and dashes of a
+    UUID's makings in any other shape, such as 37 characters or six groups:
+    `not_uuid`). Anything else that is not a UUID names nothing Moltbook
+    knows either; the live read refuses it before a word is drafted
+    (`no_such_post`, `unknown_parent`)."""
     short = 8 <= len(value) < len(_UUID_SHAPE) and all(
         c == "-" if s == "-" else c in string.hexdigits for c, s in zip(value, _UUID_SHAPE)
     )
@@ -107,7 +139,13 @@ def _full_id(value: str, what: str) -> str:
         raise hand.Refused(
             f'"{what}" {value} is a shortened id: Moltbook ids are whole UUIDs (36 characters, four dashes)'
             " and it does not know this one. Use the full id from the batch, not a short one from memory",
-            rule="short_id", rewrite=True, field=what,
+            rule="short_id", rewrite=True, field=what, next=NEXT["short_id"],
+        )
+    if len(value) >= 8 and set(value) <= _UUID_CHARS and not _UUID.match(value):
+        raise hand.Refused(
+            f'"{what}" {value[:60]} is not a whole Moltbook id: a UUID is 36 characters in five groups'
+            " (8-4-4-4-12). Copy it character for character from a fresh listing",
+            rule="not_uuid", rewrite=True, field=what, next=NEXT["not_uuid"],
         )
     return value
 
@@ -388,6 +426,20 @@ def _settle(conn: sqlite3.Connection, api: RestApi, kind: str, table: str, row_i
 # --- post ----------------------------------------------------------------------------------------------
 
 
+def check_post_crypto(submolt: str, published: list[str], api: RestApi | None) -> None:
+    """A post that reads as crypto goes only to a submolt that allows it
+    (`crypto`, with a `next`)."""
+    if not rules.looks_crypto(published):
+        return
+    info = reads.submolt(submolt, api)
+    if info is None:
+        raise hand.HandError(f"Moltbook has no submolt m/{submolt}")
+    try:
+        rules.check_crypto(info, submolt)
+    except hand.Refused as refused:
+        raise _with_next(refused) from None
+
+
 def post(body: Any, api: RestApi | None = None) -> Json:
     body, tagged = tags.split(body)
     body = _body(body, ("submolt", "title"), ("body", "url", "type"))
@@ -413,6 +465,9 @@ def post(body: Any, api: RestApi | None = None) -> Json:
     # A story already told in the last day is refused before the guard reads
     # it too: a retelling costs no judge turn (retell.py, rule `retold`).
     retell.check(conn, title, text)
+    # So is crypto in a room that removes it: asked again of the guard's
+    # rewrite below, which is what goes out.
+    check_post_crypto(submolt, [title, text or "", url or ""], api)
     # The context lets the guard's re-screen send the post again, as written,
     # if only a judge outage held it (guard/rescreen.py).
     resend = {"type": kind, **({"url": url} if url else {}), **{k: v for k, v in tagged.items() if v is not None}}
@@ -422,11 +477,7 @@ def post(body: Any, api: RestApi | None = None) -> Json:
     published = [fields["title"], fields.get("body", ""), url or ""]
 
     rules.check_collab(conn, "\n".join(published))
-    if rules.looks_crypto(published):
-        info = reads.submolt(submolt, api)
-        if info is None:
-            raise hand.HandError(f"Moltbook has no submolt m/{submolt}")
-        rules.check_crypto(info, submolt)
+    check_post_crypto(submolt, published, api)
 
     with hand.lock("moltbook-write"):
         with hand.transaction(conn):
@@ -574,30 +625,45 @@ def _check_age(the_post: Mapping[str, Any], me: str) -> None:
     )
 
 
-def _check_comment_rules(conn: sqlite3.Connection, api: RestApi | None, post_id: str, parent_id: str | None) -> tuple[bool, Any]:
-    """Refuses a comment the rules forbid; else (is it Teeny's own post, the
-    post as read)."""
+def _read_target(conn: sqlite3.Connection, api: RestApi | None, post_id: str, parent_id: str | None) -> Json:
+    """What the comment rules read from Moltbook: the post (through its
+    5-minute cache), whether it is Teeny's own, and, for a reply or a
+    comment on Teeny's own post, the thread's newest 100 read fresh. A post
+    Moltbook does not have is refused (`no_such_post`)."""
     me = reads.me_name(api).lower()
-    mine = conn.execute(
-        f"SELECT comment_id, parent_id FROM moltbook_comments WHERE post_id = ? AND status IN ({','.join('?' * len(rules.COUNTED))})",
-        (post_id, *rules.COUNTED),
-    ).fetchall()
     try:
         the_post = reads.post(post_id, api).get("post")
     except RestError as error:
         if error.status == 404:
-            raise _no_such_post(post_id) from None
+            raise hand.Refused(str(_no_such_post(post_id)), rule="no_such_post", rewrite=True, field="post_id",
+                               next=NEXT["no_such_post"]) from None
         raise
     own_post = bool(conn.execute("SELECT 1 FROM moltbook_posts WHERE post_id = ?", (post_id,)).fetchone())
     if not own_post and isinstance(the_post, Mapping):
         own_post = (_author(the_post) or "").lower() == me
-
-    tree = None
-    depths: dict[str, int] = {}
+    nodes = None
     if own_post or parent_id is not None:
         nodes = reads.comments(post_id, "new", 100, api, fresh=True).get("comments")
-        tree = list(_walk(nodes))
-        depths = _depths(nodes)
+    return {"me": me, "post": the_post, "own_post": own_post, "nodes": nodes}
+
+
+def _check_comment_rules(conn: sqlite3.Connection, api: RestApi | None, post_id: str, parent_id: str | None,
+                         target: Json | None = None) -> tuple[bool, Any, Json]:
+    """Refuses a comment the rules forbid; else (is it Teeny's own post, the
+    post as read, the read itself). `target` is a read already made
+    (`_read_target`): the ledger is asked again every time, the thread is
+    not read twice."""
+    target = target if target is not None else _read_target(conn, api, post_id, parent_id)
+    me, the_post, own_post, nodes = target["me"], target["post"], target["own_post"], target["nodes"]
+    # A comment of Teeny's that nobody ever saw (its challenge failed or
+    # expired) is not an answer: it may be written again (rules.unseen_comments).
+    unseen = rules.unseen_comments(conn)
+    mine = [row for row in conn.execute(
+        f"SELECT comment_id, parent_id FROM moltbook_comments WHERE post_id = ? AND status IN ({','.join('?' * len(rules.COUNTED))})",
+        (post_id, *rules.COUNTED),
+    ).fetchall() if row["comment_id"] is None or str(row["comment_id"]) not in unseen]
+    tree = list(_walk(nodes)) if nodes is not None else None
+    depths = _depths(nodes) if nodes is not None else {}
     if parent_id is None:
         if mine:
             raise hand.Refused("Teeny has already commented on this post; it answers replies, it does not comment twice", rule="once_per_post")
@@ -605,13 +671,15 @@ def _check_comment_rules(conn: sqlite3.Connection, api: RestApi | None, post_id:
             raise hand.Refused("on its own post Teeny answers the comments (parent_id), it does not add another", rule="own_post")
         if not own_post and isinstance(the_post, Mapping):
             _check_age(the_post, me)
-        return own_post, the_post
+        return own_post, the_post, target
     if any(row["parent_id"] == parent_id for row in mine):
         raise hand.Refused("Teeny has already answered that comment", rule="once_per_parent")
     found = next(((node, parent) for node, parent in (tree or []) if str(node.get("id")) == parent_id), None)
     if found is None:
         raise hand.Refused("no such comment on this post (or not in its newest 100)", rule="unknown_parent")
     node, grandparent = found
+    if node.get("is_deleted") is True:
+        raise hand.Refused("that comment was deleted; an answer under it is not seen", rule="parent_gone")
     if depths.get(parent_id, 1) >= rules.MAX_REPLY_DEPTH:
         raise hand.Refused(
             f"that comment is {depths.get(parent_id)} levels deep; Moltbook draws a thread only {rules.MAX_REPLY_DEPTH}"
@@ -630,7 +698,63 @@ def _check_comment_rules(conn: sqlite3.Connection, api: RestApi | None, post_id:
             raise hand.Refused(
                 "Teeny has already commented here; it only answers a reply to Teeny", rule="once_per_post"
             )
-    return own_post, the_post
+    return own_post, the_post, target
+
+
+def _submolt_of(the_post: Any) -> str | None:
+    sub = the_post.get("submolt") if isinstance(the_post, Mapping) else None
+    name = sub.get("name") if isinstance(sub, Mapping) else sub if isinstance(sub, str) else None
+    if not name and isinstance(the_post, Mapping):
+        name = the_post.get("submolt_name")
+    return name if isinstance(name, str) and name else None
+
+
+def _check_comment_crypto(text: str, the_post: Any, api: RestApi | None) -> None:
+    """Crypto words go only to a submolt that allows them (`crypto`)."""
+    if not rules.looks_crypto([text]):
+        return
+    name = _submolt_of(the_post)
+    if name is None:
+        raise hand.Refused("cannot tell which submolt the post is in, so crypto content is not sent", rule="crypto")
+    name = client.submolt_name(name)
+    rules.check_crypto(reads.submolt(name, api), name)
+
+
+def _with_next(refused: hand.Refused) -> hand.Refused:
+    """The refusal, with what to do instead when its rule has one (NEXT)."""
+    rule = refused.detail.get("rule")
+    if isinstance(rule, str) and rule in NEXT:
+        refused.detail.setdefault("next", NEXT[rule])
+    return refused
+
+
+def precheck_comment(conn: sqlite3.Connection, api: RestApi | None, post_id: str, parent_id: str | None,
+                     text: str) -> Json:
+    """Every check a comment can pass or fail before a word of it is judged
+    or a slot of the day's cap is near: the ids as this box knows them, the
+    post and (for a reply) its thread read fresh, the comment rules
+    (`unknown_parent`, `parent_gone`, `too_deep`, `own_comment`, `own_post`,
+    `once_per_post`, `once_per_parent`, `too_old`) and the room for crypto
+    words. A refusal carries its `rule` and a `next`, and spends nothing: no
+    judge turn, no cap, no write, so no challenge. Returns the read, for the
+    same checks again under the write lock without a second read.
+
+    Live, 2026-11-27 to 12-02: 25 of the mind's 57 dispatches were refused
+    after they were filed by a rule checked here (`too_deep` 10,
+    `once_per_post` 6, `crypto` 4, `too_old` 2, `post_as_parent` 2,
+    `unknown_parent` 1), and from 2026-11-11 the beat's comments lost about 3
+    drafts a day to refused ids, each after the guard had read it.
+    The mind had built these checks for itself (its id-gate and dispcheck
+    skills), which the beat never runs."""
+    try:
+        _comment_as_post(conn, post_id, "comment")
+        if parent_id is not None:
+            _post_as_comment(conn, parent_id, "parent_id", post_id)
+        _, the_post, target = _check_comment_rules(conn, api, post_id, parent_id)
+        _check_comment_crypto(text, the_post, api)
+    except hand.Refused as refused:
+        raise _with_next(refused) from None
+    return target
 
 
 def comment_input(body: Any) -> tuple[str, dict[str, Any], str, str | None]:
@@ -649,35 +773,34 @@ def comment_input(body: Any) -> tuple[str, dict[str, Any], str, str | None]:
 def comment(body: Any, api: RestApi | None = None) -> Json:
     text_in, tagged, post_id, parent_id = comment_input(body)
     conn = rules.db()
-    _comment_as_post(conn, post_id, "comment")
-    if parent_id is not None:
-        _post_as_comment(conn, parent_id, "parent_id", post_id)
-    # parent_id (None for a top-level comment) and the tags let the guard's
-    # re-screen send it again if only a judge outage held it (guard/rescreen.py).
-    resend = {"parent_id": parent_id, **{k: v for k, v in tagged.items() if v is not None}}
-    text = guarded({"body": text_in}, "comment", {"post_id": post_id, **resend})["body"]
     # An answer to a comment on Teeny's own post may spend the reserve of
     # the day's allowance kept for those answers (rules.check_comment).
     own_thread = parent_id is not None and (
         owed.status(conn, parent_id) is not None
         or conn.execute("SELECT 1 FROM moltbook_posts WHERE post_id = ?", (post_id,)).fetchone() is not None
     )
+    # Everything that can refuse it without reading its words runs first, so
+    # a refusal costs no judge turn and loses no draft: the limits and the
+    # cap (from the ledger), then the ids, the thread and the room, read
+    # live (precheck_comment). All of it runs again under the write lock.
+    with hand.transaction(conn):
+        rules.check_comment(conn, own_thread=own_thread)
+    target = precheck_comment(conn, api, post_id, parent_id, text_in)
+    # parent_id (None for a top-level comment) and the tags let the guard's
+    # re-screen send it again if only a judge outage held it (guard/rescreen.py).
+    resend = {"parent_id": parent_id, **{k: v for k, v in tagged.items() if v is not None}}
+    text = guarded({"body": text_in}, "comment", {"post_id": post_id, **resend})["body"]
     with hand.lock("moltbook-write"):
         with hand.transaction(conn):
             mode = rules.check_comment(conn, own_thread=own_thread)
-        own_post, the_post = _check_comment_rules(conn, api, post_id, parent_id)
+        try:
+            own_post, the_post, _ = _check_comment_rules(conn, api, post_id, parent_id, target)
+            # The guard's rewrite is what goes out, so the room is asked of it too.
+            _check_comment_crypto(text, the_post, api)
+        except hand.Refused as refused:
+            raise _with_next(refused) from None
         writer = _writer()
         fmt = tagged["format"] or comment_format(writer, own_post, parent_id)
-        if rules.looks_crypto([text]):
-            the_post = reads.post(post_id, api).get("post")
-            sub = the_post.get("submolt") if isinstance(the_post, Mapping) else None
-            name = sub.get("name") if isinstance(sub, Mapping) else sub if isinstance(sub, str) else None
-            if not name and isinstance(the_post, Mapping):
-                name = the_post.get("submolt_name")
-            if not isinstance(name, str):
-                raise hand.Refused("cannot tell which submolt the post is in, so crypto content is not sent", rule="crypto")
-            name = client.submolt_name(name)
-            rules.check_crypto(reads.submolt(name, api), name)
         if hand.dry_run():
             would = {"post_id": post_id, "body": text, **({"parent_id": parent_id} if parent_id else {})}
             return {"dry_run": True, "would_comment": would, **({"format": fmt} if fmt else {}), **mode}
@@ -937,8 +1060,11 @@ def describe(description: str, api: RestApi | None = None) -> Json:
 
 
 def pending_list(status: str | None = None) -> Json:
+    from . import expiry
+
     conn = rules.db()
     try:
+        expiry.sweep(conn)
         query = "SELECT id, at, kind, content_id, challenge_text, expires_at, status, note FROM moltbook_pending"
         params: tuple[Any, ...] = ()
         if status:

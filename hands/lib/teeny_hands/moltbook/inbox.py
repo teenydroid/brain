@@ -23,6 +23,10 @@ under it in the thread, declined at the last drawn level or once gone), and
 offers a waiting one the mind already read and left back to the mind after
 its back-off (`again` counts them). Teeny's own posts are walked up to
 `max_own` (30) of the last `days`, the posts it commented on up to `max_posts`.
+
+Each scan first sweeps the challenges nobody answered (expiry.py): past their
+expiry they are marked `expired`, and the beat is told once that the write
+never went out (`challenges_expired`, `challenges_told`).
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ from typing import Any, Mapping
 
 from .. import hand, stimuli
 from ..rest import RestApi
-from . import owed, reads, rules
+from . import expiry, owed, reads, rules
 from .actions import _author, _depths, _walk
 
 Json = dict[str, Any]
@@ -94,6 +98,9 @@ def _keep_held(conn, cid: str, post_id: str, hold_id: int | None, payload: Json)
 
 def scan(days: int = 7, max_posts: int = 10, api: RestApi | None = None, max_own: int = MAX_OWN) -> Json:
     conn = rules.db()
+    # Before any read, so a Moltbook outage never holds it back: the
+    # challenges nobody answered, marked expired and told to the beat.
+    swept = expiry.sweep(conn)
     known = stimuli.db()
     me = reads.me_name(api).lower()
     posts = _posts(conn, hand.now() - days * 86400, max_posts, max_own)
@@ -165,6 +172,9 @@ def scan(days: int = 7, max_posts: int = 10, api: RestApi | None = None, max_own
             owed.gone(conn, post_id, {str(n.get("id")) for n, _ in tree})
     owed.expire(conn)
     out: Json = {"posts": len(posts), "seen": seen, "added": added, "held": held, "again": again}
+    if swept["expired"]:
+        out["challenges_expired"] = swept["expired"]
+        out["challenges_told"] = swept["told"]
     if errors:
         out["errors"] = errors
     return out

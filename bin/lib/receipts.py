@@ -3,7 +3,7 @@
     python3 bin/lib/receipts.py [--preview DIR]
     python3 bin/lib/receipts.py reveal SEQ
 
-The repository (teenydroid/diary, RECEIPTS_REPO) is a hash-chained,
+The repository (tiny-terminal/diary, RECEIPTS_REPO) is a hash-chained,
 append-only ledger. Every action a hand recorded as done becomes one line of
 `receipts/YYYY/MM/YYYY-MM-DD.jsonl` (the UTC day it was published):
 
@@ -131,13 +131,14 @@ CODE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CODE / "hands" / "lib"))
 
 from teeny_hands import git, hand  # noqa: E402
+from teeny_hands.gh.client import current_slug  # noqa: E402
 from teeny_hands.wallet import caps as wallet_caps, pay as wallet_pay, solana  # noqa: E402
 
 import diary_days  # noqa: E402  (bin/lib, beside this file: the public diary pages, A14)
 import diary_memory  # noqa: E402  (bin/lib: each dream's MEMORY.md, one commit per snapshot)
 import diary_self  # noqa: E402  (bin/lib: my model work, self/)
 
-DEFAULT_REPO = "teenydroid/diary"
+DEFAULT_REPO = "tiny-terminal/diary"
 GENESIS = "0" * 64
 HEAD_FILE = "head.json"
 RECEIPTS_DIR = "receipts"
@@ -343,12 +344,13 @@ def gather(conn: sqlite3.Connection) -> tuple[list[Action], dict[str, int]]:
 
     # A repository Teeny made private stays out entirely: its name, its pushes
     # and the builds shipped to it.
-    private = {r["repo"] for r in _rows(conn, "SELECT repo, detail FROM gh_actions WHERE verb = 'create-repo'")
+    # A push after my account was renamed must still find the row from before it.
+    private = {current_slug(str(r["repo"])).lower() for r in _rows(conn, "SELECT repo, detail FROM gh_actions WHERE verb = 'create-repo'")
                if _detail(r).get("private")}
 
     def public_repo(value: Any) -> str:
         repo = _match(REPO, value)
-        if repo in private:
+        if current_slug(repo).lower() in private:
             raise Withheld
         return repo
 

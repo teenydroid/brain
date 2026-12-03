@@ -1440,17 +1440,22 @@ class TickTest(unittest.TestCase):
         got = self.tick()
         self.assertEqual([r["status"] for r in got["results"]], ["done", "done"], got["results"])
         inbox = self.root / "state" / "home" / "notes" / "inbox"
-        notes = sorted(inbox.glob("self-*.md"))
+        notes = list(inbox.glob("self-*.md"))
         self.assertEqual(len(notes), 2)
-        text = notes[0].read_text()
-        self.assertTrue(text.startswith("from: tick (propose_change)"), text)
-        self.assertIn("> " + self.CHANGE["text"], text)
         import sqlite3
         conn = sqlite3.connect(self.root / "state" / "hands.db")
-        rows = conn.execute("SELECT id, source, author, status FROM build_requests ORDER BY id").fetchall()
+        rows = conn.execute("SELECT id, source, source_id, author, status FROM build_requests ORDER BY id").fetchall()
         conn.close()
-        self.assertEqual([(r[1], r[2], r[3]) for r in rows], [("self", "tick", "pending")] * 2)
-        self.assertIn(f"\nrequest: {rows[0][0]}\n", text)
+        self.assertEqual([(r[1], r[3], r[4]) for r in rows], [("self", "tick", "pending")] * 2)
+        # Two notes filed in one second share a stamp and differ only by a
+        # random suffix, so their file names don't sort in ask order: each
+        # note is matched to its ask by its own name, and carries that id.
+        ask_of = {source_id: rid for rid, _, source_id, _, _ in rows}
+        for note in notes:
+            text = note.read_text()
+            self.assertTrue(text.startswith("from: tick (propose_change)"), text)
+            self.assertIn("> " + self.CHANGE["text"], text)
+            self.assertIn(f"\nrequest: {ask_of[note.stem]}\n", text)
         # The beat hears the ask's id, and that nothing is made yet.
         hand_said = [json.loads(o["payload"]) for o in self.outcomes()]
         self.assertEqual([h["request"] for h in hand_said], [rows[0][0], rows[1][0]])
@@ -1790,6 +1795,162 @@ class TickTest(unittest.TestCase):
         self.tick()
         writers = Path(str(self.hands_log) + ".writer").read_text().splitlines()
         self.assertIn("moltbook mind", writers)
+
+    def test_a_reply_and_a_post_stopped_by_the_credit_pause_go_out_by_themselves_hours_later(self):
+        paused = self.paced(900, rule="x_paused")
+        os.environ["FAKE_REFUSALS_X"] = json.dumps([paused] * 4)
+        stimuli.add("x", "mention", "111", "gm")
+        self.answer({"thought": "", "intents": [{"do": "reply_x", "to": "111", "text": "gm"},
+                                                {"do": "post_x", "text": "a thing I made"}]},
+                    {"thought": "", "intents": []})
+        self.assertEqual([r["status"] for r in self.tick()["results"]], ["deferred", "deferred"])
+        self.at(7200)  # past the hour a paced reply is kept
+        self.assertEqual([r["status"] for r in self.tick()["resumed"]], ["deferred", "deferred"])
+        self.at(9000)
+        self.assertEqual([r["status"] for r in self.tick()["resumed"]], ["done", "done"])
+        self.assertIn("credits had run out, it went out by itself", self.chats()[-1]["message"])
+
+    def test_a_reply_held_by_the_credit_pause_gets_its_picture_when_x_is_back(self):
+        from teeny_hands.x import credit
+
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\nDRY_RUN=0\n")  # a live beat: a rehearsal is never paused
+        hand._ENV_CACHE = None
+        credit.ran_out()  # X's credits ran out at T0: nothing can be uploaded for 15 minutes
+        os.environ["FAKE_REFUSALS_X"] = json.dumps([self.paced(900, rule="x_paused")])
+        stimuli.add("x", "mention", "111", "gm", who="ana")
+        self.answer({"thought": "", "intents": [{"do": "reply_x", "to": "111", "text": "gm", "image": "me waving"}]},
+                    {"thought": "", "intents": []})
+        self.assertEqual(self.tick()["results"][0]["status"], "deferred")
+        self.assertEqual([c for c in self.sent("upload") if c["hand"] == "x"], [], "no picture is made for a paused X")
+        self.assertEqual(self.sent("reply"), [], "and nothing is sent bare while its picture is pending")
+        os.environ.pop("FAKE_REFUSALS_X")
+        self.at(1000)  # the wait is over
+        self.assertEqual(self.tick()["resumed"][0]["status"], "done")
+        self.assertEqual(self.sent("reply")[-1]["body"], {"text": "gm", "media_ids": ["777"]})
+
+    def held_with_picture(self) -> dict:
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\nDRY_RUN=0\n")
+        hand._ENV_CACHE = None
+        item = {"tick": "t", "n": 0, "do": "reply_x", "intent": {"do": "reply_x", "to": "111", "text": "gm", "image": "me waving"},
+                "deferred_at": T0, "rule": "x_paused", "media_later": True}
+        self.tick_module = _tick_module()
+        patcher = mock.patch.object(self.tick_module, "ROOT", self.root)  # imported once: it holds the first test's root
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.tick_module._save_deferred([item])
+        return item
+
+    def replies(self) -> list[dict]:
+        return [c for c in map(json.loads, self.hands_log.read_text().splitlines())
+                if c["hand"] == "x" and c["argv"][:1] == ["reply"]] if self.hands_log.exists() else []
+
+    def uploads(self) -> list[dict]:
+        return [c for c in map(json.loads, self.hands_log.read_text().splitlines())
+                if c["hand"] == "x" and c["argv"][:1] == ["upload"]] if self.hands_log.exists() else []
+
+    def test_a_held_picture_is_not_sent_bare_by_a_short_wait_before_the_pause_ends(self):
+        from teeny_hands.x import credit
+
+        self.held_with_picture()
+        credit.ran_out()  # paused until T0 + 900
+        self.at(870)  # 30 seconds left: well inside a pacing wait
+        got = self.tick_module.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["deferred"])
+        self.assertEqual(self.replies(), [])
+        self.assertEqual(self.uploads(), [])
+        self.assertTrue(self.tick_module._load_deferred()[0]["media_later"])
+        self.at(1000)
+        got = self.tick_module.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["done"])
+        self.assertEqual(self.replies()[-1]["body"], {"text": "gm", "media_ids": ["777"]})
+
+    def test_a_picture_whose_first_upload_meets_the_pause_is_held_not_dropped(self):
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\nDRY_RUN=0\n")
+        hand._ENV_CACHE = None
+        tick = _tick_module()
+        patcher = mock.patch.object(tick, "ROOT", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        hold = (2, {"refused": "x_paused", "rule": "x_paused", "wait_seconds": 900.0},
+                {"rule": "x_paused", "wait_seconds": 900.0, "deferred": True})
+        # Not paused when the beat starts; the upload's own probe is what meets the 402.
+        with mock.patch.object(tick, "_pause_hold", side_effect=[None, hold]), \
+                mock.patch.object(tick, "_media", return_value=([], {"skipped": "upload failed"})):
+            got = tick.carry_out([{"do": "reply_x", "to": "111", "text": "gm", "image": "me waving"}], "t")
+        self.assertEqual([r["status"] for r in got], ["deferred"])
+        self.assertEqual(self.replies(), [])
+        kept = tick._load_deferred()
+        self.assertTrue(kept and kept[0].get("media_later"), "its picture is still to be made")
+
+    def test_a_picture_half_uploaded_when_the_pause_hits_is_made_again_whole(self):
+        (self.root / "secrets" / "teeny.env").write_text("X_REPLIES=0\nDRY_RUN=0\n")
+        hand._ENV_CACHE = None
+        tick = _tick_module()
+        patcher = mock.patch.object(tick, "ROOT", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        hold = (2, {"refused": "x_paused", "rule": "x_paused", "wait_seconds": 900.0},
+                {"rule": "x_paused", "wait_seconds": 900.0, "deferred": True})
+        # Two pictures asked: the first went up, the second met the pause. Sent as it stood, the second would be lost.
+        with mock.patch.object(tick, "_pause_hold", side_effect=[None, hold]), \
+                mock.patch.object(tick, "_media", return_value=(["1"], {"images": []})):
+            got = tick.carry_out([{"do": "reply_x", "to": "111", "text": "gm", "images": ["a", "b"]}], "t")
+        self.assertEqual([r["status"] for r in got], ["deferred"])
+        self.assertEqual(self.replies(), [])
+        kept = tick._load_deferred()[0]
+        self.assertTrue(kept.get("media_later") and not kept.get("media_ids"), kept)
+
+    def test_a_held_post_resumed_after_the_studio_took_over_is_a_pitch_with_no_picture(self):
+        item = self.held_with_picture()
+        self.studio(True)
+        self.tick_module._save_deferred([{**item, "do": "post_x", "intent": {"do": "post_x", "text": "a thing", "image": "me"}}])
+        got = self.tick_module.resume(time.monotonic() + 300)
+        self.assertEqual(self.uploads(), [])
+        self.assertTrue(got[0].get("pitched"), got)
+
+    def test_a_post_held_for_the_pause_is_not_sent_after_a_day_even_when_x_is_back(self):
+        item = self.held_with_picture()
+        self.tick_module._save_deferred([{**item, "intent": {"do": "reply_x", "to": "111", "text": "gm"}, "media_later": False}])
+        self.at(25 * 3600)  # the beat was stopped for a day; X is back
+        got = self.tick_module.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["refused"])
+        self.assertIn("too old", got[0]["result"]["refused"])
+        self.assertEqual(self.replies(), [])
+        self.assertEqual(self.tick_module._load_deferred(), [])
+
+    def test_the_day_a_pause_held_post_may_wait_counts_from_the_pause_not_from_a_later_pacing_refusal(self):
+        item = self.held_with_picture()
+        tick = self.tick_module
+        tick._save_deferred([{**item, "intent": {"do": "reply_x", "to": "111", "text": "gm"}, "media_later": False}])
+        paced = (2, {"refused": "pacing", "rule": "pacing", "wait_seconds": 600.0},
+                 {"rule": "pacing", "wait_seconds": 600.0, "deferred": True})
+        self.at(1800)  # X is back, but the reply pacing holds it again: its rule is now "pacing"
+        with mock.patch.object(tick, "_send", return_value=paced):
+            self.assertEqual([r["status"] for r in tick.resume(time.monotonic() + 300)], ["deferred"])
+        kept = tick._load_deferred()[0]
+        self.assertEqual(kept["rule"], "pacing")
+        self.at(25 * 3600)  # the beat was stopped for a day; the hand would take it now
+        got = tick.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["refused"])
+        self.assertEqual(self.replies(), [])
+
+    def test_a_held_picture_stays_pending_when_the_upload_meets_the_pause_again(self):
+        self.held_with_picture()
+        tick = self.tick_module
+        hold = (2, {"refused": "x_paused", "rule": "x_paused", "wait_seconds": 900.0},
+                {"rule": "x_paused", "wait_seconds": 900.0, "deferred": True})
+        # The pause was over, the picture's upload probed X and X said 402: the pause is on again.
+        with mock.patch.object(tick, "_pause_hold", side_effect=[None, hold]), \
+                mock.patch.object(tick, "_media", return_value=([], {"skipped": "upload failed"})):
+            got = tick.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["deferred"])
+        self.assertEqual(self.replies(), [])
+        self.assertTrue(tick._load_deferred()[0]["media_later"], "the picture is still to be made")
+        with mock.patch.object(tick, "_pause_hold", return_value=None), \
+                mock.patch.object(tick, "_media", return_value=(["9"], {"media_id": "9"})):
+            got = tick.resume(time.monotonic() + 300)
+        self.assertEqual([r["status"] for r in got], ["done"])
+        self.assertEqual(self.replies()[-1]["body"], {"text": "gm", "media_ids": ["9"]})
 
     def test_a_deferred_reply_still_paced_after_an_hour_goes_back_to_the_mind(self):
         os.environ["FAKE_REFUSALS_X"] = json.dumps([self.paced(600), self.paced(600), self.paced(600)])

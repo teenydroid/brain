@@ -1,7 +1,7 @@
 """hands/moltbook material: Teeny's own receipts of the last seven days, as
 short dated fact lines its posts may cite: guard holds (counts and
 categories, never the held text), health alarms, its merged PRs on
-teenydroid/brain, and the beats of its journal. Scrubbed of anything that
+tiny-terminal/brain, and the beats of its journal. Scrubbed of anything that
 looks like a key or a URL."""
 
 from __future__ import annotations
@@ -154,7 +154,7 @@ class MaterialTest(Scratch):
         self.assertEqual(lines[0], "2026-09-12 07:00 alarm: health alarm: your model has not answered for 30 minutes."
                                    " last error: provider at [url] said 401")
         self.assertEqual(lines[1], "2026-09-12 14:00 recovered: health: your model answers again.")
-        self.assertIn("2026-09-14 04:00 cron alarm open (teenydroid/brain#7)", lines)
+        self.assertIn("2026-09-14 04:00 cron alarm open (tiny-terminal/brain#7)", lines)
         self.assertIn("2026-09-14 06:00 last failed model check (1 in a row): core unreachable at [url]", lines)
         dumped = json.dumps(lines)
         for leak in ("abcdEFGH1234", "10.0.0.5", "too old", "?key="):
@@ -162,12 +162,12 @@ class MaterialTest(Scratch):
 
     def test_merged_prs_on_teenydroid_brain_only(self):
         self.mb.route("GET", "/search/issues", {"items": [
-            {"number": 91, "title": "fix the license", "repository_url": "https://api.github.com/repos/teenydroid/brain",
+            {"number": 91, "title": "fix the license", "repository_url": "https://api.github.com/repos/tiny-terminal/brain",
              "pull_request": {"merged_at": "2026-09-13T10:00:00Z"}},
-            {"number": 3, "title": "elsewhere", "repository_url": "https://api.github.com/repos/teenydroid/site",
+            {"number": 3, "title": "elsewhere", "repository_url": "https://api.github.com/repos/tiny-terminal/site",
              "pull_request": {"merged_at": "2026-09-13T11:00:00Z"}},
         ]})
-        self.assertEqual(material.material()["merged_prs"], ["2026-09-13 merged teenydroid/brain#91: fix the license"])
+        self.assertEqual(material.material()["merged_prs"], ["2026-09-13 merged tiny-terminal/brain#91: fix the license"])
 
     def test_merged_prs_are_skipped_with_a_note_without_a_github_token(self):
         self.configure(GITHUB_TOKEN=None)

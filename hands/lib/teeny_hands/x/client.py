@@ -23,7 +23,7 @@ import urllib.request
 from typing import Any, Mapping, Sequence
 
 from .. import hand
-from . import model
+from . import credit, model
 from .model import Json, SearchOptions
 from .oauth import OAuth1, percent_encode
 
@@ -81,6 +81,28 @@ class XError(hand.HandError):
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
         self.status = status
+
+
+class XPaused(XError, hand.Refused):
+    """X's API credits ran out (a 402), so this call was not made, or X turned
+    it away (x/credit.py). A refusal for whoever asked (exit 2, with when the
+    hand tries again), and an XError with X's 402 for the code between: X
+    said no, nothing went out, and the same call may be made later."""
+
+    def __init__(self, at: float, what: str = "X was not called") -> None:
+        super().__init__(
+            f"X's API credits ran out (402), so calls to X are paused: {what}, so this did nothing. "
+            f"I try X again by myself at {credit.iso(at)}; the same call may be made then.", 402)
+        self.detail = {"rule": credit.RULE, "status": 402, "next_at": credit.iso(at),
+                       "wait_seconds": round(max(0.0, at - hand.now()), 3)}
+
+
+def check_paused() -> None:
+    """Refuses a write that has not started while X is paused, before the
+    guard's judge reads a word or anything is drawn. Never under DRY_RUN."""
+    at = credit.writes_paused()
+    if at is not None:
+        raise XPaused(at)
 
 
 def _title(body: bytes) -> str | None:
@@ -164,7 +186,44 @@ class XApi:
         """Sends one request and reads its JSON object. `path` starts with
         `/2/`. `user` signs as the account; otherwise the app bearer is used
         when there is one. `token`, an OAuth 2.0 user token (oauth2.py), is
-        used instead of both: the X Chat API takes nothing else."""
+        used instead of both: the X Chat API takes nothing else.
+
+        Every call to X runs through here, so the credit pause (x/credit.py)
+        is held here: refused while it lasts, one probe when its wait ends."""
+        self._enter()
+        try:
+            return self._request(method, path, query, body, user, token)
+        except XError as error:
+            if error.status != 402:
+                raise
+        # Out of the except block, so nothing of the failed call is chained.
+        raise XPaused(credit.ran_out(), "X turned this call away")
+
+    def _enter(self) -> None:
+        at, probe = credit.enter()
+        if probe is not None:
+            at = credit.probed(probe, self._probe())
+        if at is not None:
+            raise XPaused(at)
+
+    def _probe(self) -> int | None:
+        """The cheapest call X bills: one user, the account itself. Only
+        whether X answered it matters. A free call would prove nothing."""
+        try:
+            self._request("GET", "/2/users/me", user=True)
+        except XError as error:
+            return error.status
+        return 200
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        query: Sequence[tuple[str, str]] = (),
+        body: Any = None,
+        user: bool = False,
+        token: str | None = None,
+    ) -> Json:
         url = self._base + path
         if query:
             url += "?" + "&".join(f"{percent_encode(k)}={percent_encode(v)}" for k, v in query)

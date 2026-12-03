@@ -80,7 +80,7 @@ schedule = "2-59/5 * * * *"
 command = "bin/tick --detach"
 
 # Teeny's public receipts (bin/receipts): every action a hand recorded as done
-# since the last run, appended to the hash-chained ledger in teenydroid/diary
+# since the last run, appended to the hash-chained ledger in tiny-terminal/diary
 # as checkable references and salted commitments (no logs, no text). Half an
 # hour after each dream, so the dream's snapshot of MEMORY.md goes out with it
 # (memory/, when MEMORY_PUBLISH=1). Needs RECEIPTS_GITHUB_TOKEN (or DIARY_GITHUB_TOKEN, or
@@ -214,7 +214,7 @@ schedule = "*/15 * * * *"
 command = "bin/gh-inbound"
 
 # The pull-request babysitter (bin/babysit; docs/hands.md, "babysit"): audits
-# every open pull request on teenydroid/brain and teenydroid/diary in code,
+# every open pull request on tiny-terminal/brain and tiny-terminal/diary in code,
 # and logs every prompt-injection attempt it finds (rule and place, never
 # the text). Labels and an audit comment only with BABYSIT=1; a merge only
 # with BABYSIT_MERGE=1, of a pull request a person approved at its exact
@@ -243,7 +243,7 @@ switch = "BABYSIT_SELF_MERGE_ALL"
 
 # Whether Teeny's model answers at all (bin/health): one tiny question through
 # the core; two failures in a row raise one alarm (a `health` stimulus and one
-# issue on teenydroid/brain), closed again when it answers. Operator-owned:
+# issue on tiny-terminal/brain), closed again when it answers. Operator-owned:
 # on 2026-11-11 a revoked key left Teeny without a model for seven hours and
 # nothing said so; the brain does not get to switch off its own watcher.
 [jobs.health]
@@ -272,11 +272,26 @@ catch_up = true
 
 # A model change drops the autonomy levels that run on it (docs/roadmap.md,
 # G8): bin/doctor records the change at boot and prepares an issue listing
-# the fence tests to rerun; this opens it on teenydroid/brain, once. Off
+# the fence tests to rerun; this opens it on tiny-terminal/brain, once. Off
 # unless LADDER_ISSUES=1 in secrets/teeny.env; a rehearsal under DRY_RUN.
 [jobs.ladder-issue]
 schedule = "55 * * * *"
 command = "bin/autonomy issue"
+
+# Everything that waits on a person, once a day (bin/operator-digest;
+# bin/lib/operator_digest.py): pending guard holds, browser tasks that need a
+# person, Moltbook challenges, the mind's notes in its outbox, asks only a
+# person can land, and the issues and pull requests that wait for one, as one
+# issue on tiny-terminal/brain labelled `operator-digest`, edited in place.
+# Counts, ids and the command that settles each, never anybody's words, and
+# through hands/gh, so the guard and DRY_RUN apply. Until 2026-12-02 only
+# GitHub told anyone about any of these. Operator-owned: it is the operator's
+# view of what Teeny asks of them, so the brain does not get to quiet it.
+[jobs.operator-digest]
+schedule = "15 1 * * *"
+tz = "UTC"
+command = "bin/operator-digest"
+catch_up = true
 
 # The hold reviewer (hands/guard review; docs/roadmap.md, G4): a second model,
 # never the drafter's, reads Teeny's own held drafts in the categories

@@ -22,7 +22,10 @@
                       operator and `sitter_left_comment`. What it wrote is in
                       state/sitter/decisions.jsonl, not here. And `skipped`:
                       a pull request whose call answered 403 or 404, with
-                      the method, path and status (audit.skip)
+                      the method, path and status (audit.skip). And how a
+                      pull request ended without the babysitter (ended.py):
+                      `person_merge` and `person_close` with the person's
+                      login, `pr_ended` for one Teeny's own account ended
 
 No row carries a pull request's words. The dream and the audit read these
 tables, and a payload kept here would reach the model it was written for.
@@ -35,6 +38,7 @@ import sys
 from typing import Any, Iterable
 
 from .. import hand
+from ..gh.client import current_slug, recorded_slugs
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS babysit_audits (
@@ -130,8 +134,8 @@ def acted(verb: str, repo: str, number: int, head_sha: str | None) -> bool:
     conn = connect()
     try:
         row = conn.execute(
-            "SELECT 1 FROM babysit_actions WHERE verb = ? AND repo = ? AND number = ? AND head_sha IS ? LIMIT 1",
-            (verb, repo, number, head_sha),
+            "SELECT 1 FROM babysit_actions WHERE verb = ? AND repo IN (?, ?) AND number = ? AND head_sha IS ? LIMIT 1",
+            (verb, *recorded_slugs(repo), number, head_sha),
         ).fetchone()
         return row is not None
     finally:
@@ -145,7 +149,8 @@ def sitter_decision(repo: str, number: int, head_sha: str | None) -> str | None:
     try:
         row = conn.execute(
             "SELECT verb FROM babysit_actions WHERE verb IN ('sitter_merge', 'sitter_wait', 'sitter_close')"
-            " AND repo = ? AND number = ? AND head_sha = ? ORDER BY id DESC LIMIT 1", (repo, number, head_sha)).fetchone()
+            " AND repo IN (?, ?) AND number = ? AND head_sha = ? ORDER BY id DESC LIMIT 1",
+            (*recorded_slugs(repo), number, head_sha)).fetchone()
         return row["verb"].removeprefix("sitter_") if row else None
     finally:
         conn.close()
@@ -157,7 +162,7 @@ def sitter_rows(repo: str, number: int) -> list[dict[str, Any]]:
     try:
         rows = conn.execute(
             "SELECT at, verb, head_sha, detail FROM babysit_actions WHERE substr(verb, 1, 7) = 'sitter_'"
-            " AND repo = ? AND number = ? ORDER BY id DESC", (repo, number)).fetchall()
+            " AND repo IN (?, ?) AND number = ? ORDER BY id DESC", (*recorded_slugs(repo), number)).fetchall()
         return [{**dict(row), "detail": json.loads(row["detail"] or "{}")} for row in rows]
     finally:
         conn.close()
@@ -183,7 +188,8 @@ def actions_since(verbs: str | tuple[str, ...], since: float) -> list[dict[str, 
         marks = ", ".join("?" for _ in verbs)
         rows = conn.execute(f"SELECT id, at, verb, repo, number, head_sha, detail FROM babysit_actions"
                             f" WHERE verb IN ({marks}) AND at >= ? ORDER BY at DESC, id DESC", (*verbs, since)).fetchall()
-        return [{**dict(row), "detail": json.loads(row["detail"] or "{}")} for row in rows]
+        return [{**dict(row), "repo": current_slug(row["repo"]), "detail": json.loads(row["detail"] or "{}")}
+                for row in rows]
     finally:
         conn.close()
 

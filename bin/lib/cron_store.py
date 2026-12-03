@@ -85,13 +85,14 @@ def storage_path() -> Path:
 # --- the core backend ----------------------------------------------------------------------------------
 
 
-def _call(method: str, params: dict[str, Any]) -> Any:
-    """One RPC to the core: through $TEENY_OH (bin/oh, as bin/seed-cron makes them) when set, else hand.core."""
+def _call(method: str, params: dict[str, Any], timeout: float = 120) -> Any:
+    """One RPC to the core: through $TEENY_OH (bin/oh, as bin/seed-cron makes them) when set, else hand.core.
+    TIMEOUT: seconds it may take (the wake digest, inside an 8-second block, gives it far less)."""
     oh = os.environ.get("TEENY_OH")
     try:
         if oh:
             done = subprocess.run([oh, method, json.dumps(params, separators=(",", ":"))], capture_output=True,
-                                  text=True, timeout=120)
+                                  text=True, timeout=timeout)
             if done.returncode != 0:
                 raise Unavailable((done.stderr or done.stdout).strip()[-300:] or f"{method} failed")
             return json.loads(done.stdout) if done.stdout.strip() else None
@@ -99,7 +100,7 @@ def _call(method: str, params: dict[str, Any]) -> Any:
         if str(code / "hands" / "lib") not in sys.path:
             sys.path.insert(0, str(code / "hands" / "lib"))
         from teeny_hands import hand
-        return hand.core(method, params, timeout=120)
+        return hand.core(method, params, timeout=timeout)
     except Unavailable:
         raise
     except Exception as error:  # noqa: BLE001 - a core that is down or closed is just unavailable
@@ -134,14 +135,14 @@ def _core_job(job: Json) -> Json:
     }
 
 
-def _core_jobs() -> list[Json]:
-    return [_core_job(j) for j in _rows(_call("cron_list", {})) if j.get("id") is not None]
+def _core_jobs(timeout: float = 120) -> list[Json]:
+    return [_core_job(j) for j in _rows(_call("cron_list", {}, timeout)) if j.get("id") is not None]
 
 
-def _core_runs() -> list[Json]:
+def _core_runs(timeout: float = 120) -> list[Json]:
     return [{"job_id": str(r.get("job_id")), "status": r.get("status"), "started_ms": r.get("started_ms"),
              "finished_ms": r.get("finished_ms"), "seq": r.get("seq"), "duration_ms": r.get("duration_ms"),
-             "output": r.get("output")} for r in _rows(_call("cron_runs", {}))]
+             "output": r.get("output")} for r in _rows(_call("cron_runs", {}, timeout))]
 
 
 # --- the old storage.db backend ---------------------------------------------------------------------
@@ -244,16 +245,16 @@ def _sq_lease(job_id: str, occurrence_ms: int) -> tuple[int, Json] | None:
 # --- what the readers call ----------------------------------------------------------------------------
 
 
-def jobs(include_deleted: bool = False) -> list[Json]:
+def jobs(include_deleted: bool = False, timeout: float = 120) -> list[Json]:
     """Every job. Raises Unavailable when the store cannot be read. `include_deleted` is for readers
     that name the job behind a run on record (a deleted job's runs stay in the history); the
     scheduler-facing readers leave it off. The core's cron_list only has live jobs either way."""
-    return _sq_jobs(include_deleted) if backend() == "sqlite" else _core_jobs()
+    return _sq_jobs(include_deleted) if backend() == "sqlite" else _core_jobs(timeout)
 
 
-def runs() -> list[Json]:
-    """Every run on record, any order. Raises Unavailable."""
-    return _sq_runs() if backend() == "sqlite" else _core_runs()
+def runs(timeout: float = 120) -> list[Json]:
+    """Every run on record, any order. Raises Unavailable. TIMEOUT: seconds the core's answer may take."""
+    return _sq_runs() if backend() == "sqlite" else _core_runs(timeout)
 
 
 def last_runs(all_runs: list[Json]) -> dict[str, Json]:

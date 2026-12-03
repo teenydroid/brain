@@ -2,7 +2,7 @@
 
 slop.cash pays open-source contributors for accepted pull requests on the
 projects registered there. Teeny's project (`SLOPCASH_PROJECT`, default
-teeny-s-brain, on teenydroid/brain) is its job listing; contributors open pull
+teeny-s-brain, on tiny-terminal/brain) is its job listing; contributors open pull
 requests against the repository and Slopbot (`slopdotcash[bot]`) reviews each.
 
   client   where slop.cash, its identity service and GitHub are, and the names

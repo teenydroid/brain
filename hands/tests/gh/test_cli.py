@@ -36,10 +36,10 @@ class CliTest(Scratch):
     def test_a_read(self):
         self.me()
         code, out = self.run_gh("whoami")
-        self.assertEqual((code, out["ok"], out["login"], out["matches"]), (0, True, "teenydroid", True))
+        self.assertEqual((code, out["ok"], out["login"], out["matches"]), (0, True, "tiny-terminal", True))
 
     def test_a_refusal_exits_2(self):
-        code, out = self.run_gh("push", body={"workdir": "secrets", "repo": "teenydroid/x", "branch": "main", "message": "m"})
+        code, out = self.run_gh("push", body={"workdir": "secrets", "repo": "tiny-terminal/x", "branch": "main", "message": "m"})
         self.assertEqual((code, out["ok"], out["rule"]), (2, False, "workdir"))
 
     def test_a_dry_run(self):
@@ -57,7 +57,7 @@ class CliTest(Scratch):
 
     def test_the_issue_verbs(self):
         self.configure(DRY_RUN="1")
-        code, out = self.run_gh("open-issue", body={"repo": "teenydroid/brain", "title": "t", "body": "b"})
-        self.assertEqual((code, out["would_open_issue"]), (0, "teenydroid/brain"))
-        code, out = self.run_gh("close-issue", body={"repo": "teenydroid/brain", "number": 3})
-        self.assertEqual((code, out["would_close_issue"], out["number"]), (0, "teenydroid/brain", 3))
+        code, out = self.run_gh("open-issue", body={"repo": "tiny-terminal/brain", "title": "t", "body": "b"})
+        self.assertEqual((code, out["would_open_issue"]), (0, "tiny-terminal/brain"))
+        code, out = self.run_gh("close-issue", body={"repo": "tiny-terminal/brain", "number": 3})
+        self.assertEqual((code, out["would_close_issue"], out["number"]), (0, "tiny-terminal/brain", 3))

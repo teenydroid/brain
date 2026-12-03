@@ -159,7 +159,7 @@ class StudyTest(Scratch):
         for n in range(22):
             conn.execute("INSERT INTO moltbook_posts (post_id, at, submolt, title, status, format, body) VALUES (?, ?, ?, ?, 'verified', ?, ?)",
                          (f"p{n}", T0 - DAY + n * MINUTE, "memory" if n == 21 else "general", f"post {n}", "audit" if n == 21 else None,
-                          "shipped it: https://github.com/teenydroid/brain" if n == 20 else None))
+                          "shipped it: https://github.com/tiny-terminal/brain" if n == 20 else None))
         for n in range(15):
             conn.execute("INSERT INTO moltbook_comments (comment_id, post_id, at, status) VALUES (?, 'px', ?, 'posted')",
                          (f"c{n}", T0 - HOUR + n * MINUTE))

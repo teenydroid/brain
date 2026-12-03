@@ -69,7 +69,7 @@ FOLLOWERS = [{"at": "2026-11-18T00:30:00Z", "id": "stats:2026-11-18:x:followers"
                         "compared_with": "2026-11-17"}},
              {"key": "count", "title": "the count", "premise": "my followers, gained and lost, in the open",
               "state": "", "open_question": "will the count go up this week?"}]
-AUTOSAVE = [{"id": "gh:teenydroid/brain#autosave", "kind": "generation", "at": "2026-11-17T20:10:00Z",
+AUTOSAVE = [{"id": "gh:tiny-terminal/brain#autosave", "kind": "generation", "at": "2026-11-17T20:10:00Z",
              "storyline": "night-shift", "stake": "broke",
              "what": "a fix to its own code was merged by the operator: evolve: keep a crashed candidate's round notes "
                      "so the next generation resumes from them",

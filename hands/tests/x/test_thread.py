@@ -230,7 +230,7 @@ class RulesTest(Threading):
         self.assertEqual(publish.thread(self.body())["sent"], len(TEXTS))
 
     def test_a_link_anywhere_makes_it_one_link_post(self):
-        texts = [TEXTS[0], "two: details at github.com/teenydroid/brain", "three: https://example.com/x"]
+        texts = [TEXTS[0], "two: details at github.com/tiny-terminal/brain", "three: https://example.com/x"]
         self.serve(texts)
         publish.thread(self.body(texts))
         self.assertEqual(posting_rules.link_budget(hand.db())["sent_today"], 1)
@@ -238,8 +238,8 @@ class RulesTest(Threading):
     def test_a_thread_with_a_link_is_refused_when_the_link_budget_is_spent(self):
         conn = hand.db()
         posting_rules.ensure_schema(conn)
-        posting_rules.record_post(conn, "50", "post", "see github.com/teenydroid", created_at=T0 - 6 * HOUR)
-        texts = [TEXTS[0], TEXTS[1], "three: github.com/teenydroid/brain"]
+        posting_rules.record_post(conn, "50", "post", "see github.com/tiny-terminal", created_at=T0 - 6 * HOUR)
+        texts = [TEXTS[0], TEXTS[1], "three: github.com/tiny-terminal/brain"]
         with self.assertRaises(hand.Refused) as caught:
             publish.thread(self.body(texts))
         self.assertEqual(caught.exception.detail["rule"], "links")
@@ -248,7 +248,7 @@ class RulesTest(Threading):
     def test_a_thread_without_a_link_ignores_the_spent_link_budget(self):
         conn = hand.db()
         posting_rules.ensure_schema(conn)
-        posting_rules.record_post(conn, "50", "post", "see github.com/teenydroid", created_at=T0 - 6 * HOUR)
+        posting_rules.record_post(conn, "50", "post", "see github.com/tiny-terminal", created_at=T0 - 6 * HOUR)
         self.serve()
         self.assertEqual(publish.thread(self.body())["sent"], 3)
 
