@@ -61,6 +61,15 @@ class PlainTextTest(Scratch):
         self.assertEqual(
             reads.plain("host 2001:db8:0:0:0:0:192.0.2.1 down"),
             "host [host] down")
+        # A letter or underscore in front must not hide the six groups.
+        self.assertEqual(
+            reads.plain("x_2001:db8:85a3:0:0:8a2e:192.0.2.1 ok"),
+            "x_[host] ok")
+        self.assertEqual(
+            reads.plain("ip=a2001:db8:0:0:0:0:192.0.2.1."), "ip=a[host].")
+        self.assertEqual(
+            reads.plain("[2001:DB8:85A3:0:0:8A2E:192.0.2.1]:80"),
+            "[[host]]:80")
         # A compressed embedded form already goes: the quad and the prefix
         # are taken out separately, so the marker doubles.
         self.assertEqual(reads.plain("host ::ffff:192.0.2.1 here"),
