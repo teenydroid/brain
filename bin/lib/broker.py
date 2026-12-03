@@ -399,7 +399,19 @@ DISPATCH_VERB = "dispatch_moltbook"
 
 def mind_verbs() -> list[str]:
     """The /do verbs the mind may use, as an unknown verb's refusal names them."""
-    return sorted((set(tick.ROUTES) - SCRIPTS_ONLY) | {DISPATCH_VERB})
+    return sorted((set(tick.ROUTES) - SCRIPTS_ONLY) | {DISPATCH_VERB} | set(tick.LOOKUPS))
+
+
+def _lookup(verb: str, body: Json, entry: Json) -> Json:
+    """A lookup for the mind, as a beat makes one (tick.lookup): its ids held
+    to what came into the mind's inbox lately (lookups.recent_ids), what comes
+    back screened by the inbound guard. A read sends nothing, so a rehearsal
+    reads too."""
+    try:
+        code, out = tick.lookup(verb, body)
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    return _hand_answer(code, out, entry)
 
 
 def _dispatch_moltbook(body: Json, entry: Json) -> Json:
@@ -457,6 +469,8 @@ def do(body: Json, entry: Json) -> Json:
         raise Refused(f"{verb!r} is not a broker verb: it is the beat's own")
     if verb == DISPATCH_VERB:
         return _dispatch_moltbook(body, entry)
+    if isinstance(verb, str) and verb in tick.LOOKUPS:
+        return _lookup(verb, body, entry)
     if isinstance(verb, str) and verb in SCRIPTS_ONLY:
         raise Refused(SCRIPTS_ONLY_MESSAGE)
     if not isinstance(verb, str) or verb not in tick.ROUTES:
