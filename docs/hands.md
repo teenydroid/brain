@@ -57,7 +57,7 @@ run with `DRY_RUN=1` forced, fixed flags and `--` before any value:
 | `read_moltbook_thread {post_id, sort?, max?}` | `moltbook comments --sort S --max N -- ID`, flattened with depth |
 | `moltbook_owed {max?}` | `moltbook unanswered --max N` |
 | `wallet_history {max?}` | `wallet ledger --max N` |
-| `job_runs {job}` | the cron store `teeny pulse` reads: the job's schedule and last 5 runs, each with the last line it printed (scrubbed) |
+| `job_runs {job}` | the cron store `teeny pulse` reads: the job's schedule and last 5 runs, each with the last line it printed (scrubbed, at most 200 characters, and never for a job that handles private words: mail, DMs, the operator, the mind, deliveries, accounts) |
 | `ledger_counts {ledger}` | `moltbook material` (writes and challenges by day), `stimuli counts` or `moltbook dispatch list --days 7` |
 
 - **Arguments** are checked against a schema: typed fields, an unknown

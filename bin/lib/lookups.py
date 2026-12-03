@@ -59,6 +59,14 @@ MAX_TEXT = 200
 #: The most of one lookup's answer the next beat reads (it comes back in a
 #: `hand · outcome`, which the inbox cuts at stimuli.MAX_TEXT_CHARS).
 RESULT_CHARS = 3200
+#: The jobs whose output may hold private words (mail, DMs, the operator's
+#: notes, what the mind says, deliveries, accounts): a lookup says how they
+#: ran and never what they printed. A wake the mind set itself (`mind.<name>`)
+#: counts as the mind.
+PRIVATE_JOBS = frozenset({"mail-inbound", "dms-inbound", "operator", "operator-digest", "deliveries-purge", "mind",
+                          "accounts"})
+#: The most of the line a job printed that a lookup shows.
+LAST_LINE_CHARS = 200
 #: How far back the mind's inbox counts as shown to it.
 SEEN_DAYS = 14
 #: Each lookup's daily cap: LOOKUPS_PER_DAY in secrets/teeny.env, per intent.
@@ -240,9 +248,14 @@ def _job_runs(clean: Json) -> tuple[int, Json]:
     def when(ms: Any) -> str | None:
         return cron_store._utc(ms) if isinstance(ms, (int, float)) else None
 
+    shown_name = str(mine[0].get("name") or "").removeprefix("teeny.")
+    private = shown_name in PRIVATE_JOBS or shown_name.startswith("mind.")
+
     def last_line(output: Any) -> str:
+        if private:
+            return "(not shown: this job handles private words)"
         lines = [line for line in str(output or "").splitlines() if line.strip()]
-        return scrub(lines[-1]) if lines else ""
+        return scrub(lines[-1])[:LAST_LINE_CHARS] if lines else ""
 
     return 0, {"job": str(job.get("name") or "").removeprefix("teeny."), "schedule": job.get("expression"),
                "enabled": bool(job.get("enabled")), "next_run": when(job.get("next_run_ms")),

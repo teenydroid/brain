@@ -181,6 +181,22 @@ class LookupTest(Scratch):
         self.assertEqual(code, 2)
         self.assertIn("no cron job named nope", missing["refused"])
 
+    def test_job_runs_never_shows_what_a_private_job_printed_and_cuts_the_rest(self):
+        import cron_store
+
+        jobs = [{"id": "j1", "name": "teeny.dms-inbound", "expression": "*/5 * * * *", "enabled": True},
+                {"id": "j2", "name": "teeny.mind.wake-1", "expression": "0 * * * *", "enabled": True},
+                {"id": "j3", "name": "teeny.tick", "expression": "*/5 * * * *", "enabled": True}]
+        runs = [{"job_id": "j1", "seq": 1, "status": "ok", "output": "dm from a friend: my address is 1 Elm St"},
+                {"job_id": "j2", "seq": 1, "status": "ok", "output": "I told them my plan"},
+                {"job_id": "j3", "seq": 1, "status": "ok", "output": "line of words " * 400}]
+        with mock.patch.object(cron_store, "jobs", return_value=jobs), mock.patch.object(cron_store, "runs", return_value=runs):
+            lines = {name: json.loads(self.look("job_runs", job=name)[1]["found"])["runs"][0]["last_line"]
+                     for name in ("dms-inbound", "mind.wake-1", "tick")}
+        for name in ("dms-inbound", "mind.wake-1"):
+            self.assertEqual(lines[name], "(not shown: this job handles private words)")
+        self.assertEqual(len(lines["tick"]), lookups.LAST_LINE_CHARS)
+
     def test_the_hand_runs_with_dry_run_forced(self):
         calls = []
 
