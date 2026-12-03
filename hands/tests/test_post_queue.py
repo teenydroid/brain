@@ -192,6 +192,40 @@ class PostQueueTest(unittest.TestCase):
         code, _ = self.run_tool("stats", "--days", "99999999999")
         self.assertEqual(code, 1)
 
+    def test_sent_after_expiry_still_records_the_post(self):
+        entry = self.add("notes/late-ack.md", expiry=T1, kind="release")
+        self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T0)
+        self.run_tool("next", "--now", T2)  # another command expires it first
+        code, data = self.run_tool("sent", entry["id"], "--now", T2)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["status"], "sent")
+        self.assertEqual(data["entry"]["events"][-1]["result"], "posted")
+        _, stats = self.run_tool("stats", "--days", "7", "--now", T2)
+        self.assertEqual(stats["posted"], 1)
+        self.assertEqual(stats["no_slot_lost"], 0)
+
+    def test_stats_days_groups_counts_by_utc_day(self):
+        a = self.add("notes/day-a.md")
+        self.run_tool("refused", a["id"], "--reason", "cap", "--now", T1)
+        self.run_tool("sent", a["id"], "--now", T3)
+        b = self.add("notes/day-b.md")
+        self.run_tool("refused", b["id"], "--reason", "other", "--now", T3)
+        _, stats = self.run_tool("stats", "--days", "7", "--now", T4)
+        self.assertEqual(stats["by_day"], {
+            "2026-12-03": {"posted": 0, "carried": 1, "expired": 0, "refused": 0},
+            "2026-12-04": {"posted": 1, "carried": 0, "expired": 0, "refused": 1},
+        })
+
+    def test_stats_days_ignores_events_after_the_window_end(self):
+        entry = self.add("notes/future.md")
+        self.run_tool("sent", entry["id"], "--now", "2026-12-05T00:00:00Z")
+        old = self.add("notes/old.md", now="2026-11-01T00:00:00Z")
+        self.run_tool("sent", old["id"], "--now", "2026-11-01T01:00:00Z")
+        _, stats = self.run_tool("stats", "--days", "7", "--now", T1)
+        self.assertEqual(stats["posted"], 0)
+        self.assertEqual(stats["by_day"], {})
+        self.assertEqual(stats["longest_ready_to_posted_seconds"], 0)
+
     def test_next_returns_at_most_one_due_entry(self):
         low = self.add("notes/draft-low.md", "1")
         high = self.add("notes/draft-high.md", "9")

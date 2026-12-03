@@ -369,12 +369,10 @@ def cmd_sent(flags, pos, at):
     entry = next((e for e in entries if e.get("id") == entry_id), None)
     if entry is None:
         return fail(f"no entry with id {entry_id!r}")
-    if entry.get("status") not in ACTIVE_STATUSES:
+    # `sent` acknowledges a post that already went out, so it is recorded even
+    # when the entry expired meanwhile; expiry only limits what `next` returns.
+    if entry.get("status") not in ACTIVE_STATUSES + ("expired",):
         return fail(f"entry {entry_id!r} is {entry.get('status')}, not active")
-    close_expired(entries, at)
-    if entry.get("status") == "expired":
-        save_queue(path, entries)
-        return fail(f"entry {entry_id!r} expired before it was posted")
     entry["status"] = "sent"
     entry["next_try"] = None
     record_result(entry, "posted", at)
@@ -413,7 +411,8 @@ def cmd_stats(flags, pos, at):
     }
     if days is not None:
         counts.update({"posted": 0, "carried": 0, "expired": 0, "refused": 0,
-                       "no_slot_lost": 0, "longest_ready_to_posted_seconds": 0})
+                       "no_slot_lost": 0, "longest_ready_to_posted_seconds": 0,
+                       "by_day": {}})
     for e in entries:
         status = str(e.get("status")).replace("-", "_")
         if status in counts and (days is None or status not in RESULTS):
@@ -427,11 +426,15 @@ def cmd_stats(flags, pos, at):
             if event.get("result") == "carried" and event.get("reason") == "no-slot":
                 carried_before = True
             when = parse_time(event.get("at"))
-            if since is not None and (when is None or when < since):
+            if since is not None and (when is None or when < since or (
+                    days is not None and when > at)):
                 continue
             result = event.get("result")
             if result in RESULTS and days is not None:
                 counts[result] += 1
+                day = counts["by_day"].setdefault(
+                    fmt_time(when)[:10], dict.fromkeys(RESULTS, 0))
+                day[result] += 1
                 # A loss is the entry's final event, after a no-slot carry:
                 # expiry, or a refusal that left it parked or needing a rewrite.
                 # A retryable refusal that later posts is not a lost post.

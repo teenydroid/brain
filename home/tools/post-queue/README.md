@@ -43,9 +43,12 @@ shell and the tests.
   entry, and a voice refusal stays needs-rewrite however many came before.
 - Each run takes a lock on the queue file and writes it by rename, so two
   runs at once do not lose an entry.
-- `sent` closes an entry and records `posted`.
+- `sent` closes an entry and records `posted`. It is an acknowledgement of a
+  post that already went out, so it is accepted even if the entry expired
+  meanwhile.
 - Every result is appended to `events`: `posted`, `carried`, `expired` or
-  `refused`. `stats --days 7` counts those events in the window, including
+  `refused`. `stats --days 7` counts those events in the window (up to `--now`), in
+  total and per UTC day under `by_day`, including
   `no_slot_refused` separately. `no_slot_lost` counts an entry's final
   event when it is an expiry, or a refusal that parked it or marked it
   needs-rewrite, after a no-slot carry (a retryable refusal that later
