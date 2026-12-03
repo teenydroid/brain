@@ -678,13 +678,14 @@ or so). It works from:
 - what the mind did since the last dream (`bin/lib/mind_trail.py`): its
   broker calls from `state/broker/ledger.jsonl` (each act with its status,
   pull requests opened or refused with their titles, a refusal with the
-  broker's own words; the reads only counted), its journal entries
-  (`notes/JOURNAL.md`, newest first, each cut to 400 characters), and the
+  broker's own words; the reads only counted), and the
   projects it finished or dropped (marked so in `notes/PROJECTS.md`, or gone
   from it since the list the last dream kept in `state/dream/projects.json`).
   Before this a dream saw only the beat's intents and the ledgers' totals,
   so the page kept promises the mind had kept and never heard of the ones it
-  broke;
+  broke. My journal is never read here: it is private, and the page is
+  published. Private words (`diary_self.PRIVATE_LINE`) in a title, a refusal
+  or a reason are left out;
 - what the playbooks and the studio did (`state/act/*/runs.jsonl`,
   `state/studio/runs.jsonl`): runs and actions counted per playbook, the
   studio's runs by outcome, and the most common reasons a run or an action

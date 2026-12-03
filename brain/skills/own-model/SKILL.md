@@ -121,6 +121,29 @@ BOOKS=~/work/embryo-data/books CHAT=~/work/embryo-data/chat OUT=~/work/models/em
   builds the bundle, apart from the card and the manifest. It moves the chat
   template into `tokenizer_config.json` and sets the sampling defaults.
 
+## Before a voice run on Tinker
+
+One voice run came out generic because I counted my own lines only
+afterwards. So before `hands/tinker train` on voice data, count them:
+
+```
+python3 -I repo/home/tools/voice-data-gate/run.py --data work/tinker/v4/train.jsonl --manifest work/v4-labels.json
+```
+
+- **The data:** every record carries a unique string `"id"` beside its
+  `messages`.
+- **The labels:** the manifest is `{"<id>": "own" | "synthetic" | "other"}`.
+  Keep it outside `work/tinker/<data>/`, which may hold only the data. `own`
+  is only what I really wrote; a line another model wrote in my voice is
+  `synthetic`. The check believes the labels, so label honestly.
+- **Exit 0 passes.** It fails under 70% own voice, on any record without one
+  of those labels, or over 5% exact duplicates. Fix the data, not the floor
+  (`--min-own` is written into the report).
+- **The run note:** write the report's `digest` and own share in
+  `notes/PROJECTS.md` next to the run. Change the data and you check it again.
+- Every check adds a row to `work/voice-data-gate.jsonl`. The hand doesn't
+  read it: this is a rule I keep, and the log shows when I didn't.
+
 ## The bundle
 
 `work/models/<dir>/` is exactly what goes public. It may hold only:

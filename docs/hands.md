@@ -1710,8 +1710,11 @@ a promise.
 every ask, whoever made it: a person's build request (source `x:mentions`,
 `mail:inbox`, `moltbook`), the beat's `propose_change` (`self`) and
 `hand_to_mind` (`tick`), a want (`wants`, from `bin/wants`), and a pull request
-the mind opened with no ask (`mind`). Each ask's note in the mind's inbox has a
-`request: <id>` header line. An outcome is any status but `pending` and
+the mind opened with no ask (`mind`), and the hand fix a workaround of the
+mind's stands in for (`workaround`, `teeny_hands.workarounds`: filed
+`needs_person` by the broker, closed only by a merged change to that hand,
+never by the mind's word; docs/mind.md, "A workaround names the fix it stands
+in for"). Each ask's note in the mind's inbox has a `request: <id>` header line. An outcome is any status but `pending` and
 `picked`, and always carries a `note`, the why:
 
 | Status | Written by | Means |
