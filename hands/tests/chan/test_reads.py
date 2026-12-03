@@ -30,6 +30,17 @@ class PlainTextTest(Scratch):
             "mail me at [address] please")
         self.assertEqual(reads.plain("write to a+b@sub.example.co.uk."),
                          "write to [address].")
+        self.assertEqual(
+            reads.plain("mail josé@example.com or jane@exämple.com please"),
+            "mail [address] or [address] please")
+
+    def test_a_malformed_domain_is_still_taken_out(self):
+        # Everything the ASCII pattern took out must still go: a missed
+        # address leaks it.
+        for text in ("a@b..com", "a@-b.com", "a@.b.com", "a@..com",
+                     "a@b-.com", "a@_b.com", "a@xn--p1ai.com"):
+            self.assertEqual(reads.plain("write " + text + " now"),
+                             "write [address] now", text)
 
 
 class BoardFenceTest(Scratch):
