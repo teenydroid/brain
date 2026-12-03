@@ -131,9 +131,12 @@ class IntakeTest(unittest.TestCase):
         self.assertIn('"format": "gm"', text)
         self.assertNotIn("receipt", text.lower())
         # show-made is off, so the gm must not wait for it before using the link.
-        self.assertNotIn("show-made", text)
+        self.assertNotIn("The link slot belongs to show-made first", text)
         mind = (BRAIN / "agents" / "mind.md").read_text()
-        self.assertIn("never post an original yourself or set a wake to", mind)
+        self.assertIn("`x-post.md`", mind)
+        skill = (BRAIN / "skills" / "x-post" / "SKILL.md").read_text()
+        for read in ("hands/x metrics list", "hands/x search", "hands/trend top", "hands/listen digest"):
+            self.assertIn(read, skill)
         # Issue #759: the 2026-11-30 evening run died in preflight compaction,
         # and the material input was the bloat, so the gm reads no Moltbook
         # material either.
@@ -149,7 +152,7 @@ class IntakeTest(unittest.TestCase):
         evening = jobs["evening"]
         self.assertEqual((evening["schedule"], evening.get("tz"), evening["command"]),
                          ("0 1 * * *", "Asia/Kolkata", "bin/act evening"))
-        self.assertIs(evening["enabled"], False)  # 2026-12-03: one post a day
+        self.assertIs(evening["enabled"], False)  # 2026-12-03: only the gm is scheduled
         self.assertEqual(len(cron_policy.fire_minutes(evening["schedule"], "evening")), 1)
         # 01:00 IST is 19:30Z; the gm is 18:30 IST, 13:00Z.
         self.assertEqual((1 * 60 - 330) % 1440, 19 * 60 + 30)
@@ -216,7 +219,7 @@ class IntakeTest(unittest.TestCase):
         catch = jobs["evening-catchup"]
         self.assertEqual((catch["schedule"], catch.get("tz"), catch["command"]),
                          ("30 2 * * *", "Asia/Kolkata", "bin/act evening-catchup"))
-        self.assertIs(catch["enabled"], False)  # 2026-12-03: one post a day
+        self.assertIs(catch["enabled"], False)  # 2026-12-03: only the gm is scheduled
         self.assertNotIn("catch_up", catch)  # a playbook that posts is never replayed by the restart catch-up
         evening, again = load("evening"), load("evening-catchup")
         self.assertEqual((again["output"], again["surface"], again["max_per_day"]), ("post", "x", 1))
@@ -356,6 +359,8 @@ class IntakeTest(unittest.TestCase):
             ]},
             # `links`: today's one link post is still free.
             "links": {"left": 1},
+            # `show-made` (#764): today's own `show` posts, at most one row.
+            "show-made": {"posts": [{"format": "show", "text": "T" * 270}]},
         }
         # The fixture covers every declared input, so adding one fails here
         # until its sample is added.

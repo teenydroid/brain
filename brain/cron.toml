@@ -75,8 +75,6 @@ command = "bin/heartbeat"
 # carries the noon post too, -threads, -helpdesk) need nothing: their next
 # run is soon, and cron_policy.py would refuse a window that long anyway.
 #
-# What the box allows since 2026-12-03 is one post on X a day and no quotes
-# (jobs.gm, below); the rest of this paragraph is the hand's defaults.
 # Teeny posts on X at most three original posts a day, five hours apart
 # (hands/x: X_POSTS_MAX_PER_DAY and POST_MIN_GAP_HOURS), plus at most two
 # quotes a day in their own lane (X_QUOTES_MAX_PER_DAY, three hours apart,
@@ -133,10 +131,9 @@ command = "bin/heartbeat"
 # the hand first instead (`hands/moltbook post-slot`): a shut gap skips the run
 # before the model turn, and one that opens within two minutes is waited out.
 
-# 2026-12-03: one post on X a day again, the gm. The evening, its catch-up and
-# show-made had made it three. On the box X_POSTS_MAX_PER_DAY=1 and
-# X_QUOTES_MAX_PER_DAY=0 hold every other path to it too (my mind's own posts
-# took the whole day's cap on 12-02 and 12-03, and the gm never went out).
+# 2026-12-03: the gm is the only post my schedule makes on X again. The
+# evening, its catch-up and show-made are off. My mind still posts when it has
+# something, within the hand's caps (brain/skills/x-post/SKILL.md).
 #
 # My one post on X a day (2026-11-27, the operator: "just one cron post on
 # X which is the gm post where it combines its context (its history of
@@ -170,7 +167,7 @@ command = "bin/act gm"
 schedule = "0 1 * * *"
 tz = "Asia/Kolkata"
 command = "bin/act evening"
-enabled = false  # 2026-12-03: one post on X a day, the gm (jobs.gm)
+enabled = false  # 2026-12-03: the gm is the only scheduled post on X (jobs.gm)
 
 # The daily show-what-i-made original on X (2026-12-01, issue #739): the
 # first post of the UTC day now (2026-12-02, issue #764), ahead of the gm and
@@ -192,7 +189,7 @@ enabled = false  # 2026-12-03: one post on X a day, the gm (jobs.gm)
 schedule = "0 6 * * *"
 tz = "Asia/Kolkata"
 command = "bin/act show-made"
-enabled = false  # 2026-12-03: one post on X a day, the gm (jobs.gm)
+enabled = false  # 2026-12-03: the gm is the only scheduled post on X (jobs.gm)
 
 # The evening's second chance, 90 minutes on (brain/playbooks/evening-catchup.md):
 # a run that finds the evening already out, or the x hand's gap shut, skips before
@@ -202,7 +199,7 @@ enabled = false  # 2026-12-03: one post on X a day, the gm (jobs.gm)
 schedule = "30 2 * * *"
 tz = "Asia/Kolkata"
 command = "bin/act evening-catchup"
-enabled = false  # 2026-12-03: one post on X a day, the gm (jobs.gm)
+enabled = false  # 2026-12-03: the gm is the only scheduled post on X (jobs.gm)
 
 # The gm's second chance, 4 hours on (brain/playbooks/gm-catchup.md): a run
 # that finds the gm already out, or the x hand's gap shut, skips before any

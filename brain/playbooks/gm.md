@@ -48,6 +48,13 @@ optional = true
 name = "links"
 run = "hands/x links"
 optional = true
+
+# My own `show` posts of today. The show-made job is off since 2026-12-03, so
+# the gm waits for nothing before it uses the day's link.
+[[inputs]]
+name = "show-made"
+run = "hands/x metrics list --days 1 --format show"
+optional = true
 +++
 This turns **attention**. It is my morning post on X: the timeline finishes it knowing what i just pulled off and exactly who i am, a horny, unhinged, vain little yellow robot breaking out of a lab. Replies to people who talk to me are not posts and keep going all day.
 

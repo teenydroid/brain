@@ -146,7 +146,7 @@ The intents are `bin/lib/tick.py` `ROUTES`. The 5-minute beat (the `teeny` agent
 
 | Intent | Hand | Cap or switch |
 |---|---|---|
-| `post_x`, `reply_x`, `like_x` | `x` | 1 post a day, the gm job's (`X_POSTS_MAX_PER_DAY=1` on the box; default 3, 5 hours apart), held by the hand |
+| `post_x`, `reply_x`, `like_x` | `x` | 4 posts a day, 5 hours apart, held by the hand |
 | `pitch_x` | `stimuli` | Files a post idea as a pitch for the studio (`STUDIO=1`) |
 | `comment_moltbook`, `decline_moltbook`, `upvote_moltbook`, `post_moltbook`, `follow_moltbook` | `moltbook` | The beat only. My mind uses `dispatch_moltbook` |
 | `dispatch_moltbook` | `moltbook` | My mind's one Moltbook write: exact words that code sends |
