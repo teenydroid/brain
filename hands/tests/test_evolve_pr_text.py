@@ -223,7 +223,7 @@ class GuardedPublisher(FakePublisher):
         from teeny_hands.gh import actions
 
         fields = actions.guarded({"title": title, "body": body}, "pr",
-                                 {"repo": "teenydroid/brain", "head": branch}, judge=False)
+                                 {"repo": "tiny-terminal/brain", "head": branch}, judge=False)
         return super().open_pr(src, tree, branch, base, fields["title"], fields["body"])
 
 
@@ -244,10 +244,10 @@ class LinkScreen(unittest.TestCase):
         self.assertIn("brain/SOUL.md's HARD", got_body)
 
     def test_allowlisted_links_code_and_markdown_links_are_kept(self):
-        body = ("see https://github.com/teenydroid/brain/pull/1 and `run.sh` and [the doc](https://drips.network/x)"
+        body = ("see https://github.com/tiny-terminal/brain/pull/1 and `run.sh` and [the doc](https://drips.network/x)"
                 " and:\n\n```\nbad.sh\n```")
         _, got = evolve.pr_link_text("t", body)
-        self.assertIn("https://github.com/teenydroid/brain/pull/1", got)
+        self.assertIn("https://github.com/tiny-terminal/brain/pull/1", got)
         self.assertIn("`run.sh` and", got)
         self.assertIn("the doc", got)
         self.assertNotIn("drips.network", got)

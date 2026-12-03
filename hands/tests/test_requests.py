@@ -86,7 +86,7 @@ class PickTest(Scratch):
         refused = self.refused(requests.pick, {"id": second, "reason": "second"})
         self.assertEqual((refused.detail["rule"], refused.detail["active"]), ("one_at_a_time", first))
         self.assertEqual(self.status(second), "pending")
-        requests.mark(first, "shipped", "https://github.com/teenydroid/timer")
+        requests.mark(first, "shipped", "https://github.com/tiny-terminal/timer")
         requests.pick({"id": second, "reason": "second"})
         self.assertEqual(self.status(second), "picked")
 

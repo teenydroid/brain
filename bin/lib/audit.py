@@ -31,7 +31,7 @@ detail, a commit message and a hold note are never read into the page.
 The page is written to `state/audit/<week>.json` and `.md` every run, so the
 box always has it. With `AUDIT_PUBLISH=1` in secrets/teeny.env (off by
 default) and not under DRY_RUN, it also goes out with the receipts: to
-`audit/<week>.json` and `.md` in the receipts repository (teenydroid/diary),
+`audit/<week>.json` and `.md` in the receipts repository (tiny-terminal/diary),
 under the receipts lock and through the same secret gate.
 """
 

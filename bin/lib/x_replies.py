@@ -57,6 +57,8 @@ TURN_SECS = 240
 #: How long a draft the reply pacing held back is kept to be sent as it is
 #: (`_held`): past this the thread has moved on, and a fresh turn writes anew.
 HELD_SECS = 6 * 3600
+#: hands/x's refusal while X's API credits are out (teeny_hands/x/credit.py).
+PAUSED = "x_paused"
 #: A mention older than this when its turn comes is not answered: it is
 #: marked skipped ("too old to answer"). On 2026-11-29, 157 of 192 replies
 #: since the evening before answered mentions over a day old, a two-week
@@ -453,16 +455,25 @@ def _held() -> dict[str, Json]:
     return got if isinstance(got, dict) else {}
 
 
-def _hold(mention_id: str, text: str | None) -> None:
+def _fresh(kept: object) -> bool:
+    """Whether a held draft still goes out as it is: HELD_SECS, or as long as
+    a mention is answered at all when X's credit pause held it."""
+    if not isinstance(kept, dict) or not isinstance(kept.get("text"), str):
+        return False
+    keep = MAX_AGE_HOURS * 3600 if kept.get("paused") else HELD_SECS
+    return hand.now() - float(kept.get("at") or 0) < keep
+
+
+def _hold(mention_id: str, text: str | None, paused: bool = False) -> None:
     """Keeps a draft the pacing held back (or forgets one, with None), so the
     next run sends it as it is. A fresh turn in the same session would find the
     draft in its history and skip the post as already answered, which is how
     honeybdger88's "you are a legend" went unanswered on 2026-11-28."""
-    held = {k: v for k, v in _held().items() if isinstance(v, dict) and hand.now() - float(v.get("at") or 0) < HELD_SECS}
+    held = {k: v for k, v in _held().items() if _fresh(v)}
     if text is None:
         held.pop(mention_id, None)
     else:
-        held[mention_id] = {"text": text, "at": hand.now()}
+        held[mention_id] = {"text": text, "at": hand.now(), **({"paused": True} if paused else {})}
     path = _held_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(held, ensure_ascii=False))
@@ -480,7 +491,7 @@ def answer(mention: Mapping[str, Any], turn=ask, send=None) -> Json:
     out: Json = {"id": mid, "conversation_id": conv, "who": mention.get("author_username")}
     message = message_for(mention)
     kept = _held().get(mid)
-    fresh = isinstance(kept, dict) and isinstance(kept.get("text"), str) and hand.now() - float(kept.get("at") or 0) < HELD_SECS
+    fresh = _fresh(kept)
     for attempt in (1, 2):
         if attempt == 1 and fresh:
             # Drafted last run and held back by the pacing: sent as it is, no new turn.
@@ -512,6 +523,12 @@ def answer(mention: Mapping[str, Any], turn=ask, send=None) -> Json:
             _hold(mid, got["reply"])
             out.update(outcome="paced", why=reason)
             return out
+        if code == 2 and sent.get("rule") == PAUSED:
+            # X's API credits ran out. Nothing went out: the mention stays
+            # offered and these words go as they are when X is back.
+            _hold(mid, got["reply"], paused=True)
+            out.update(outcome="x_paused", why=reason)
+            return out
         if code == 2 and sent.get("rule") == "reply_cap":
             # Today's replies are done. The mention is not refused: it stays
             # offered, and ages out if tomorrow is too late for it.
@@ -537,12 +554,18 @@ def answer(mention: Mapping[str, Any], turn=ask, send=None) -> Json:
 def run() -> Json:
     if not enabled():
         return {"ok": True, "skipped": "X_REPLIES is off"}
+    from teeny_hands.x import credit
+
+    at = credit.writes_paused()
+    if at is not None:
+        # X takes no reply now, so no turn is spent on one.
+        return {"ok": True, "skipped": f"X's API credits ran out; it is tried again at {credit.iso(at)}"}
     results = []
     skipped: list[Json] = []
     for mention in waiting(skipped=skipped):
         got = answer(mention)
         results.append(got)
-        if got["outcome"] in ("paced", "error", "held", "capped"):
+        if got["outcome"] in ("paced", "error", "held", "capped", "x_paused"):
             break
     record = {"at": hand.now(), "answered": results}
     if skipped:

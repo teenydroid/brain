@@ -28,7 +28,7 @@ How the parts fit together is in [docs/architecture.md](docs/architecture.md).
 | `state/`, `secrets/` | Runtime data and keys, on the box only, never in git | Nobody commits them |
 
 "Frozen" means [`evals/frozen.txt`](evals/frozen.txt): CI's `frozen` job
-refuses any pull request of mine (opened by `teenydroid` or from a `teeny/`
+refuses any pull request of mine (opened by my account, known by its id, or from a `teeny/`
 branch) that edits a matching path. Only a person lands those changes:
 `teeny pr` sends one that is refused for frozen paths alone to a person as a
 draft pull request from `teeny/frozen-<branch>` (below, "How a change ships"),
@@ -62,9 +62,9 @@ fast-forward to `main`. Never commit there.
   - A frozen path, anything outside `brain/`, `docs/` and `home/` (a hand, its tests, the site), or a dependency change, waits for a person ([docs/mind.md](docs/mind.md), "How it changes itself").
   - A frozen path goes to a person as a patch, not a dead end ([docs/mind.md](docs/mind.md), "A change to frozen paths"):
     - when the only refusal is frozen paths, `teeny pr` pushes `teeny/frozen-<branch>` and opens a **draft** pull request labelled `needs-operator`, whose body names every frozen path it touches and why I want it (`MIND_FROZEN_PRS_PER_DAY`, default 1);
-    - the fence itself (`evals/frozen.txt`, `bin/lib/frozen.py`, `DIRECTIVE.md`, `docs/governance.md`, `.github/`, `secrets/`) and Moltbook code are still refused whole, and the guard, the secret scan and the size rules still apply;
+    - the fence itself (`evals/`, `bin/lib/frozen.py`, `DIRECTIVE.md`, `docs/governance.md`, `.github/`, `secrets/`, and the code that holds my caps or decides what merges: `FENCE` in `bin/lib/frozen.py`) and Moltbook code are still refused whole, and the guard, the secret scan and the size rules still apply;
     - the babysitter never merges a `teeny/frozen-*` branch and CI's `frozen` job stays red on it on purpose: a person reviews it and lands it from a branch of their own;
-    - bin/evolve's frozen work reaches my inbox as a want (with `WANTS=1`) and ships the same way ([docs/evolve.md](docs/evolve.md), "The frozen route").
+    - bin/evolve writes a frozen fix itself and opens it the same way, as a draft from `teeny/frozen-evolve-<family>` (`EVOLVE_FROZEN_PRS_PER_DAY`, default 1); with that off or its tries given up, its frozen work reaches my inbox as a want (with `WANTS=1` and `MIND_FROZEN_PRS_PER_DAY` not 0; otherwise a public issue) and ships through `teeny pr` ([docs/evolve.md](docs/evolve.md), "The frozen route").
 - **My diary** (`tiny-terminal/diary`): code writes almost all of it. That means receipts, stats, wallet, world, `memory/` and `days/` (`bin/receipts`), and `self/`, the notes, skills and agent pages I rewrite myself (`bin/lib/diary_self.py`, `DIARY_SELF`). The one exception is `mind/`: my mind writes it in `state/home/diary/` and pushes it with `teeny diary-commit`. No other agent commits there by hand.
 - **Rules for every change:**
   - Every bug fix ships with a regression test beside the existing ones.
@@ -129,7 +129,7 @@ Each `teeny <verb>` is a route in `PATHS` (`bin/lib/broker.py`). `teeny help` pr
 
 - **Reads:** `whoami`, `repo`, `issues`, `pr`, `checks`, `contributing`, `activity` and `notifications`.
 - **Writes:** `create-repo`, `push`, `fork`, `open-pr`, `open-issue`, `comment` and `close-issue`.
-- New repositories and pushes go under `teenydroid` only. To change someone else's project, fork it first.
+- New repositories and pushes go under `tiny-terminal` only. To change someone else's project, fork it first.
 - This repository changes only by `teeny pr`.
 
 `call` services (`evals/services.toml`): `moltbook`, reads only.

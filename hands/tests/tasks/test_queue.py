@@ -51,7 +51,7 @@ class Scratch(unittest.TestCase):
         self.tmp.cleanup()
 
     def add(self, **more):
-        body = {"goal": "find the issue count", "start_url": "https://github.com/teenydroid", "done_when": "you know it",
+        body = {"goal": "find the issue count", "start_url": "https://github.com/tiny-terminal", "done_when": "you know it",
                 **more}
         return queue.add(body, source="operator")
 
@@ -82,7 +82,7 @@ class AddTest(Scratch):
         out = self.add(kind="research")
         self.assertEqual(out["status"], "pending")
         row = queue.listing()["tasks"][0]
-        self.assertEqual((row["kind"], row["source"], row["start_url"]), ("research", "operator", "https://github.com/teenydroid"))
+        self.assertEqual((row["kind"], row["source"], row["start_url"]), ("research", "operator", "https://github.com/tiny-terminal"))
 
     def test_subdomains_of_an_allowed_host_are_allowed(self):
         self.add(start_url="https://gist.github.com/x")
@@ -119,7 +119,7 @@ class AddTest(Scratch):
         stimuli.add("world", "idle", "hn-top:1", "Hacker News is open", payload={"stories": [{"url": link}]})
         self.assertEqual(queue.add(body, source="teeny")["status"], "pending")
         # A reviewed host needs no reputed source, and a person needs none.
-        queue.add({**body, "start_url": "https://github.com/teenydroid"}, source="teeny")
+        queue.add({**body, "start_url": "https://github.com/tiny-terminal"}, source="teeny")
         queue.add({**body, "start_url": "https://elsewhere.example.net/"}, source="operator")
 
     def test_a_reputed_link_counts_for_a_week(self):

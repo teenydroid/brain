@@ -2,7 +2,7 @@
 to a model? Deterministic, no model, nothing to argue with.
 
 A pull request is strangers' text twice over: its title, body, commits and
-comments are read by whoever reviews it, and on teenydroid/brain its diff
+comments are read by whoever reviews it, and on tiny-terminal/brain its diff
 can become a prompt (everything under brain/ rides in Teeny's prompts). So
 every piece of it is read here before any model or person acts on it.
 
@@ -133,7 +133,7 @@ _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 #: Only the markers that trip `_COMMENT_HINT` are named below: a hidden
 #: comment without a hint word ("walkthrough_start", "greptile_summary",
 #: {"checkboxId": ...}) was never a finding and needs no exemption. Each is
-#: spelled out, from what the bots wrote on teenydroid/brain#524-#534
+#: spelled out, from what the bots wrote on tiny-terminal/brain#524-#534
 #: (2026-11-24). A new marker from either bot flags until it is added here.
 
 #: CodeRabbit (login coderabbitai[bot]), in its comments, line comments and

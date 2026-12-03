@@ -184,7 +184,15 @@ DEFAULT_TZ = "Asia/Kolkata"
 PACED = {"reply_x": "pacing", "comment_moltbook": "rate_limit", "post_moltbook": "rate_limit"}
 #: Intents of which a beat holds at most one: a second refused for the same
 #: wait while one is held goes back to the mind as refused.
-HELD_ONE = ("post_moltbook",)
+HELD_ONE = ("post_moltbook", "post_x")
+#: hands/x's refusal while X's API credits are out (teeny_hands/x/credit.py),
+#: and the intents a beat keeps for when X is back, as it keeps a paced one:
+#: X took nothing, and the hand's ledgers refuse a second reply or a post
+#: inside the gap. Not a DM or a like: no ledger of theirs refuses a second.
+X_PAUSED = "x_paused"
+X_PAUSE_HELD = ("reply_x", "post_x")
+#: How long those are kept (bin/lib/x_replies.py answers a mention as late).
+X_PAUSE_MAX_AGE_SECS = 24 * 3600
 #: The longest such wait a beat sits out; a longer one is deferred.
 PACE_WAIT_MAX_SECS = 90.0
 #: Seconds added to the wait, up to TEENY_TICK_PACE_JITTER_SECS (a person
@@ -2045,10 +2053,41 @@ def deadline_from(started: float) -> float:
     return started + _secs("TEENY_TICK_BUDGET_SECS", DEFAULT_BUDGET_SECS)
 
 
+def _x_paused() -> bool:
+    """Whether X is paused, so a picture drawn now could not be uploaded."""
+    from teeny_hands.x import credit
+
+    return credit.writes_paused() is not None
+
+
+def _paused_since(item: Mapping[str, Any]) -> float | None:
+    """When a deferred item was first held for X's credit pause, or None if it never was. Kept apart from its
+    `rule`, which a pacing refusal on resume overwrites: the day it may wait counts from the pause."""
+    if isinstance(item.get("paused_at"), (int, float)):
+        return float(item["paused_at"])
+    return float(item.get("deferred_at") or 0) if item.get("rule") == X_PAUSED else None
+
+
+def _pause_hold() -> tuple[int, Json, Json] | None:
+    """X's credit pause as the hand would refuse it now, in `_send`'s shape, or
+    None when X is not paused. A held item whose picture is still to be made
+    takes this and not a send: a retry after a short wait would send it bare."""
+    from teeny_hands.x import credit
+
+    at = credit.writes_paused()
+    if at is None:
+        return None
+    wait = max(0.0, at - hand.now())
+    out = {"refused": f"{X_PAUSED}: X's API credits ran out; it is tried again at {credit.iso(at)}", "rule": X_PAUSED,
+           "wait_seconds": wait, "next_at": credit.iso(at)}
+    return 2, out, {"rule": X_PAUSED, "wait_seconds": wait, "deferred": True}
+
+
 def _paced_wait(do: Any, code: int, out: Mapping[str, Any]) -> float | None:
     """How long a refusal says to wait, when it is only "not yet" for this verb."""
     wait = out.get("wait_seconds")
-    if code != 2 or do not in PACED or out.get("rule") != PACED[do]:
+    paused = do in X_PAUSE_HELD and out.get("rule") == X_PAUSED
+    if code != 2 or not (paused or (do in PACED and out.get("rule") == PACED[do])):
         return None
     if isinstance(wait, bool) or not isinstance(wait, (int, float)) or wait < 0:
         return None
@@ -2212,16 +2251,38 @@ def resume(deadline: float) -> list[Json]:
                 entry["intent"] = dict(intent)
                 results.append(entry)
                 continue
+            if _paused_since(item) is not None and hand.now() - _paused_since(item) >= X_PAUSE_MAX_AGE_SECS:
+                # Held for X's credits longer than that and the beat was not there to send it (it was stopped): the thread
+                # has moved on, so it goes back to the mind as refused instead of going out late as written.
+                raise ValueError("held more than a day because X's API credits had run out: too old to send as it was written")
             name, argv, body = ROUTES[do](intent)
             if item.get("media_ids"):  # made and uploaded before it was deferred
                 body = {**body, "media_ids": item["media_ids"]}
-            code, out, paced = _send(do, name, argv, body, deadline)
+            held_now = None
+            if name == "stimuli":
+                # STUDIO was switched on while it was held: a pitch is filed, not a post, and no picture is made.
+                entry["pitched"] = True
+            elif not item.get("media_ids") and item.get("media_later"):
+                # X's credit pause kept its picture from being made. While X is paused it waits as it is;
+                # once X is back the picture is made first, and only then is the item sent.
+                held_now = _pause_hold()
+                if held_now is None:
+                    made, entry["media"] = _media(intent)
+                    held_now = _pause_hold()  # the upload may have met the pause again: all of it waits
+                    if held_now is None:
+                        item = {k: v for k, v in item.items() if k != "media_later"}  # other failures: text only, as ever
+                        if made:
+                            body = {**body, "media_ids": made}
+                            item = {**item, "media_ids": made}
+            code, out, paced = held_now or _send(do, name, argv, body, deadline)
             entry["paced"] = {**(paced or {}), "resumed": True, "deferred_at": item.get("deferred_at"),
                               "held_by": item.get("rule") or PACED.get(do)}
             held = bool(paced and paced.get("deferred"))
-            if held and hand.now() - float(item.get("deferred_at") or 0) < DEFERRED_MAX_AGE_SECS:
+            keep = X_PAUSE_MAX_AGE_SECS if held and paced["rule"] == X_PAUSED else DEFERRED_MAX_AGE_SECS
+            if held and hand.now() - float(item.get("deferred_at") or 0) < keep:
                 entry.update(status="deferred", result=out)
-                _defer({**item, "rule": paced["rule"]})
+                since = _paused_since(item) if paced["rule"] != X_PAUSED else (_paused_since(item) or hand.now())
+                _defer({**item, "rule": paced["rule"], **({"paused_at": since} if since is not None else {})})
             else:
                 entry["paced"].pop("deferred", None)
                 _landed(entry, do, intent, code, out, [], [])
@@ -2285,13 +2346,25 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                             entry["note"] = ("the studio owns your original posts now: this post_x was filed as a "
                                              "pitch (pitch_x), not posted")
                     media_ids: list[str] = []
+                    media_later = False
+                    held_now = None
                     if do in ("post_x", "reply_x") and name == "x" and (
                             _picture_prompts(intent) or intent.get("shots") not in (None, "")):
-                        media_ids, note = _media(intent)
-                        entry["media"] = note
-                        if media_ids:
-                            body = {**body, "media_ids": media_ids}
-                    code, out, paced = _send(do, name, argv, body, deadline)
+                        held_now = _pause_hold()
+                        if held_now is not None:
+                            # A picture could not be uploaded now: it is made when the held post goes (`resume`).
+                            media_later = True
+                        else:
+                            media_ids, note = _media(intent)
+                            entry["media"] = note
+                            # An upload may have met the pause (its probe answered 402), after some had gone up or
+                            # none: the pictures are all made again when X is back, so no half is sent.
+                            held_now = _pause_hold()
+                            if held_now is not None:
+                                media_later, media_ids = True, []
+                            elif media_ids:
+                                body = {**body, "media_ids": media_ids}
+                    code, out, paced = held_now or _send(do, name, argv, body, deadline)
                     over = _too_long(code, out) if do in REWRITTEN else None
                     if over:
                         # One rewrite, same beat, same intent (not another
@@ -2317,7 +2390,9 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                         entry.update(status="deferred", result=out)
                         _defer({"tick": tick, "n": n, "do": do, "intent": dict(intent), "deferred_at": hand.now(),
                                 "rule": paced["rule"], "wait_seconds": paced.get("wait_seconds"),
-                                **({"media_ids": media_ids} if media_ids else {})})
+                                **({"paused_at": hand.now()} if paced["rule"] == X_PAUSED else {}),
+                                **({"media_ids": media_ids} if media_ids else {}),
+                                **({"media_later": True} if media_later else {})})
                     else:
                         _landed(entry, do, intent, code, out, parked, set_now)
                     if do == "comment_moltbook" and entry["status"] == "done" and comments.get("left"):
@@ -2418,6 +2493,11 @@ def _report(tick: str, n: int, entry: Mapping[str, Any]) -> None:
                      " so it was not sent")
         else:
             text += "; tried again by itself this beat, after the content guard's judge could not be reached last beat"
+    elif paced.get("resumed") and X_PAUSED in (paced.get("held_by"), result.get("rule")):
+        if entry["status"] == "done":
+            text += ("; held because X's API credits had run out, it went out by itself when X was back, as you wrote it")
+        else:
+            text += "; held because X's API credits had run out, and tried again by itself this beat"
     elif paced.get("resumed"):
         if entry["status"] == "done":
             text += "; held by the pacing last beat, it went out by itself at the start of this one, as you wrote it"

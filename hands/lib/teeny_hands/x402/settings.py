@@ -122,7 +122,7 @@ def _whole(env: Mapping[str, str], spec: tuple[str, int, int, int]) -> int:
     raw = _raw(env, key)
     if not raw:
         return default
-    if not raw.isdigit() or not low <= int(raw) <= high:
+    if not (raw.isascii() and raw.isdigit()) or not low <= int(raw) <= high:
         raise SettingsError(f"{key} is a whole number, {low}..{high}")
     return int(raw)
 
@@ -166,9 +166,13 @@ def check(env: Mapping[str, str]) -> str:
     if on or any(_raw(env, key) for key in (*FUND_REQUIRED, COOLDOWN[0], "X402_FUND_KEEP_ETH_USD", "X402_FUND_KEEP_SOL")):
         if not on:
             # Set but switched off: still sane, so turning it on cannot surprise.
-            for key in FUND_REQUIRED:
-                if _raw(env, key):
-                    _amount(env, key, MICRO)
+            parsed = {key: _amount(env, key, MICRO) for key in FUND_REQUIRED if _raw(env, key)}
+            if (
+                "X402_FUND_FLOOR_USD" in parsed
+                and "X402_FUND_TARGET_USD" in parsed
+                and parsed["X402_FUND_FLOOR_USD"] >= parsed["X402_FUND_TARGET_USD"]
+            ):
+                raise SettingsError("X402_FUND_FLOOR_USD must be below X402_FUND_TARGET_USD")
             _whole(env, COOLDOWN)
             _amount(env, "X402_FUND_KEEP_ETH_USD", MICRO)
             _amount(env, "X402_FUND_KEEP_SOL", LAMPORTS)

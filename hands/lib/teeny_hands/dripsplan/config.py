@@ -101,6 +101,8 @@ def _read_yaml(text):
         key, _, rest = body.partition(":")
         key, rest = key.strip(), rest.strip()
         if indent == 0:
+            if key in doc:
+                raise ConfigError([f"line {lineno}: '{key}' given twice"])
             if rest:
                 doc[key] = _value(rest)
                 current, list_key = None, None

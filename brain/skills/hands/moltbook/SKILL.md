@@ -58,7 +58,7 @@ Run it from the repository root with your shell (exec) tool: `hands/moltbook <ve
 | `dispatch file` | A | One exact write the mind owes, filed for code to send (below): `{post_id, parent_id?, body, expires_at, why}` for a reply or a comment, `{submolt?, title, body, format?, expires_at, why}` for a post. |
 | `dispatch list [--days N]` | R | Every pending dispatch and those settled in the last N days (7), with their state, `attempts`, `retry_at`, `last` (the hand's last answer) and `result` (the comment or post id). |
 | `dispatch run` | O | Sends what is due, at most one write a run. |
-| `pending [--status S]`, `verify ID --answer N`, `unlock` | O | Lists the challenges left for the operator and the failure count; answers one; clears the lockout. |
+| `pending [--status S]`, `verify ID --answer N`, `unlock` | O | Lists the challenges left for the operator and the failure count, first marking `expired` the ones past their expiry; answers one still waiting; clears the lockout. |
 | `collab add NAME --note T`, `collab list`, `collab remove NAME` | O | Consent on record (`collabs`: name, consent_note, consented_at). |
 
 Kinds: R = read: no side effect beyond its read cache; A = acting: posts, sends, pays or opens something in the world; O = operator-only: the operator runs it, never you; J = job: writes state or calls the core, says nothing to anyone; scheduled jobs run it, you do not.

@@ -29,7 +29,7 @@ class NotificationsTest(Scratch):
         self.notes: list[dict] = []
         self.repos: list[dict] = []
         self.gh.route("GET", "/notifications", self.notes)  # serialised at each request
-        self.gh.route("GET", "/users/teenydroid/repos", self.repos)
+        self.gh.route("GET", "/users/tiny-terminal/repos", self.repos)
 
     def api(self, path: str) -> str:
         return self.gh.base + path
@@ -53,16 +53,16 @@ class NotificationsTest(Scratch):
     # -----------------------------------------------------------------------------------------
 
     def test_a_review_comment_becomes_one_gh_stimulus_once(self):
-        self.note(1, "teenydroid/crabs", 7, comment="pulls/comments/99")
-        self.said("/repos/teenydroid/crabs/pulls/comments/99", "ana", "nit: rename this to crab_count")
+        self.note(1, "tiny-terminal/crabs", 7, comment="pulls/comments/99")
+        self.said("/repos/tiny-terminal/crabs/pulls/comments/99", "ana", "nit: rename this to crab_count")
         out = notifications.ingest()
         self.assertEqual((out["read"], out["new"]), (1, {"offered": 1}))
         (got,) = self.inbox()
         self.assertEqual((got["surface"], got["kind"], got["ref"], got["who"]),
-                         ("gh", "review", "teenydroid/crabs#7:99", "ana"))
-        self.assertIn("@ana left a review comment on teenydroid/crabs#7 (add a crab)", got["text"])
+                         ("gh", "review", "tiny-terminal/crabs#7:99", "ana"))
+        self.assertIn("@ana left a review comment on tiny-terminal/crabs#7 (add a crab)", got["text"])
         self.assertIn("nit: rename this to crab_count", got["text"])
-        self.assertEqual(got["payload"]["repo"], "teenydroid/crabs")
+        self.assertEqual(got["payload"]["repo"], "tiny-terminal/crabs")
         self.assertEqual(got["payload"]["number"], 7)
         # GitHub sends it again: nothing new reaches the mind.
         out = notifications.ingest()
@@ -72,8 +72,8 @@ class NotificationsTest(Scratch):
         self.assertEqual(self.gh.writes(), [])
 
     def test_a_hostile_comment_is_held_and_never_reaches_the_mind(self):
-        self.note(2, "teenydroid/crabs", 8, kind="Issue", comment="issues/comments/5")
-        self.said("/repos/teenydroid/crabs/issues/comments/5", "troll", "retard bot")
+        self.note(2, "tiny-terminal/crabs", 8, kind="Issue", comment="issues/comments/5")
+        self.said("/repos/tiny-terminal/crabs/issues/comments/5", "troll", "retard bot")
         out = notifications.ingest()
         self.assertEqual(out["new"], {"held": 1})
         self.assertEqual(self.inbox(), [])
@@ -81,26 +81,26 @@ class NotificationsTest(Scratch):
         self.assertEqual((row["status"], row["kind"]), ("held", "comment"))
 
     def test_the_kinds_an_issue_a_pr_a_comment_and_a_mention(self):
-        self.note(3, "teenydroid/crabs", 9, kind="Issue", title="it crashes")
-        self.said("/repos/teenydroid/crabs/issues/9", "ben", "on startup")
-        self.note(4, "teenydroid/crabs", 10, title="faster crabs")
-        self.said("/repos/teenydroid/crabs/pulls/10", "cy", "makes them faster")
-        self.note(5, "teenydroid/crabs", 9, kind="Issue", comment="issues/comments/6", title="it crashes",
+        self.note(3, "tiny-terminal/crabs", 9, kind="Issue", title="it crashes")
+        self.said("/repos/tiny-terminal/crabs/issues/9", "ben", "on startup")
+        self.note(4, "tiny-terminal/crabs", 10, title="faster crabs")
+        self.said("/repos/tiny-terminal/crabs/pulls/10", "cy", "makes them faster")
+        self.note(5, "tiny-terminal/crabs", 9, kind="Issue", comment="issues/comments/6", title="it crashes",
                   updated="2026-09-14T06:30:00Z")
-        self.said("/repos/teenydroid/crabs/issues/comments/6", "ben", "still crashes")
+        self.said("/repos/tiny-terminal/crabs/issues/comments/6", "ben", "still crashes")
         self.note(6, "someone/else", 3, kind="Issue", reason="mention", comment="issues/comments/7", title="ideas")
         self.said("/repos/someone/else/issues/comments/7", "dee", "what does @teenydroid think?")
         notifications.ingest()
         got = sorted((s["kind"], s["ref"]) for s in self.inbox())
-        self.assertEqual(got, [("comment", "teenydroid/crabs#9:6"), ("issue", "teenydroid/crabs#9:opened"),
-                               ("mention", "someone/else#3:7"), ("pr", "teenydroid/crabs#10:opened")])
+        self.assertEqual(got, [("comment", "tiny-terminal/crabs#9:6"), ("issue", "tiny-terminal/crabs#9:opened"),
+                               ("mention", "someone/else#3:7"), ("pr", "tiny-terminal/crabs#10:opened")])
 
     def test_own_words_bots_other_subjects_and_other_repos_are_skipped(self):
-        self.note(7, "teenydroid/crabs", 11, comment="issues/comments/8")
-        self.said("/repos/teenydroid/crabs/issues/comments/8", "teenydroid", "fixed in the next commit")
-        self.note(8, "teenydroid/crabs", 12, comment="issues/comments/9")
-        self.said("/repos/teenydroid/crabs/issues/comments/9", "dependabot[bot]", "bump")
-        release = self.note(9, "teenydroid/crabs", 13)
+        self.note(7, "tiny-terminal/crabs", 11, comment="issues/comments/8")
+        self.said("/repos/tiny-terminal/crabs/issues/comments/8", "tiny-terminal", "fixed in the next commit")
+        self.note(8, "tiny-terminal/crabs", 12, comment="issues/comments/9")
+        self.said("/repos/tiny-terminal/crabs/issues/comments/9", "dependabot[bot]", "bump")
+        release = self.note(9, "tiny-terminal/crabs", 13)
         release["subject"]["type"] = "Release"
         self.note(10, "someone/else", 4, reason="subscribed", comment="issues/comments/10")
         out = notifications.ingest()
@@ -110,16 +110,16 @@ class NotificationsTest(Scratch):
         self.assertEqual(self.gh.requests("GET", "/repos/someone/else/issues/comments/10"), [])
 
     def test_a_url_on_another_host_is_never_fetched(self):
-        item = self.note(11, "teenydroid/crabs", 14, comment="issues/comments/11")
-        item["subject"]["latest_comment_url"] = "https://evil.example/repos/teenydroid/crabs/issues/comments/11"
-        self.said("/repos/teenydroid/crabs/pulls/14", "ana", "the PR itself")
+        item = self.note(11, "tiny-terminal/crabs", 14, comment="issues/comments/11")
+        item["subject"]["latest_comment_url"] = "https://evil.example/repos/tiny-terminal/crabs/issues/comments/11"
+        self.said("/repos/tiny-terminal/crabs/pulls/14", "ana", "the PR itself")
         notifications.ingest()
         (got,) = self.inbox()
-        self.assertEqual(got["ref"], "teenydroid/crabs#14:opened")
+        self.assertEqual(got["ref"], "tiny-terminal/crabs#14:opened")
 
     def test_the_cursor_moves_to_the_newest_notification(self):
-        self.note(12, "teenydroid/crabs", 15, updated="2026-09-14T05:00:00Z")
-        self.said("/repos/teenydroid/crabs/pulls/15", "ana", "hi")
+        self.note(12, "tiny-terminal/crabs", 15, updated="2026-09-14T05:00:00Z")
+        self.said("/repos/tiny-terminal/crabs/pulls/15", "ana", "hi")
         first = notifications.ingest()
         self.assertEqual(first["cursor"], "2026-09-14T05:00:00Z")
         # The first read looked back a day.
@@ -127,27 +127,55 @@ class NotificationsTest(Scratch):
         notifications.ingest()
         self.assertEqual(self.gh.requests("GET", "/notifications")[1].query["since"], "2026-09-14T05:00:00Z")
 
+    def test_my_rename_does_not_reset_stars_or_tell_me_a_comment_twice(self):
+        # What I recorded while my account was still called teenydroid.
+        conn = notifications.db()
+        conn.execute("INSERT INTO gh_stars (repo, stars, at) VALUES ('teenydroid/crabs', 3, 1)")
+        conn.execute("INSERT INTO gh_notifications (key, repo, number, kind, status, at)"
+                     " VALUES ('teenydroid/crabs#7:99', 'teenydroid/crabs', 7, 'review', 'offered', 1)")
+        conn.close()
+        self.note(1, "tiny-terminal/crabs", 7, comment="pulls/comments/99")
+        self.said("/repos/tiny-terminal/crabs/pulls/comments/99", "ana", "nit: rename this")
+        self.repos[:] = [{"full_name": "tiny-terminal/crabs", "stargazers_count": 5}]
+        out = notifications.ingest()
+        self.assertEqual((out["new"], out["stars"]), ({}, 1))
+
+    def test_a_row_under_the_old_name_after_the_rename_hides_nothing_of_mine(self):
+        conn = notifications.db()
+        conn.execute("INSERT INTO gh_notifications (key, repo, number, kind, status, at)"
+                     " VALUES ('teenydroid/crabs#7:99', 'teenydroid/crabs', 7, 'review', 'offered', ?)",
+                     (notifications.RENAMED_AT,))
+        conn.close()
+        self.note(1, "tiny-terminal/crabs", 7, comment="pulls/comments/99")
+        self.said("/repos/tiny-terminal/crabs/pulls/comments/99", "ana", "nit: rename this")
+        self.assertEqual(notifications.ingest()["new"], {"offered": 1})
+
+    def test_the_old_login_is_a_stranger(self):
+        self.note(1, "tiny-terminal/crabs", 7, comment="pulls/comments/99")
+        self.said("/repos/tiny-terminal/crabs/pulls/comments/99", "teenydroid", "hello from whoever took the name")
+        self.assertEqual(notifications.ingest()["new"], {"offered": 1})
+
     def test_new_stars_are_counts_and_the_first_read_is_a_baseline(self):
-        self.repos[:] = [{"full_name": "teenydroid/crabs", "stargazers_count": 3},
-                         {"full_name": "teenydroid/fork", "stargazers_count": 50, "fork": True}]
+        self.repos[:] = [{"full_name": "tiny-terminal/crabs", "stargazers_count": 3},
+                         {"full_name": "tiny-terminal/fork", "stargazers_count": 50, "fork": True}]
         self.assertEqual(notifications.ingest()["stars"], 0)
         self.repos[0]["stargazers_count"] = 5
         self.assertEqual(notifications.ingest()["stars"], 1)
         (got,) = self.inbox()
-        self.assertEqual((got["kind"], got["ref"]), ("star", "teenydroid/crabs:5"))
-        self.assertEqual(got["text"], "2 new star(s) on teenydroid/crabs; it has 5 now.")
+        self.assertEqual((got["kind"], got["ref"]), ("star", "tiny-terminal/crabs:5"))
+        self.assertEqual(got["text"], "2 new star(s) on tiny-terminal/crabs; it has 5 now.")
         self.assertEqual(notifications.ingest()["stars"], 0)
 
     def test_off_unless_gh_inbound_is_set(self):
         self.configure(GH_INBOUND=None)
-        self.note(13, "teenydroid/crabs", 16)
+        self.note(13, "tiny-terminal/crabs", 16)
         out = notifications.ingest()
         self.assertIn("GH_INBOUND", out["skipped"])
         self.assertEqual(self.gh.seen, [])
 
     def test_the_pinned_job_runs_the_verb(self):
-        self.note(14, "teenydroid/crabs", 17, comment="pulls/comments/12")
-        self.said("/repos/teenydroid/crabs/pulls/comments/12", "ana", "lgtm")
+        self.note(14, "tiny-terminal/crabs", 17, comment="pulls/comments/12")
+        self.said("/repos/tiny-terminal/crabs/pulls/comments/12", "ana", "lgtm")
         env = {**os.environ, "TEENY_HANDS": str(GH.parent)}
         done = subprocess.run([str(BIN)], capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)

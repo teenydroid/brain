@@ -326,7 +326,7 @@ def message(added: int, changed: int, removed: int) -> str:
     return f"self: {day} (+{added} ~{changed} -{removed})"
 
 
-def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str = "teenydroid/diary",
+def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str = "tiny-terminal/diary",
         commit: Callable[[str], bool] | None = None) -> Json:
     """Mirrors my self-written files into ROOT/self/; when anything changed
     and COMMIT is given, commits it with `commit(message)`, which answers

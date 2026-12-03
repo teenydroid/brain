@@ -227,7 +227,7 @@ def _try_baseline(goal_id: int) -> float | None:
             return None
         try:
             value = checks.baseline(goal)
-        except (checks.Unavailable, hand.HandError, OSError, ValueError):
+        except (checks.Unavailable, hand.HandError, OSError, ValueError, sqlite3.Error):
             return None
         with hand.transaction(conn):
             conn.execute("UPDATE goals SET baseline = ?, baseline_at = ? WHERE id = ? AND baseline IS NULL",
@@ -259,7 +259,7 @@ def check() -> Json:
                             conn.execute("UPDATE goals SET baseline = ?, baseline_at = ? WHERE id = ?"
                                          " AND baseline IS NULL", (base, now, goal["id"]))
                     result = checks.evaluate(goal, base)
-                except (checks.Unavailable, hand.HandError, OSError, ValueError) as exc:
+                except (checks.Unavailable, hand.HandError, OSError, ValueError, sqlite3.Error) as exc:
                     note = str(exc) or type(exc).__name__
                 if result is not None and result["passed"]:
                     status = "solved"

@@ -381,8 +381,10 @@ class ReleaseRefusedTest(Scratch):
 class AdapterTest(Scratch):
     """A LoRA adapter: probed on Tinker, and only as the exact file a run exported."""
 
-    def adapter(self, base="thinkingmachines/Inkling-2-Mini", run=7, exported=True, **config):
-        folder = self.bundle("embryo-v2", card=CARD.replace("from scratch", "fine-tuned").replace("None. Trained", "Trained"))
+    def adapter(self, base="thinkingmachines/Inkling-2-Mini", run=7, exported=True,
+                state="tinker://run-7/weights/000250", nameless=False, **config):
+        folder = self.bundle("embryo-v2", card=CARD.replace("from scratch", "fine-tuned").replace("None. Trained", "Trained")
+                             + ("" if nameless else "\nBase: thinkingmachines/Inkling-2-Mini.\n"))
         for name in ("model.safetensors", "config.json", "tokenizer.json"):
             (folder / name).unlink()
         weights = folder / "adapter_model.safetensors"
@@ -391,11 +393,12 @@ class AdapterTest(Scratch):
             {"peft_type": "LORA", "r": 16, "base_model_name_or_path": base, **config}))
         path = folder / "data" / "MANIFEST.json"
         path.write_text(json.dumps(json.loads(path.read_text()) | ({"tinker_run": run} if run else {})))
-        conn = hand.open_db("""CREATE TABLE IF NOT EXISTS tinker_runs (id INTEGER, status TEXT, sampler_path TEXT);
-            CREATE TABLE IF NOT EXISTS tinker_exports (id INTEGER PRIMARY KEY, run_id INTEGER, sha256 TEXT);""")
+        conn = jobs._db()
         if exported:
-            conn.execute("INSERT INTO tinker_runs VALUES (7, 'done', 'tinker://run-7/sampler_weights/000250')")
-            conn.execute("INSERT INTO tinker_exports (run_id, sha256) VALUES (7, ?)",
+            conn.execute("INSERT INTO tinker_runs (id, at, name, data, base, params, status, sampler_path, state_path) "
+                         "VALUES (7, 0, 'embryo-v2', 'd', 'thinkingmachines/Inkling-2-Mini:peft:65536:free', '{}', 'done', ?, ?)",
+                         ("tinker://run-7/sampler_weights/000250", state))
+            conn.execute("INSERT INTO tinker_exports (at, run_id, dir, sha256) VALUES (0, 7, 'embryo-v2', ?)",
                          (bundle.adapter_digest(folder),))
         conn.close()
         return folder
@@ -438,6 +441,57 @@ class AdapterTest(Scratch):
         path.write_text(json.dumps(json.loads(path.read_text()) | {"lora_alpha": 0}))
         code, out, asked = self.go()
         self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "adapter", [], []))
+
+    def test_an_adapter_whose_card_does_not_name_its_base_is_not_published(self):
+        self.adapter(nameless=True)
+        code, out, asked = self.go()
+        self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "card", [], []))
+
+    def test_a_card_naming_a_longer_model_with_the_same_prefix_does_not_name_the_base(self):
+        folder = self.adapter(nameless=True)
+        card = folder / "README.md"
+        card.write_text(card.read_text() + "\nBase: thinkingmachines/Inkling-2-Mini-Other.\n")
+        code, out, asked = self.go()
+        self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "card", [], []))
+
+    def test_a_card_may_name_its_base_in_any_case_with_punctuation_around_it(self):
+        folder = self.adapter(nameless=True)
+        card = folder / "README.md"
+        card.write_text(card.read_text() + "\nBase (THINKINGMACHINES/inkling-2-mini).\n")
+        self.assertEqual(self.go()[0], 0)
+
+    def test_a_sampler_checkpoint_that_is_not_the_exported_save_is_not_published(self):
+        self.adapter(state="tinker://run-7/weights/000200")
+        code, out, asked = self.go()
+        self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "adapter", [], []))
+
+    def test_the_probe_spends_from_the_sample_budget_and_stops_at_its_cap(self):
+        self.adapter()
+        code, _, asked = self.go()
+        self.assertEqual(code, 0)
+        conn = jobs._db()
+        spent = conn.execute("SELECT prompts, status, run_id FROM tinker_samples").fetchall()
+        conn.close()
+        self.assertEqual([(r["prompts"], r["status"], r["run_id"]) for r in spent], [(len(asked), "done", 7)])
+        self.assertGreater(len(asked), 0)
+
+    def test_a_probe_in_flight_or_failed_halfway_still_counts_against_the_cap(self):
+        self.adapter()
+        conn = jobs._db()
+        pending = jobs.reserve_samples(conn, 7, 5)
+        with self.assertRaises(hand.Refused):
+            jobs.reserve_samples(conn, 7, jobs.samples_per_day())
+        jobs.sample_done(pending, "done", 2)
+        self.assertEqual(conn.execute("SELECT prompts FROM tinker_samples WHERE id = ?", (pending,)).fetchone()[0], 2)
+        with self.assertRaises(hand.Refused):
+            jobs.reserve_samples(conn, 7, jobs.samples_per_day() - 1)
+        conn.close()
+
+    def test_a_probe_over_the_sample_cap_asks_tinker_nothing(self):
+        self.adapter()
+        self.configure(TINKER_SAMPLE_PROMPTS_PER_DAY="3")
+        code, out, asked = self.go()
+        self.assertEqual((code, out["rule"], asked, self.fakes.uploads()), (2, "cap", [], []))
 
     def test_an_address_the_adapter_says_back_stops_the_upload(self):
         self.adapter()

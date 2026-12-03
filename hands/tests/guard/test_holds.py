@@ -373,7 +373,7 @@ class ReviewHoldTest(support.Scratch):
 def gh_link_hold(text='{"body": "see path.stat.st"}'):
     return hold(text, direction="outbound", kind="link", category="links", by="links",
                 reason="path.stat.st is not on the link allowlist",
-                context={"surface": "github", "post_kind": "pr", "repo": "teenydroid/brain", "number": 7,
+                context={"surface": "github", "post_kind": "pr", "repo": "tiny-terminal/brain", "number": 7,
                          "fields": ["body"], "field": "body"},
                 links=[{"link": "path.stat.st", "reason": "path.stat.st is not on the link allowlist"}])
 
@@ -395,10 +395,10 @@ class TellDrafterTest(support.Scratch):
         (told,) = self.inbox()
         self.assertEqual((told["surface"], told["kind"], told["ref"]), ("gh", "hold", f"hold:{held['id']}"))
         self.assertEqual(told["payload"], {
-            "hold": held["id"], "ref": "teenydroid/brain#7", "decision": "rejected", "decided_by": "operator",
+            "hold": held["id"], "ref": "tiny-terminal/brain#7", "decision": "rejected", "decided_by": "operator",
             "category": "links", "kind": "link", "note": "code read as a link; fixed in the guard",
             "effect": "confirmed the filter"})
-        self.assertIn(f"hold #{held['id']}: your github pr (teenydroid/brain#7)", told["text"])
+        self.assertIn(f"hold #{held['id']}: your github pr (tiny-terminal/brain#7)", told["text"])
         self.assertIn("rejected by the operator. It stays unsent, and its links stay off the allowlist", told["text"])
         self.assertIn("code read as a link; fixed in the guard", told["text"])
         self.assertNotIn("path.stat.st", told["text"] + str(told["payload"].get("note")),
@@ -483,10 +483,10 @@ class TellDrafterTest(support.Scratch):
 class DraftRefTest(support.Scratch):
     def test_names_what_the_draft_was_for(self):
         for context, ref in (
-            ({"surface": "github", "repo": "teenydroid/brain", "number": 7}, "teenydroid/brain#7"),
-            ({"surface": "github", "repo": "teenydroid/diary", "page": "self/LEARNINGS.md"},
-             "teenydroid/diary:self/LEARNINGS.md"),
-            ({"surface": "github", "repo": "teenydroid/brain", "head": "teeny/mind-x"}, "teenydroid/brain@teeny/mind-x"),
+            ({"surface": "github", "repo": "tiny-terminal/brain", "number": 7}, "tiny-terminal/brain#7"),
+            ({"surface": "github", "repo": "tiny-terminal/diary", "page": "self/LEARNINGS.md"},
+             "tiny-terminal/diary:self/LEARNINGS.md"),
+            ({"surface": "github", "repo": "tiny-terminal/brain", "head": "teeny/mind-x"}, "tiny-terminal/brain@teeny/mind-x"),
             ({"surface": "telegram", "chat_id": "1", "reply_to": "5"}, "1:5"),
             ({"surface": "moltbook", "post_id": "p", "parent_id": "c"}, "c"),
             ({"surface": "x", "anchor": "brief:3"}, "brief:3"),

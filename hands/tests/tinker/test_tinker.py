@@ -284,6 +284,32 @@ class ExportTest(Scratch):
         self.assertEqual((code, out["rule"]), (2, "path"))
         self.assertEqual((models / "embryo-v2").read_text(), "mine")
 
+    def test_a_training_checkpoint_that_is_not_the_samplers_save_is_refused(self):
+        conn = jobs._db()
+        conn.execute("UPDATE tinker_runs SET state_path = 'tinker://run-1/weights/000100', "
+                     "sampler_path = 'tinker://run-1/sampler_weights/000200'")
+        conn.close()
+        code, out = self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})
+        self.assertEqual((code, out["rule"]), (2, "job"))
+        self.assertTrue(jobs.same_checkpoint("tinker://r/weights/000250", "tinker://r/sampler_weights/000250"))
+        self.assertFalse(jobs.same_checkpoint("tinker://r/weights/000250", "tinker://q/sampler_weights/000250"))
+
+    def test_a_failed_export_leaves_nothing_so_the_same_dir_can_be_tried_again(self):
+        real = jobs._db
+        calls = {"n": 0}
+
+        def failing():
+            calls["n"] += 1
+            if calls["n"] == 2:  # the one that records the export
+                raise RuntimeError("disk full")
+            return real()
+
+        with mock.patch.object(jobs, "_db", failing), self.assertRaises(RuntimeError):
+            jobs.export({"job": 1, "dir": "embryo-v2"})
+        folder = self.home / "work" / "models" / "embryo-v2"
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertEqual(self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})[0], 0)
+
     def test_a_run_whose_training_weights_are_gone_is_refused(self):
         conn = jobs._db()
         conn.execute("UPDATE tinker_runs SET state_path = ''")

@@ -77,7 +77,7 @@ from typing import Any, Iterable
 from .. import authorship, hand
 from ..build import mindclone, sitterclone
 from ..gh import actions as gh_actions
-from ..gh.client import GitHubError
+from ..gh.client import GitHubError, current_slug
 from ..gh.reads import RED
 from . import ledger, policy, threads
 from .api import PullsApi
@@ -145,7 +145,11 @@ def job() -> Json | None:
         value = json.loads(_job_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return value if isinstance(value, dict) and isinstance(value.get("number"), int) else None
+    if not isinstance(value, dict) or not isinstance(value.get("number"), int):
+        return None
+    if isinstance(value.get("repo"), str):  # a job laid out before my account was renamed
+        value["repo"] = current_slug(value["repo"])
+    return value
 
 
 def unsettled(repo: str, number: int) -> bool:

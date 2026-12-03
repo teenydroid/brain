@@ -97,7 +97,7 @@ Every request is POST with a JSON object body of at most MAX_BODY bytes:
 - /reviews    `{"pr": N}`: the review threads, verdicts and conversation of
               a pull request of Teeny's own, as data. Reads only
 - /diary      `{}`: teeny_hands.build.diaryclone.prepare, a checkout of
-              the diary's main (teenydroid/diary) at state/home/diary/,
+              the diary's main (tiny-terminal/diary) at state/home/diary/,
               left alone while it holds edits
 - /diary-commit `{"message"}`: the mind's edits under mind/ in that copy
               as one commit on the diary's main (diaryclone.commit: mind/
@@ -1154,14 +1154,14 @@ GH_EXAMPLES = {
     "activity": 'teeny gh activity \'{"days": 7}\'',
     "notifications": 'teeny gh notifications \'{"max": 20}\'',
     "create-repo": 'teeny gh create-repo \'{"name": "my-tool", "description": "..."}\'',
-    "push": ('teeny gh push \'{"workdir": "work/my-tool", "repo": "teenydroid/my-tool", "branch": "main", '
+    "push": ('teeny gh push \'{"workdir": "work/my-tool", "repo": "tiny-terminal/my-tool", "branch": "main", '
              '"message": "..."}\' (a new branch of a fork: add "base": "main")'),
     "fork": 'teeny gh fork \'{"repo": "owner/name"}\'',
     "open-pr": ('teeny gh open-pr \'{"repo": "owner/name", "head": "my-branch", "base": "main", "title": "...", '
                 '"body": "..."}\''),
     "open-issue": 'teeny gh open-issue \'{"repo": "owner/name", "title": "...", "body": "..."}\'',
     "comment": 'teeny gh comment \'{"repo": "owner/name", "number": 12, "body": "..."}\'',
-    "close-issue": 'teeny gh close-issue \'{"repo": "teenydroid/my-tool", "number": 3, "comment": "..."}\'',
+    "close-issue": 'teeny gh close-issue \'{"repo": "tiny-terminal/my-tool", "number": 3, "comment": "..."}\'',
 }
 _GH_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 #: The most of any one string a read passes on, and of the whole answer:
@@ -1490,7 +1490,7 @@ def _gh_next(answer: Json, verb: str, args: Json) -> Json:
     elif verb == "push" and rule == "owner":
         name = str(args.get("repo", "owner/name")).partition("/")[2] or "name"
         answer["next"] = (f"you push only to your own repositories: fork it first, teeny gh fork "
-                          f"'{{\"repo\": \"{args.get('repo')}\"}}', push to teenydroid/{name} on a new branch with "
+                          f"'{{\"repo\": \"{args.get('repo')}\"}}', push to tiny-terminal/{name} on a new branch with "
                           f"\"base\", then teeny gh open-pr on {args.get('repo')} with that branch as \"head\"")
     elif rule in GH_NEXT:
         answer["next"] = GH_NEXT[rule]
