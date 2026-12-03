@@ -260,7 +260,9 @@ def file(found: list[StandIn]) -> list[Json]:
     """Records each new hand:verb:rule as an ask waiting on a person, once;
     one already in the ledger (open or settled) is left as it is. At most
     MIND_WORKAROUNDS_PER_DAY new ones a UTC day, apart from the SEEDS."""
-    filed = []
+    filed: list[Json] = []
+    if not found:
+        return filed  # touches nothing: not even the ledger's file
     held: list[StandIn] = []
     limit = hand.number("MIND_WORKAROUNDS_PER_DAY", DEFAULT_PER_DAY, 0, MAX_PER_DAY)
     seeds = tuple(s.key for s in SEEDS)

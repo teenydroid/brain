@@ -169,6 +169,11 @@ class FileTest(Scratch):
         self.assertEqual([f["key"] for f in workarounds.run()["filed"]],
                          ["moltbook:dispatch:rule2", "moltbook:dispatch:rule3"])
 
+    def test_a_scan_that_finds_nothing_does_not_touch_the_ledger(self):
+        # test_broker's pulse test: a read must never create or write hands.db.
+        self.assertEqual(workarounds.run()["filed"], [])
+        self.assertFalse((self.root / "state" / "hands.db").exists())
+
     def test_the_seeds_never_count_against_the_cap_and_zero_holds_the_rest(self):
         self.cap("0")
         self.skill("id-gate")
