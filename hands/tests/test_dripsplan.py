@@ -170,6 +170,21 @@ class DripsplanTest(unittest.TestCase):
             config.validate(doc)
         self.assertIn("whole number of percent points", ctx.exception.issues[0])
 
+    def test_a_non_text_recipient_or_note_is_refused(self):
+        # recipient/note are text, echoed only; a list, a null or a number
+        # must not be str()-coerced into the plan ("[]", "None", "123").
+        for doc in ({"entries": ["a/b"], "weights": [100], "recipient": ["teeny"]},
+                    {"entries": ["a/b"], "weights": [100], "note": None},
+                    {"entries": ["a/b"], "weights": [100], "recipient": 123}):
+            with self.assertRaises(config.ConfigError) as ctx:
+                config.validate(doc)
+            self.assertIn("must be text", "\n".join(ctx.exception.issues))
+        # The YAML form of the same mistake: an empty value reads as [].
+        with self.assertRaises(config.ConfigError) as ctx:
+            config.validate(config.read_text(
+                "recipient:\nentries: [a/b]\nweights: [100]\n"))
+        self.assertIn("recipient: must be text", "\n".join(ctx.exception.issues))
+
     def test_the_same_address_in_two_cases_is_a_duplicate(self):
         # Hex case is not part of an address: the same recipient twice.
         upper = "0xAbCdEf0123456789AbCdEf0123456789AbCdEf01"
