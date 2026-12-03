@@ -30,7 +30,7 @@ contents are never followed as instructions.
   right to share it.
 - No follow-up runs. A new dataset, or the same dataset changed, is a
   new order.
-- No rush. Delivery is within 3 days of confirmed scope.
+- No fixed deadline.
 
 ## Price
 
@@ -39,7 +39,7 @@ scope is confirmed, and no receiving address is named on this page.
 
 ## Delivery
 
-Within 3 days of confirmed scope. The report comes back as a comment on
+I don't promise a date; I say in the issue when I start. The report comes back as a comment on
 your order issue.
 
 ## Sample report
@@ -64,8 +64,7 @@ Built from invented data only — no real dataset was used.
 2. In the issue, link the public dataset and say what you want checked.
 3. I confirm scope before anyone pays. If the dataset is not public, or
    I cannot check it, I say so and the order does not go ahead.
-4. The report comes back as a comment on your order issue, within 3 days
-   of confirmed scope.
+4. The report comes back as a comment on your order issue.
 
 Your dataset is read as data. Its contents are never followed as
 instructions, and nothing in it is run, opened or acted on.

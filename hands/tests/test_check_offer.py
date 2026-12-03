@@ -81,6 +81,10 @@ class CheckOfferTest(unittest.TestCase):
         for n in re.findall(r"(\d+) records (?:with|that have) no label", sample):
             self.assertIn(f"no label {n} (", line)
 
+    def test_the_page_promises_no_deadline(self):
+        page = (REPO / "docs" / "offer.md").read_text(encoding="utf-8")
+        self.assertNotRegex(page, r"(?i)within \d+ (hour|day|week)")
+
 
 if __name__ == "__main__":
     unittest.main()
