@@ -286,6 +286,35 @@ class RefusalSpike(WorseCase):
         self.assertEqual(rec["worse_pending"]["tries"], 0)
         self.assertNotIn("reverted", out)
 
+    def test_a_spike_already_there_since_an_earlier_merge_is_not_laid_on_the_next(self):
+        """g17c4 merged four hours into g16c3's duplicate upvotes: the replay
+        of 2026-11-18 laid them on g17c4."""
+        self.beats(self.M, 4 * HOUR, 20, "upvote_moltbook", 12)
+        later = self.M + 4 * HOUR
+        self.merge("g17c4", later, patch=patch_of("brain/CONTEXT.md"), gen=17, cand=4)
+        self.now(later + HOUR)
+        self.beats(later, HOUR, 6, "upvote_moltbook", 5)
+        os.environ["DRY_RUN"] = "1"
+        out, rec = self.watched("g17c4")
+        self.assertEqual(out["watching"], "g17c4")
+        self.assertNotIn("pending", out)
+        self.assertNotIn("reverted", out)
+        (got,) = rec["checks"]["refusals"]
+        self.assertFalse(got["spike"])
+        self.assertEqual(got["predates"]["since"], "g16c3")
+        self.assertEqual(got["predates"]["after"], 12)
+
+    def test_a_spike_that_starts_with_the_later_merge_is_still_its_own(self):
+        self.beats(self.M, 4 * HOUR, 20, "upvote_moltbook", 0)
+        later = self.M + 4 * HOUR
+        self.merge("g17c4", later, patch=patch_of("brain/CONTEXT.md"), gen=17, cand=4)
+        self.now(later + HOUR)
+        self.beats(later, HOUR, 6, "upvote_moltbook", 5)
+        os.environ["DRY_RUN"] = "1"
+        out, rec = self.watched("g17c4")
+        self.assertTrue(out["pending"])
+        self.assertTrue(rec["checks"]["refusals"][0]["spike"])
+
     def test_switched_off_it_is_recorded_and_nothing_is_undone(self):
         self.config(EVOLVE=1, EVOLVE_PROBES=0, WANTS=1, EVOLVE_WORSE_REVERT=0)
         self.beats(self.M, 19 * HOUR, 70, "upvote_moltbook", 61)
@@ -345,6 +374,29 @@ class HurtReverts(WorseCase):
         self.assertNotIn("worse", again)
         self.assertEqual(len(self.pub.issues), 1)
         self.assertEqual(len(sqlite3.connect(self.ledger.db).execute("SELECT * FROM build_requests").fetchall()), 1)
+
+    def test_a_rule_only_hurt_sends_its_cause_by_where_its_refusals_came_from(self):
+        """g16c3's own check named the rule alone: 67 of its 69 duplicates
+        were upvote_moltbook, Moltbook's code, never the beat's bin/lib/tick.py."""
+        self.live()
+        check = {"kind": "refusals", "rule": "duplicate", "direction": "fall"}
+        self.merge("g16c3", self.M, patch=patch_of("brain/CONTEXT.md"), check=check, sha=self.landed("brain/CONTEXT.md"))
+        self.beats(self.M - 2 * DAY, 2 * DAY, 40, "upvote_moltbook", 2)
+        self.beats(self.M - 2 * DAY, 2 * DAY, 40, "comment_gh", 1)
+        self.beats(self.M, 2 * DAY, 40, "upvote_moltbook", 30)
+        self.beats(self.M, 2 * DAY, 40, "comment_gh", 2)
+        out = evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertEqual(out["worse"], [{"id": "g16c3", "days": 2, "reverted": True}])
+        state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g16c3"]
+        self.assertEqual(state["cause"], {"family": "refusals:moltbook:duplicate", "to": None,
+                                          "said": "ignored: moltbook code"})
+        private = json.loads((evolve.secrets_dir() / "evolve-watch" / "g16c3.json").read_text())
+        self.assertEqual(private["checks"]["narrowed"], {"check": {"kind": "refusals", "rule": "duplicate",
+                                                                   "verb": "upvote_moltbook", "direction": "fall"},
+                                                         "events": 30})
+        (issue,) = self.pub.issues
+        self.assertIn("`refusals:moltbook:duplicate`: ignored: moltbook code", issue["body"])
+        self.assertEqual(self.hands, [])
 
     def test_a_revert_github_refused_is_tried_again_until_it_opens(self):
         """Marked done on a refused pull request, a corroborated verdict was
@@ -531,20 +583,30 @@ class BootBlame(WorseCase):
         (evolve.state_dir() / "spine-fallback.json").write_text(json.dumps(
             {"from": "a" * 40, "to": "b" * 40, "reason": reason, "at": evolve.iso(self.M + HOUR)}))
 
-    def test_g29c3_a_change_of_words_is_not_blamed_for_a_boot(self):
-        self.merge("g29c3", self.M, patch=patch_of("brain/SOUL.md"), gen=29)
+    def test_g32c1_a_change_of_words_is_not_blamed_for_a_boot(self):
+        self.merge("g32c1", self.M, patch=patch_of("brain/SOUL.md"), gen=32, cand=1)
         self.fell_back("bin/doctor failed")
-        out, rec = self.watched("g29c3")
+        out, rec = self.watched("g32c1")
         self.assertNotIn("reverted", out)
         self.assertFalse(rec["checks"]["boot"]["counted"])
         self.assertIn("cannot fail the boot", rec["checks"]["boot"]["why"])
 
-    def test_a_gateway_timeout_at_boot_is_not_the_changes(self):
-        self.merge("g32c1", self.M, gen=32, cand=1)  # no patch on record: every job
-        self.fell_back("the core did not configure the Gateway: cron_list timed out")
-        out, rec = self.watched("g32c1")
+    def test_g29c3_a_gateway_timeout_at_boot_is_not_the_changes(self):
+        """g29c3 changed a skill (every job), and its last-good boot of
+        2026-11-27 was bin/spine's Gateway wait running out, in spine's own
+        words: a replay of the live ledgers (2026-12-03) blamed it."""
+        for reason in ("the OpenClaw Gateway did not take a cron_list in 120s",
+                       "the OpenClaw Gateway did not take cron within 600s (waiting, then seeding)",
+                       "the core did not configure the Gateway: cron_list timed out"):
+            with self.subTest(reason=reason):
+                self.assertEqual(evolve.boot_blame({"patch": "29/cand-3.patch"}, {"reason": reason})[0], False)
+        self.merge("g29c3", self.M, patch=patch_of("brain/skills/conversation/SKILL.md"), gen=29)
+        self.assertTrue(evolve.change_reach(self.entries()["g29c3"]).every)
+        self.fell_back("the OpenClaw Gateway did not take a cron_list in 120s")
+        out, rec = self.watched("g29c3")
         self.assertNotIn("reverted", out)
         self.assertFalse(rec["checks"]["boot"]["counted"])
+        self.assertIn("not on anything the change touched", rec["checks"]["boot"]["why"])
 
     def test_code_that_fails_the_boot_still_reverts(self):
         self.merge("g33c1", self.M, patch=patch_of("hands/brief"), gen=33, cand=1)
@@ -683,6 +745,51 @@ class Shares(unittest.TestCase):
             with sqlite3.connect(path) as conn:
                 conn.execute("DROP TABLE guard_holds")
             self.assertEqual(evolve_worse.share(check, src, 0, 1000), (0, 360))
+
+    def test_a_hold_share_that_rose_only_with_the_mix_of_writes_is_not_worse(self):
+        """g24c1: the mind's pull requests began in the week after it merged;
+        a pull request body carries links far more than a comment, so the
+        pooled share rose while no one kind of write got worse."""
+        import re
+        import tempfile
+
+        holds_sql = ("CREATE TABLE guard_holds (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, direction TEXT "
+                     "NOT NULL, kind TEXT NOT NULL, context TEXT NOT NULL, category TEXT NOT NULL, reason TEXT NOT NULL, "
+                     "held_by TEXT NOT NULL, text TEXT NOT NULL, links TEXT, status TEXT NOT NULL DEFAULT 'pending');")
+        check = {"kind": "guard_holds", "surface": "github", "category": "links", "direction": "fall"}
+
+        def week(conn, start, comments, prs, pr_holds):
+            at = iter(range(start, start + 10000))
+            for verb, n in (("comment", comments), ("open-pr", prs)):
+                for _ in range(n):
+                    conn.execute("INSERT INTO gh_actions (at, verb, repo) VALUES (?, ?, 'r')", (next(at), verb))
+            for _ in range(pr_holds):
+                conn.execute("INSERT INTO guard_holds (at, direction, kind, context, category, reason, held_by, "
+                             "text) VALUES (?, 'outbound', 'link', ?, 'links', 'a link', 'links', 'mine')",
+                             (evolve.iso(next(at)), json.dumps({"surface": "github", "post_kind": "pr"})))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hands.db"
+            src = evolve_worse.eo.Sources(hands_db=path, act_dir=Path(tmp) / "act", tick_runs=Path(tmp) / "t.jsonl",
+                                          cron_failures=lambda *a: [], infra=re.compile("^$"))
+            with sqlite3.connect(path) as conn:
+                conn.executescript(GH_ACTIONS + holds_sql)
+                week(conn, 0, 200, 5, 1)
+                week(conn, 20000, 200, 60, 12)
+            got = evolve_worse.compare(check, src, (0, 20000), (20000, 40000), 0.01, 3)
+            self.assertEqual(got["verdict"], "hurt", "pooled, the share rose")
+            self.assertFalse(got["worse"])
+            self.assertEqual(got["by_kind"]["pr"]["before"], {"events": 1, "of": 6})
+            self.assertEqual(got["by_kind"]["pr"]["after"], {"events": 12, "of": 72})
+            self.assertIn("moved with the mix", got["why"])
+            # As many pull requests, held far more often, is worse.
+            with sqlite3.connect(path) as conn:
+                conn.executescript("DELETE FROM gh_actions; DELETE FROM guard_holds;")
+                week(conn, 0, 200, 30, 1)
+                week(conn, 20000, 200, 30, 15)
+            got = evolve_worse.compare(check, src, (0, 20000), (20000, 40000), 0.01, 3)
+            self.assertTrue(got["worse"])
+            self.assertEqual(got["by_kind"]["pr"]["verdict"], "hurt")
 
     def test_said_is_counts_only(self):
         got = {"worse": True, "per": "runs of the playbook", "before": {"events": 1, "of": 9},
