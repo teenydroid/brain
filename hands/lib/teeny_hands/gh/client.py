@@ -439,6 +439,7 @@ def to_pr(got: Any) -> Json:
         "draft": got.get("draft"),
         "merged": got.get("merged"),
         "merged_at": got.get("merged_at"),
+        "closed_at": got.get("closed_at"),
         "merge_sha": got.get("merge_commit_sha") if got.get("merged") else None,
         "merged_by": _login(got.get("merged_by")),
         "user": _login(got.get("user")),

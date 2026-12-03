@@ -103,8 +103,9 @@ the operator's notes and the inbox pass:
 Beside what changed, and never counted as a change, the digest carries a
 read-only extract of `brain/MEMORY.md`, the page the dream rewrites twice a
 day: its "promises and open threads" and "what i am in the middle of" items
-with their ids (at most 400 characters; each group gets an even share and
-ends in "and N more"). The live `brain/` is outside the mind's jail and the
+with their ids, each cut to 300 characters, in whatever room the changes
+leave (at least 400, at most 1,100; each group gets an even share and ends
+in "and N more"). The live `brain/` is outside the mind's jail and the
 mind's prompt carries no MEMORY.md, so before this the promises the dream
 recorded never reached the one agent that can build them. A quiet wake told
 to end gets no extract.
@@ -117,7 +118,7 @@ long quiet stretch goes end, end, project, end, end, project. The last wake is k
 `state/wake/digest.json`, outside the mind's home, so the mind cannot move
 it. Under `state/home/` the digest never follows a link, and only names,
 times and the mind's own one-line `what` fields reach the block, at most
-1,400 characters with the extract (`WAKE_CONTEXT_CHARS` in
+1,600 characters with the extract (`WAKE_CONTEXT_CHARS` in
 `core/src/agents/guardrails.ts` counts it); when the names do not fit, it lists fewer of them, then only
 counts, so every kind of change keeps its line. A file that is there but
 cannot be read (a link, a FIFO, too big, not UTF-8) is named as one to look
@@ -833,11 +834,20 @@ them.
   and names any other `operator-*.md` there as not from the operator,
   without quoting it. The prompt names that block as the one voice it takes
   instructions from. The mind's own notes for the operator go in
-  `notes/outbox/` (issue #725).
+  `notes/outbox/` (issue #725). Each gets an id, `out-<n>`, the first time
+  code sees it (`bin/lib/outbox.py`, kept in `state/broker/outbox.json`, outside
+  the mind's home; names and times only, never a note's text). `bin/broker
+  outbox` lists them with their ids for the operator, and an operator note
+  with a line `re: out-<n>` (`deploy/tell.sh --mind "re: out-3 ..."`) marks
+  that note answered. The wake digest names every one still in the outbox
+  with no answer after 2 days, without making the wake non-quiet: only the
+  operator can answer it.
 - **The tick**: the intent `hand_to_mind` leaves `notes/inbox/tick-*.md`, at
   most 12 a day, framed as Teeny's own thought and never as an instruction,
   and an ask in the ledger (source `tick`) whose outcome comes back to a later
-  beat as a `hand · outcome`.
+  beat as a `hand · outcome`. Until then every beat lists it under "Asks
+  waiting" (`teeny_hands.beat_asks`), across thread blocks, so the beat never
+  hands the same thing over twice.
   Text a stranger got into a beat can therefore not arrive as the
   operator's voice. The beat's `propose_change` leaves
   `notes/inbox/self-<stamp>.md` (`hands/requests self`, after the guard and

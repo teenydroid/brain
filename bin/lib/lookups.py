@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -209,13 +210,13 @@ def _flat(nodes: Any, out: list[Json], depth: int = 0) -> None:
             _flat(node.get(key), out, depth + 1)
 
 
-def _thread(out: Json) -> Json:
+def _thread(out: Json, _clean: Json | None = None) -> Json:
     flat: list[Json] = []
     _flat(out.get("comments"), flat)
     return {"post_id": out.get("post_id"), "comments": flat}
 
 
-def _post(out: Json) -> Json:
+def _post(out: Json, _clean: Json | None = None) -> Json:
     post = out.get("post") if isinstance(out.get("post"), Mapping) else {}
     author = post.get("author")
     keep = ("id", "title", "created_at", "score", "upvotes", "comment_count", "url")
@@ -226,8 +227,36 @@ def _post(out: Json) -> Json:
             "text": post.get("content") if post.get("content") is not None else post.get("body")}
 
 
-def _same(out: Json) -> Json:
+def _same(out: Json, _clean: Json | None = None) -> Json:
     return out
+
+
+#: What of `moltbook material` a count is: the dated fact lines of Teeny's own
+#: writes and challenges, and the guard's holds. Its `exchanges` (other
+#: people's words) and journal lines are not counts, and sorted first they
+#: filled the whole answer (replayed against the live ledgers, 2026-12-03).
+MATERIAL_COUNTS = ("since", "days", "moltbook", "guard_holds")
+#: The newest dispatches a count shows, each as its receipt, never its body.
+LATEST_DISPATCHES = 8
+DISPATCH_ROW = ("id", "kind", "status", "post_id", "parent_id", "filed_at", "settled_at", "attempts")
+DISPATCH_LAST = ("refused", "rule", "verification", "commented", "posted", "answered")
+
+
+def _material(out: Json) -> Json:
+    return {k: out[k] for k in MATERIAL_COUNTS if k in out}
+
+
+def _dispatches(out: Json) -> Json:
+    rows = [r for r in out.get("dispatches") or [] if isinstance(r, Mapping)]
+
+    def receipt(row: Mapping[str, Any]) -> Json:
+        last = row.get("last") if isinstance(row.get("last"), Mapping) else {}
+        kept = {k: str(last[k])[:80] for k in DISPATCH_LAST if last.get(k) not in (None, "")}
+        return {**{k: row[k] for k in DISPATCH_ROW if row.get(k) is not None}, **({"last": kept} if kept else {})}
+
+    return {"cap": out.get("cap"), "pending": out.get("pending"),
+            "by_status": dict(Counter(f"{r.get('kind')}:{r.get('status')}" for r in rows)),
+            "latest": [receipt(r) for r in rows[:LATEST_DISPATCHES]]}
 
 
 def _job_runs(clean: Json) -> tuple[int, Json]:
@@ -274,7 +303,7 @@ class Lookup:
     #: (the checked fields) -> (hand, argv); None for a lookup that runs in-process (`run`)
     argv: Callable[[Json], tuple[str, list[str]]] | None
     #: What of the answer the beat reads.
-    keep: Callable[[Json], Json] = _same
+    keep: Callable[[Json, Json], Json] = _same
     #: The inbound guard's surface for what comes back.
     surface: str = "tool"
     run: Callable[[Json], tuple[int, Json]] | None = None
@@ -287,11 +316,12 @@ SORTS = ("best", "new", "old")
 LEDGERS = {
     # The challenge counts by day (verified, failed, never answered) and the
     # writes Moltbook accepted: Teeny's own receipts (hands/moltbook material).
-    "moltbook": ("moltbook", ["material"]),
+    "moltbook": ("moltbook", ["material"], _material),
     # The inbox by surface and status (hands/stimuli counts).
-    "inbox": ("stimuli", ["counts"]),
-    # The mind's filed Moltbook writes and how each went (hands/moltbook dispatch list).
-    "dispatches": ("moltbook", ["dispatch", "list", "--days", "7"]),
+    "inbox": ("stimuli", ["counts"], _same),
+    # The mind's filed Moltbook writes by kind and status, and the newest
+    # ones' receipts (hands/moltbook dispatch list).
+    "dispatches": ("moltbook", ["dispatch", "list", "--days", "7"], _dispatches),
 }
 
 LOOKUPS: dict[str, Lookup] = {
@@ -323,9 +353,11 @@ LOOKUPS: dict[str, Lookup] = {
              "line it printed"),
     "ledger_counts": Lookup(
         schema={"ledger": Field("enum", required=True, choices=tuple(LEDGERS))},
-        argv=lambda c: LEDGERS[c["ledger"]], item=lambda c: c["ledger"],
+        argv=lambda c: LEDGERS[c["ledger"]][:2], keep=lambda out, c: LEDGERS[c["ledger"]][2](out),
+        item=lambda c: c["ledger"],
         line='- {"do": "ledger_counts", "ledger": "moltbook|inbox|dispatches"}: counts from your own ledgers '
-             "(moltbook: writes and challenges by day; inbox: by surface and status; dispatches: your filed writes)"),
+             "(moltbook: writes and challenges by day; inbox: by surface and status; dispatches: your filed writes by "
+             "status, and the newest ones' receipts)"),
 }
 
 #: The lines a beat's answer shape offers, under this head.
@@ -385,7 +417,7 @@ def look(do: str, intent: Mapping[str, Any], run_hand: RunHand, count: Callable[
         code, out = run_hand(name, argv, None)
     if code != 0:
         return code, {k: v for k, v in out.items() if k in ("refused", "error", "rule", "reason")} or {"error": "it failed"}
-    text, was_cut = cut(json.dumps(spec.keep(out), ensure_ascii=False, sort_keys=True))
+    text, was_cut = cut(json.dumps(spec.keep(out, clean), ensure_ascii=False, sort_keys=True))
     text, held = screened(text, spec.surface, f"lookup:{do}:{spec.item(clean)}")
     return 0, {"ok": True, "lookup": do, "found": text, "cut": was_cut, "held": held}
 

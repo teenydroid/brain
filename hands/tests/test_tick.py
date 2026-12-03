@@ -2449,6 +2449,97 @@ class TickTest(unittest.TestCase):
         self.assertFalse((home / "notes").is_symlink())
         self.assertEqual(len(self.inbox_notes()), 1)
 
+    # --- the beat's own asks across thread blocks (teeny_hands.beat_asks) -----
+
+    def test_a_hand_over_waits_in_every_beat_until_its_outcome_comes_back_once(self):
+        # 2026-11-25 to 12-02: 51 hand-overs, a follow-up set for 10; once a
+        # thread block ended the rest were forgotten and some filed again.
+        from teeny_hands import requests as build_requests
+
+        self.caps(MIND=1)
+        stimuli.add("x", "mention", "111", "can you build a crab census?", who="ana")
+        self.answer({"thought": "", "intents": [{"do": "hand_to_mind", "note": "ana asked for a crab census"}]})
+        got = self.tick()
+        asked = got["results"][0]["result"]["request"]
+        self.assertIsInstance(got["results"][0]["beat_ask"], int)
+        os.environ["TEENY_NOW"] = str(T0 + 2 * 3600)
+        stimuli.add("x", "mention", "112", "gm", who="bo")
+        self.answer({"thought": "", "intents": []})
+        self.tick()
+        message = self.chats()[1]["message"]
+        self.assertIn("Asks waiting (yours, still open; each one's outcome comes back by itself, so don't ask again):",
+                      message)
+        self.assertIn(f"- hand_to_mind ask {asked}, 2 h old: ana asked for a crab census · with the mind, no outcome"
+                      " yet", message)
+        self.assertLess(message.index("Asks waiting"), message.index("thing(s). What people wrote"))
+
+        build_requests.outcome(asked, "declined", "a census needs data nobody has")
+        os.environ["TEENY_NOW"] = str(T0 + 2.5 * 3600)
+        self.tick()
+        message = self.chats()[2]["message"]
+        self.assertNotIn("Asks waiting", message)
+        # One word on how it ended: the ask's own outcome, not a second one from the closing.
+        self.assertEqual(message.count(f"your hand_to_mind (ask {asked}): declined"), 1)
+        self.assertEqual(message.count("### hand · outcome"), 1)
+
+    def test_a_queued_task_waits_with_where_it_stands(self):
+        from teeny_hands.tasks import queue
+
+        self.caps(MIND_TASKS_PER_DAY=3, SAFETY_JUDGE=0)
+        conn = queue.db()
+        try:
+            for _ in range(4):  # the stand-in hand answers task 4
+                conn.execute("INSERT INTO browser_tasks (kind, goal, start_url, done_when, status, source, created_at)"
+                             " VALUES ('research', 'g', 'https://example.com', 'd', 'needs_human', 'teeny', ?)", (T0,))
+        finally:
+            conn.close()
+        self.answer({"thought": "", "intents": [self.TASK]}, {"thought": "", "intents": []})
+        self.tick()
+        self.tick()
+        self.assertIn("- queue_task task #4, 1 min old: find the newest openhuman release · stopped where only a person"
+                      " can go on; waiting on them", self.chats()[1]["message"])
+
+    def carried(self, previous: str = "teeny:mind:2026-09-14T00") -> None:
+        shape = self.root / "state" / "tick" / "shape.json"
+        shape.parent.mkdir(parents=True, exist_ok=True)
+        shape.write_text(json.dumps({"thread": previous, "hash": "0", "since": 0}))
+
+    def test_the_first_beat_of_a_new_block_carries_over_what_the_last_left_open(self):
+        from teeny_hands import beat_asks
+
+        self.carried()
+        beat_asks.record("pitch_x", "pitch:abc", "the crab census went viral")
+        # An answer refused last block and never sent; one refused and then sent is not carried.
+        for n, (ref, status, ago) in enumerate([("555", "refused", 3), ("556", "refused", 3), ("556", "done", 2)]):
+            stimuli.add("hand", "outcome", f"t:{n}", f"your reply_x on {ref}: {status}",
+                        payload={"do": "reply_x", "status": status, "ref": ref}, at=T0 - ago * 3600)
+        self.answer({"thought": "", "intents": []})
+        self.tick()
+        message = self.chats()[0]["message"]
+        carry = message[message.index("## carried over"):message.index("thing(s). What people wrote")]
+        self.assertIn("- 1 ask(s) of yours still open: pitch_x (1 min). Their outcomes come back by themselves: do not"
+                      " hand them over or propose them again.", carry)
+        self.assertIn("- answers refused or failed there and not sent since, still unanswered: 555.", carry)
+        self.assertNotIn("556", carry)
+        # The next beat of the same block carries nothing over.
+        self.tick()
+        self.assertNotIn("## carried over", self.chats()[1]["message"])
+
+    def test_the_carry_over_stays_under_its_cap_and_is_left_out_with_nothing_to_carry(self):
+        from teeny_hands import beat_asks
+
+        tick = _tick_module()
+        self.carried()
+        self.assertEqual(tick.carry_over("teeny:mind:2026-09-14T04"), "")
+        for n in range(40):
+            beat_asks.record("hand_to_mind", f"request:{n + 1}", "a long hand-over " * 20)
+            stimuli.add("hand", "outcome", f"t:{n}", "refused", at=T0 - 3600,
+                        payload={"do": "reply_x", "status": "refused", "ref": f"{n:0>30}"})
+        text = tick.carry_over("teeny:mind:2026-09-14T04")
+        self.assertTrue(text.startswith("## carried over"), text)
+        self.assertLessEqual(len(text), tick.CARRY_CHARS)
+        self.assertEqual(tick.carry_over("teeny:mind:2026-09-14T00"), "")  # the same block
+
     def test_a_capped_intent_is_refused_at_the_count_when_the_day_is_already_spent(self):
         # The cap is checked again where it is counted, under one lock: the
         # broker and a beat are two processes sharing a day's count, and two

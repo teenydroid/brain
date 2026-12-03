@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -105,6 +106,17 @@ class EndedTest(unittest.TestCase):
         self.assertEqual(len(api.asked), ended.MAX_CHECKS)
         self.assertNotIn(8, api.asked)
         self.assertEqual(api.asked[0], 100 + ended.MAX_CHECKS + 4, "the newest audit first")
+
+    def test_an_end_older_than_a_day_is_recorded_but_never_news(self):
+        # 2026-12-03: the first sweeps would have found 172 audited pull requests, most merged
+        # by a person days before, and told the mind about each as if it had just happened.
+        self.audited(11)
+        self.audited(12)
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 - ended.FRESH_SECS - 60))
+        new = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 - 600))
+        api = FakePulls({11: {"state": "closed", "merged": True, "merged_by": "someone", "merged_at": old, "closed_at": old},
+                         12: {"state": "closed", "merged": False, "closed_at": new}}, closers={12: "someone"})
+        self.assertEqual(ended.record(api, []), {"person_close": [12], "pr_ended": [11]})
 
     def test_an_error_on_one_does_not_stop_the_rest(self):
         self.audited(9, at=T0 - 700)

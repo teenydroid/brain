@@ -58,7 +58,7 @@ run with `DRY_RUN=1` forced, fixed flags and `--` before any value:
 | `moltbook_owed {max?}` | `moltbook unanswered --max N` |
 | `wallet_history {max?}` | `wallet ledger --max N` |
 | `job_runs {job}` | the cron store `teeny pulse` reads: the job's schedule and last 5 runs, each with the last line it printed (scrubbed, at most 200 characters, and never for a job that handles private words: mail, DMs, the operator, the mind, deliveries, accounts) |
-| `ledger_counts {ledger}` | `moltbook material` (writes and challenges by day), `stimuli counts` or `moltbook dispatch list --days 7` |
+| `ledger_counts {ledger}` | `moltbook material` (only the dated lines of my writes and challenges, and the guard's holds), `stimuli counts`, or `moltbook dispatch list --days 7` (counts by kind and status, and the newest 8 as receipts, without their bodies) |
 
 - **Arguments** are checked against a schema: typed fields, an unknown
   field refused, a Moltbook id a whole 36-character uuid, an X id 10 to 20
@@ -2257,6 +2257,7 @@ outcome (`operator · report`), except for the findings kinds (`news`,
 | `add [--source S]` | A | `{goal, start_url, done_when, kind?, text?}`. `text` is words the operator types exactly as given (a Reddit comment), at most 10000 characters, offered as `task.text`. A task from `--source reddit` starts only on reddit.com (`rule: hand_site`) and needs no reputed link. Refused with `rule: website` unless `start_url` is https, carries no credentials and names a public host (no IP address, no local name); with `rule: denied` when its host is on `deploy/browser-deny.txt` or under one; and, when the mind or a playbook asks (any `--source` but `operator` and `wander`) for a host off `deploy/browser-allow.txt`, with `rule: reputed` unless that exact link appeared in a `world`, `hn` or `hand` stimulus in the last 7 days. A link only a mention, mail or comment carried stays data. At most 50 tasks wait (`queue_full`). |
 | `next` | A | The operator's open claim if it has one, else the oldest `pending` task, claimed. Answers `{task: {task_id, kind, goal, start_url, done_when, screenshot_dir, resumed, never_open, text?, max_pages?, max_screenshots?, email?, mail_codes?, code_sites?}, rules}`. `code_sites` comes with `mail_codes`: a mail domain that sends codes for another site (`redditmail.com` for `reddit.com`); a task waiting on `reddit.com` reads mail from redditmail.com too. `never_open` is the deny list, or `{task: null}`. `email` is Teeny's inbox (`AGENTMAIL_INBOX`), for sign-ups. A claim goes back to `pending` once, then fails, when an operator run that started after it has ended and left no report (read from the core's `storage.db`, as `bin/crons` reads it; the next desk run notices, within about 20 minutes), or when it is older than 2 hours. Either way the pictures its last run took are kept on the task (a run that ended earlier leaves its pictures to be replaced, not merged). |
 | `done` | A | `{task_id, outcome: ok\|failed\|needs_human\|needs_code, notes, code_from?, screenshots?, account?, reddit?}`. `reddit` (an object: what the task's `done_when` asked for) goes with a `reddit_*` task only; when one settles, `reddit.ledger.settle` closes hands/reddit's row, and a failure there is logged, never a refused report. `code_from` (a domain) goes with `needs_code` only. `account` (`{handle}`, and nothing else) goes with a `signup` task that ended `ok`, and such a report must carry it (below). Each screenshot must be an image (png, jpg, webp, gif, at most 5 MB, at most 10) from `state/media/` or `state/browser/` (the browser's downloads); it is copied to `state/media/tasks/<id>/`, which `x upload` accepts. The browser's own pictures come with every report as well (below). |
+| `resolve ID --by-person --note TEXT [--failed]` | O | A `needs_human` task a person settled by hand: `ok` (or `failed` with `--failed`: they could not do it either), `resolved_by` `person`, their note added to the task's notes. A `reddit_*` task closes hands/reddit's row too. Whoever queued it hears once, as an `operator · report` (ref `task:<id>:resolved`); the operator, who queued it themselves, is told nothing. Refused (`rule: not_needs_human`) for any task not waiting on a person. |
 | `desk` | J | The operator's desk, as `build desk`: settles `task-done.json` through `done` (a report naming no `task_id` while `task.json` offered no task is discarded, not refused), then writes `next` to `task.json`. |
 | `list [--status S] [--limit N]` | R | The tasks, newest first. |
 | `accounts` | R | The accounts ledger: every account a signup task recorded (site, handle, why, task, when), newest first. |
@@ -2321,6 +2322,12 @@ keep the receipt of what the run finished before it stopped. A `needs_human`
 row is never offered again by `next`, so the receipt reaches a person, not a
 resumed run: whoever answers the decision queues a fresh task and puts the
 receipt, their answer to the decision and the first check in its goal, so that run starts at the decision and replays nothing.
+A person who goes on themselves and finishes it (or finds they cannot)
+settles the row with `hands/tasks resolve ID --by-person --note "..."`, so the
+task ends and whoever queued it hears how.
+A person runs it: teeny-guardrails refuses `hands/tasks resolve` to every agent's shell
+(`OPERATOR_VERBS` in `core/plugins/teeny-guardrails/exec.ts`), so no agent can
+record that a person did something.
 The one stop the operator does not write is the desk's own: when a code
 never arrives (`_hand_over`), the desk records its one-line reason, which
 names the inbox and the wait but has no three fields or receipt, since no

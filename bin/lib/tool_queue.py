@@ -155,9 +155,14 @@ def _word(arg: Mapping[str, Any], value: Any, shown: frozenset[str]) -> str:
         raise Refused(f'"{name}" is a word')
     if kind == "enum" and value not in arg["values"]:
         raise Refused(f'"{name}" is one of {", ".join(arg["values"])}')
-    if lookups.MOLTBOOK_ID.fullmatch(value.lower()) or lookups.X_ID.fullmatch(value):
-        # An id is held to membership whatever the slot is called.
-        lookups._one(name, lookups.Field("moltbook_id" if "-" in value else "x_id"), value, shown)
+    # An id is held to membership whatever the slot is called, and wherever in
+    # the word it sits: thread-walk's own box form is `find=<uuid>,<label>`. A
+    # Moltbook uuid is one anywhere; an X id only as the whole word, so a
+    # timestamp inside `since=1795788903` is not taken for one.
+    for found in lookups.MOLTBOOK_ID.findall(value.lower()):
+        lookups._one(name, lookups.Field("moltbook_id"), found, shown)
+    if lookups.X_ID.fullmatch(value):
+        lookups._one(name, lookups.Field("x_id"), value, shown)
     return value
 
 
