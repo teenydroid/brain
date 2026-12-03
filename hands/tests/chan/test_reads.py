@@ -42,6 +42,26 @@ class PlainTextTest(Scratch):
             self.assertEqual(reads.plain("write " + text + " now"),
                              "write [address] now", text)
 
+    def test_an_ipv6_address_is_taken_out(self):
+        # scrub takes out a dotted-quad host, but an IPv6 literal sailed
+        # through plain() verbatim: an address is an address.
+        self.assertEqual(
+            reads.plain("my server is 2001:db8:85a3::8a2e:370:7334 ok"),
+            "my server is [host] ok")
+        self.assertEqual(
+            reads.plain("connect to 2001:0db8:85a3:0000:0000:8a2e:0370:7334 now"),
+            "connect to [host] now")
+        self.assertEqual(reads.plain("loopback ::1 here"),
+                         "loopback [host] here")
+        # A clock time is not an address and must survive.
+        self.assertEqual(reads.plain("meet at 12:34:56 today"),
+                         "meet at 12:34:56 today")
+        # Nor is a scope separator: only hex around "::" counts.
+        self.assertEqual(reads.plain("use std::vector v"),
+                         "use std::vector v")
+        self.assertEqual(reads.plain("error::here fails"),
+                         "error::here fails")
+
 
 class BoardFenceTest(Scratch):
     def test_only_safe_boards_are_read_whatever_is_asked(self):
