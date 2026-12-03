@@ -314,6 +314,14 @@ class DripsplanTest(unittest.TestCase):
                 f"entries: [a/b, c/d]\nweights: {weights}\n"))
             self.assertEqual(got["weights"], [70, 30])
 
+    def test_the_zero_address_is_refused(self):
+        # Shape is not enough: the zero address can never receive a split,
+        # so a placeholder left in the config must not plan a payment to it.
+        doc = {"entries": ["0x" + "0" * 40], "weights": [100]}
+        with self.assertRaises(config.ConfigError) as ctx:
+            config.validate(doc)
+        self.assertIn("zero address", "\n".join(ctx.exception.issues))
+
     def test_the_same_address_in_two_cases_is_a_duplicate(self):
         # Hex case is not part of an address: the same recipient twice.
         upper = "0xAbCdEf0123456789AbCdEf0123456789AbCdEf01"
