@@ -22,6 +22,15 @@ class PlainTextTest(Scratch):
                          "see [url] and ok")
         self.assertEqual(reads.plain(None), "")
 
+    def test_an_email_address_is_taken_out(self):
+        # Every address leaves the hand taken out, an email included:
+        # scrub alone leaves one standing in the premise or post.
+        self.assertEqual(
+            reads.plain("mail me at jane.doe@example.com please"),
+            "mail me at [address] please")
+        self.assertEqual(reads.plain("write to a+b@sub.example.co.uk."),
+                         "write to [address].")
+
 
 class BoardFenceTest(Scratch):
     def test_only_safe_boards_are_read_whatever_is_asked(self):
