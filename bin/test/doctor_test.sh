@@ -376,6 +376,18 @@ check "passes with an 8-day-old pending ask" doctor
 check "but warns, naming it by id and source" grep -q '^warn asks: 1 ask(s) pending over 7 days with no outcome: 3 (x:mentions, 8 days)' "$scratch/doctor.log"
 check "and never the asker's words" bash -c "! grep -q 'build me a bot' '$scratch/doctor.log'"
 check "and the ledger is left as it was (read-only)" test "$(python3 -c 'import sqlite3,sys; print([r[1] for r in sqlite3.connect(sys.argv[1]).execute("PRAGMA table_info(build_requests)")].count("pr"))' "$root/state/hands.db")" = 0
+# --- the cycle's heartbeats: never ran or stale warns at boot, never fails it -------------
+fresh
+check "passes with no cycle heartbeat yet" doctor
+check "but warns that the crontab is not installed" grep -q '^warn cycle heartbeats: no daily or hourly heartbeat yet: install deploy/teeny.crontab' "$scratch/doctor.log"
+mkdir -p "$root/state/cycles"
+printf '{"at": "%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$root/state/cycles/last.json"
+printf '{"at": "2020-01-01T00:00:00Z"}\n' >"$root/state/cycles/last-check.json"
+check "passes at boot with a stale hourly heartbeat" doctor
+check "but warns how old it is" grep -q '^warn cycle heartbeats: hourly .* h old (over 2 h)' "$scratch/doctor.log"
+printf '{"at": "%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$root/state/cycles/last-check.json"
+check "passes with both heartbeats fresh" doctor
+check "and names them ok" grep -q '^ok   cycle heartbeats: the daily run and the hourly check both ran on time' "$scratch/doctor.log"
 check "teeny-mentions must stay tool-less" bash -c "grep -q 'teeny-mentions' '$root/bin/lib/agent_check.py'"
 fresh; sed -i.bak 's/^named = \[\]/named = ["shell"]/' "$root/brain/agents/teeny-mail.toml"
 fails "fails a mail agent that was given a tool" "agent teeny-mail.toml"

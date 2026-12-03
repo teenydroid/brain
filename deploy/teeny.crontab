@@ -1,0 +1,17 @@
+# The teeny user's crontab on the host (docs/evolve.md, "The cycle"). These run
+# outside the spine: they need `claude`, `gh` and worktrees under ~/work/brain.
+#
+# Install or update it, as the teeny user, from the live checkout:
+#   mkdir -p ~/teeny/state/cycles          # the shell opens each log before the job starts
+#   crontab -l > ~/crontab.bak 2>/dev/null # keep what was there
+#   crontab ~/teeny/deploy/teeny.crontab   # replaces the whole crontab with this file
+#   crontab -l                             # check
+# The doctor's `cycle heartbeats` check (state/cycles/last.json, last-check.json)
+# alarms once either job stops running.
+PATH=/home/teeny/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+# My daily cycle: gather, grade, audit, synthesize, file, implement (bin/cycle run).
+0 6 * * * $HOME/teeny/bin/cycle run >> $HOME/teeny/state/cycles/cron.log 2>&1
+
+# My hourly harm check over my own merges, code only (bin/cycle check).
+20 * * * * $HOME/teeny/bin/cycle check >> $HOME/teeny/state/cycles/check.log 2>&1
