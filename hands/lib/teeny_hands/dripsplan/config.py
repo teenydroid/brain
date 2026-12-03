@@ -70,10 +70,14 @@ def _text(text):
     return _value(text)
 
 
-def _opens_quote(out):
+def _opens_quote(out, ch, rest):
     """A quote opens a quoted scalar only where a scalar starts: at the
     line's start, after "key: ", after "- ", or inside [ ] after "[" or ",".
-    An apostrophe inside a word ("don't", "O'Brien") is text."""
+    An apostrophe inside a word ("don't", "O'Brien") is text. A scalar may
+    also start right after the colon ("key:'v # w'"): a double quote always
+    opens there, a single quote only when it closes later on the line, so
+    "key:don't" keeps its apostrophe and "'tis don't" is not cut short at
+    the apostrophe in "don't"."""
     spaced = bool(out) and out[-1] in " \t"
     j = len(out)
     while j and out[j - 1] in " \t":
@@ -83,7 +87,16 @@ def _opens_quote(out):
     last = out[j - 1]
     if last in "[,":
         return True
-    return spaced and (last == ":" or (last == "-" and j == 1))
+    if last == ":":
+        if ch == '"':
+            return True
+        # A single quote opens only if a closing quote ends the scalar
+        # later on the line (end of line or whitespace after it).
+        for k, c in enumerate(rest):
+            if c == "'" and (k + 1 == len(rest) or rest[k + 1] in " \t"):
+                return True
+        return False
+    return spaced and last == "-" and j == 1
 
 
 def _strip_comment(text):
@@ -107,7 +120,7 @@ def _strip_comment(text):
                     i += 1
                 else:
                     quote = None
-        elif ch in "\"'" and _opens_quote(out):
+        elif ch in "\"'" and _opens_quote(out, ch, text[i:]):
             quote = ch
             out.append(ch)
         elif ch == "#" and (not out or out[-1] in " \t"):
