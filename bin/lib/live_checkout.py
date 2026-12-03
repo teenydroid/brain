@@ -16,7 +16,11 @@ The order, which both follow:
                     the doctor gates the boot, and last-good catches a bad one
 
 `lock_held` asks whether a run holds state/locks/NAME.lock (bin/lib/detach.py
---lock NAME, bin/evolve's run lock) without waiting for it.
+--lock NAME, bin/evolve's run lock) without waiting for it. `hold` takes such
+a lock without waiting and keeps it for a block, so a run that starts after
+the question cannot slip in before the restart: the beat (bin/lib/tick.py)
+finds state/locks/tick.lock held and skips, and the TERM that ends the
+container lets go of it.
 
 Nothing here throws a change away, resets, or forces.
 """
@@ -27,7 +31,9 @@ import fcntl
 import os
 import signal
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 
 def git(checkout: Path, *args: str) -> subprocess.CompletedProcess:
@@ -85,3 +91,22 @@ def lock_held(state: Path, name: str) -> bool:
             return True
         fcntl.flock(fh, fcntl.LOCK_UN)
         return False
+
+
+@contextmanager
+def hold(state: Path, name: str) -> Iterator[bool]:
+    """state/locks/NAME.lock taken without waiting and held for the block:
+    True when this process holds it, False when a run already does (then
+    nothing is held)."""
+    locks = state / "locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    with open(locks / f"{name}.lock", "a+") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
