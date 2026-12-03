@@ -155,6 +155,8 @@ hands/lib/teeny_hands/__init__.py
 # proposer's held drafts, J's penalty and the Moltbook material count only
 # the first, so a candidate must not decide which of its holds count.
 hands/lib/teeny_hands/authorship.py
+# The beat's own open asks (bin/lib/tick.py loads it): what it is told it is still waiting on.
+hands/lib/teeny_hands/beat_asks.py
 hands/lib/teeny_hands/bounty/
 hands/lib/teeny_hands/briefs.py
 hands/lib/teeny_hands/build/

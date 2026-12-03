@@ -112,6 +112,28 @@ describe("billing a Surplus answer", () => {
     expect(listCostMicro(book, { model: "m", status: 200, startMs: 0, endMs: 1, provider: "mistral", promptTokens: 10, outputTokens: 5 })).toBe(20);
   });
 
+  it("ignores non-finite/negative rates, prototype keys, and invalid token counts in listCostMicro", () => {
+    const book = readPriceBook({
+      models: [
+        {
+          model: "m",
+          providers: [
+            { provider: "bad-nan", pricing: { input: Number.NaN, output: 2 } },
+            { provider: "bad-neg", pricing: { input: -1, output: 2 } },
+            { provider: "bad-cache", pricing: { input: 1, output: 2, cacheRead: Number.NaN } },
+            { provider: "openrouter", pricing: { input: 1, output: 2, cacheRead: 0.5 } },
+          ],
+        },
+      ],
+    });
+    expect(listCostMicro(book, { model: "m", status: 200, startMs: 0, endMs: 1, provider: "bad-nan", promptTokens: 10, outputTokens: 5 })).toBe(20);
+    expect(listCostMicro(book, { model: "m", status: 200, startMs: 0, endMs: 1, provider: "bad-neg", promptTokens: 10, outputTokens: 5 })).toBe(20);
+    expect(listCostMicro(book, { model: "m", status: 200, startMs: 0, endMs: 1, provider: "bad-cache", promptTokens: 10, cachedTokens: 4, outputTokens: 5 })).toBe(20);
+    expect(listCostMicro(book, { model: "toString", status: 200, startMs: 0, endMs: 1, provider: "openrouter", promptTokens: 10, outputTokens: 5 })).toBeUndefined();
+    expect(listCostMicro(book, { model: "m", status: 200, startMs: 0, endMs: 1, provider: "openrouter", promptTokens: -5, outputTokens: 5 })).toBeUndefined();
+    expect(listCostMicro(book, { model: "m", status: 200, startMs: 0, endMs: 1, provider: "openrouter", promptTokens: Number.NaN, outputTokens: 5 })).toBeUndefined();
+  });
+
   it("adds Surplus's charge as OpenClaw's provider-billed usage.cost, in USD", () => {
     expect(billUsage(SURPLUS_USAGE)).toEqual({ ...SURPLUS_USAGE, cost: 0.000232 });
     expect(billUsage({ prompt_tokens: 1 })).toEqual({ prompt_tokens: 1 }); // no charge reported: nothing invented

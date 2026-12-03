@@ -290,6 +290,15 @@ class DreamTest(unittest.TestCase):
         self.assertIn("- gone from the list (finished or dropped): [x] receipts page", message)
         self.assertNotIn("gone from the list (finished or dropped): embryo", message)
 
+    def test_a_project_marked_done_is_told_once_not_every_dream(self):
+        self._mind_left()
+        self.answer({"ops": [], "diary": "d"})
+        self.assertTrue(self.dream()["ok"])
+        self.assertIn("- marked done or dropped: [x] receipts page", self.message())
+        self.calls.unlink()
+        self.assertTrue(self.dream()["ok"])
+        self.assertNotIn("receipts page", self.message())
+
     def test_a_busy_mind_still_fits_the_cores_prompt_screen(self):
         sys.path.insert(0, str(REPO / "bin" / "lib"))
         import reflect

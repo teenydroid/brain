@@ -127,6 +127,21 @@ class ChartTest(unittest.TestCase):
             candles.fetch("tiny", 7)
         self.assertEqual(len(candles.rows("tiny", 7)), 8)
 
+    def test_a_negative_price_or_non_positive_timestamp_is_an_error_and_keeps_the_stored_window(self) -> None:
+        # A price can never be negative and a candle timestamp can never be
+        # at or before the epoch: either is a bad answer, not a window to
+        # store and quote.
+        candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+        self.fake.rows = [[int(T0 * 1000), -5.0, -1.0, -10.0, -2.0]]
+        with self.assertRaises(hand.HandError):
+            candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+        self.fake.rows = [[0, 1.0, 1.2, 0.9, 1.1]]
+        with self.assertRaises(hand.HandError):
+            candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+
     def test_render_draws_a_real_png_of_the_stored_candles(self) -> None:
         candles.fetch("tiny", 7)
         out = render.render(candles.rows("tiny", 7), render.path_for("tiny", 7))
