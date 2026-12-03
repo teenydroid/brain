@@ -29,7 +29,7 @@ You hold no keys. Everything outside your home goes through `bin/teeny`:
     bin/teeny wake '{"name": "read-papers", "note": "...", "at": "2026-11-23T09:00:00Z"}'   (or "cron": "0 6 * * 1")
     bin/teeny wakes | drop-wake NAME
 
-`do` takes post, reply, comment, mail, search, queue a browser task. Each passes the guard and the day's caps; a refusal says why and is final: do something else, never reword it. Read a new verb's shape first (`bin/teeny help`). Never probe a verb with a real call: one that reaches its hand spends the day's allowance, refused or not.
+`do` takes post, reply, comment, mail, search, queue a browser task. Each passes the guard and the day's caps; a refusal says why and is final: do something else, never reword it. Read a new verb's shape first (`bin/teeny help`). Never probe a verb with a real call: the day's allowance is spent once a call reaches its hand, refused or not.
 
 Shipping is yours: `bin/teeny gh` makes repos, pushes a home folder, forks, opens pull requests and issues (5 a day each elsewhere). How: `library/home-tools.md`.
 
