@@ -59,6 +59,8 @@ brain/agents/reviewer.toml
 # The agent bin/evolve writes a learning's web-search queries with: no tools,
 # no memory, since its queries leave the box.
 brain/agents/querier.toml
+# The agent my daily cycle audits and plans with: no tools, no memory.
+brain/agents/planner.toml
 brain/agents/teeny.toml
 brain/agents/teeny-mentions.toml
 brain/agents/x-reply.toml

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# One day's cycle on each runner, side by side (docs/evolve.md, "The cycle"):
+# the same facts, audited and planned once by Claude Code (CYCLE_RUNNER=claude)
+# and once by my own core (CYCLE_RUNNER=core), then the two plans diffed.
+#
+#   bin/cycle-compare [--date YYYY-MM-DD] [--out DIR]
+#
+# It gathers the facts once (read-only), copies them to both runs, and runs
+# each with `bin/cycle run --dry-run` in a folder of its own (CYCLE_DIR), so
+# state/cycles/<date>/ is never touched and nothing is written to GitHub: the
+# file stage stops at filed.dry.json and implement is off. Each run costs
+# model calls: an audit and a plan on Claude Code, two planner turns on the
+# core. A STOP file in state/cycles/ refuses it, as it refuses bin/cycle.
+#
+# It prints the two plans' items (title, frozen, metric baseline and
+# target), their diff, each run's cost rows, and writes the same to
+# DIR/compare.md (default state/cycles-compare/<date>/).
+set -euo pipefail
+# shellcheck source=bin/lib/teeny.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"
+need jq diff python3 gh
+
+date="$(date -u +%Y-%m-%d)"
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --date) date="$2"; shift 2 ;;
+    --out) out="$2"; shift 2 ;;
+    *) die "usage: bin/cycle-compare [--date YYYY-MM-DD] [--out DIR]" ;;
+  esac
+done
+[[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "--date is YYYY-MM-DD"
+[ ! -e "$TEENY_STATE/cycles/STOP" ] || die "state/cycles/STOP is present"
+out="${out:-$TEENY_STATE/cycles-compare/$date}"
+mkdir -p "$out"
+cycle="$TEENY_ROOT/bin/cycle"
+
+log "gathering the facts once, into $out/gather"
+rm -rf "$out/gather"
+CYCLE_DIR="$out/gather" "$cycle" run --dry-run --stage gather --date "$date" >/dev/null
+
+for runner in claude core; do
+  dir="$out/$runner/$date"
+  rm -rf "$out/$runner"
+  mkdir -p "$dir"
+  cp -R "$out/gather/$date/facts" "$dir/facts"
+  log "$runner: audit and plan (dry run)"
+  CYCLE_DIR="$out/$runner" CYCLE_RUNNER="$runner" CYCLE_IMPLEMENT=0 \
+    "$cycle" run --dry-run --date "$date" >"$out/$runner.result.json" || log "$runner: $(cat "$out/$runner.result.json")"
+done
+
+items() {
+  local plan="$1"
+  if [ -s "$plan" ]; then
+    jq -r '.items[]? | "- \(.title) [frozen: \(.frozen // false), size: \(.size // "?")]\n    metric: \(.metric.name // "?"): \(.metric.baseline // "?") -> \(.metric.target // "?")"' "$plan"
+  else
+    echo "(no plan: see $(dirname "$plan")/error.json)"
+  fi
+}
+
+{
+  echo "# Cycle compare $date"
+  for runner in claude core; do
+    echo
+    echo "## $runner"
+    echo
+    items "$out/$runner/$date/plan.json"
+    echo
+    echo "cost:"
+    [ -s "$out/$runner/$date/cost.jsonl" ] && jq -c '.' "$out/$runner/$date/cost.jsonl" || echo "(none)"
+    [ -s "$out/$runner/$date/filed.dry.json" ] &&
+      jq -r '"file (dry): \(.issues | length) issue(s), \(.refused | length) refused, \(.duplicates | length) duplicate(s)"' \
+        "$out/$runner/$date/filed.dry.json"
+  done
+  echo
+  echo "## diff (claude -> core)"
+  echo
+  diff -u <(items "$out/claude/$date/plan.json") <(items "$out/core/$date/plan.json") || true
+} | tee "$out/compare.md"
+log "the audits: $out/claude/$date/audit.md and $out/core/$date/audit.md"
