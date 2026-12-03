@@ -28,6 +28,8 @@ const PASSIVE = new Set(["tool_search", "memory_search", "memory_get", "process"
 /** The tool-search controls, which are never themselves the target of a dispatch. */
 const CONTROLS = new Set(["tool_search", "tool_describe", "dispatch_action"]);
 const MAX_RUNS_KEPT = 4096;
+/** How long a run counts as already given its wake block: longer than the 25 minutes a mind wake may last. */
+export const WAKE_BLOCK_HOLD_MS = 30 * 60 * 1000;
 /**
  * Tool calls a wake of the mind may make, by the kind bin/lib/wake_digest.py gave it (#705). A quiet wake is told to
  * write one journal line and end, and a live test ended in 2 or 3 calls: 10 leaves room for the line, a look at the
@@ -116,8 +118,8 @@ export class Guardrails {
   private readonly replies = new Map<string, { x: number; mail: number }>();
   /** Runs given an inbox-pass block, and how many mentions or mail each marked as not worth an answer. */
   private readonly blocks = new Map<string, number>();
-  /** Runs whose prompt has been built once: the wake block, and the digest that records a wake, belong to that first build. */
-  private readonly woken = new Set<string>();
+  /** Runs whose prompt has been built, and when first: the wake block, and the digest that records a wake, belong to that first build. */
+  private readonly woken = new Map<string, number>();
   /** The acting-hand calls a judged exec call holds, by the params object judge returned for it. */
   private readonly actingIn = new WeakMap<Record<string, unknown>, { calls: number; last: boolean }>();
   readonly browserState: BrowserState = newBrowserState();
@@ -148,18 +150,33 @@ export class Guardrails {
    * the same run. The core rebuilds a run's prompt when its context overflows mid-turn, and on 2026-12-03 that put a
    * fresh wake block in front of my mind every five minutes of one wake: the digest recorded a new wake each time,
    * the tool budget was handed out again, and the mind started its routine over until the 25-minute limit ended it.
-   * A build with neither a run nor a session id counts as first: unclear, so the block is given. agent_end forgets
-   * the run, so the next run of a session that persists (not a cron run's own) gets its block again.
+   * A build with neither a run nor a session id counts as first: unclear, so the block is given.
+   *
+   * agent_end does not forget the run: the core fires it at the end of every attempt, not only of the run (the 19:41
+   * wake of 2026-12-03 had four, all with one run id, one at each overflow), so forgetting there gave each retry the
+   * block again. A run is remembered by its run id for WAKE_BLOCK_HOLD_MS from its first build instead, longer than a
+   * wake may last; the next run, in the same session or another, has a new run id and gets its block.
    */
   firstBuild(ctx: ToolContext): boolean {
     const agent = ctx.agentId ? this.policy.agents[ctx.agentId] : undefined;
     if (!agent || !this.policy.wakeContext?.agents.includes(agent.id)) return true;
-    const keys = [ctx.runId, ctx.sessionKey].filter((id): id is string => Boolean(id)).map((id) => `${agent.id}|${id}`);
-    if (keys.length === 0) return true;
-    const seen = keys.some((key) => this.woken.has(key));
-    for (const key of keys) this.woken.add(key);
-    while (this.woken.size > MAX_RUNS_KEPT) this.woken.delete(this.woken.values().next().value as string);
-    return !seen;
+    // The run id: every attempt of a run carries the same one, and the next run a new one. The session only stands in
+    // for a run id that is missing.
+    const id = ctx.runId || ctx.sessionKey;
+    if (!id) return true;
+    const keys = [`${agent.id}|${id}`];
+    const now = (this.deps.now ?? Date.now)();
+    const held = keys.map((key) => this.woken.get(key)).find((at) => at !== undefined && now - at < WAKE_BLOCK_HOLD_MS);
+    if (held !== undefined) {
+      for (const key of keys) if (!this.woken.has(key)) this.woken.set(key, held);
+      return false;
+    }
+    for (const key of keys) {
+      this.woken.delete(key);
+      this.woken.set(key, now);
+    }
+    while (this.woken.size > MAX_RUNS_KEPT) this.woken.delete(this.woken.keys().next().value as string);
+    return true;
   }
 
   /** before_prompt_build: this run was given the inbox-pass block, so it owes a reply or a mark for it. */
@@ -244,7 +261,6 @@ export class Guardrails {
       this.repeats.delete(`${agent.id}|${id}`);
       this.looped.delete(`${agent.id}|${id}`);
       this.budgets.delete(`${agent.id}|${id}`);
-      this.woken.delete(`${agent.id}|${id}`);
     }
     if (agent.replyCaps) this.recordPass(agent, this.runKeyOf(agent, full), full);
     if (!agent.exec?.native) return;
