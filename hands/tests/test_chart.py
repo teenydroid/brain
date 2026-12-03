@@ -157,6 +157,14 @@ class ChartTest(unittest.TestCase):
             candles.fetch("tiny", 7)
         self.assertEqual(len(candles.rows("tiny", 7)), 8)
 
+    def test_a_fractional_timestamp_is_an_error_and_keeps_the_stored_window(self) -> None:
+        candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+        self.fake.rows = [[0.5, 1.0, 1.2, 0.9, 1.1]]
+        with self.assertRaises(hand.HandError):
+            candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+
     def test_render_draws_a_real_png_of_the_stored_candles(self) -> None:
         candles.fetch("tiny", 7)
         out = render.render(candles.rows("tiny", 7), render.path_for("tiny", 7))

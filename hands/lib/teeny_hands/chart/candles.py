@@ -74,6 +74,8 @@ def fetch(coin: str, days: int) -> dict[str, Any]:
             raise hand.HandError("chart: non-finite candle from the endpoint")
         if ts <= 0:
             raise hand.HandError("chart: non-positive candle timestamp from the endpoint")
+        if not ts.is_integer():
+            raise hand.HandError("chart: fractional candle timestamp from the endpoint")
         if ts > 2**63 - 1:
             raise hand.HandError("chart: candle timestamp too large to store from the endpoint")
         if min(open_, high, low, close) < 0:
