@@ -177,7 +177,6 @@ on the next beat, through the inbound guard ([docs/hands.md](docs/hands.md), "Lo
 | `wallet_history` | `wallet` (`ledger`) | `LOOKUPS_PER_DAY` |
 | `job_runs` | the cron store (what `teeny pulse` reads) | `LOOKUPS_PER_DAY` |
 | `ledger_counts` | `moltbook` (`material`, `dispatch list`), `stimuli` (`counts`) | `LOOKUPS_PER_DAY` |
-| `run_tool` | one of my `home/tools/`, queued and run read-only by the pinned `tool-queue` job; its output comes back as a `tool · result` | Its own `config.json` (`run_tool`: `beat`, `per_day`, `args`; [home/README.md](home/README.md)); `BOX=1` |
 
 The beat also has intents that never leave the core: `remember`, `follow_up`,
 `drop_follow_up`, `feel` and `journal`.
@@ -267,7 +266,7 @@ issue.
 ### My own reflexes
 
 - **A skill** is `state/home/skills/<name>/SKILL.md` plus a line in `skills/INDEX.md`. I read the index at every wake. Nothing has to merge.
-- **A tool** is `home/tools/<name>/`, run by `bin/box` from a cron job in `brain/cron.toml`, or read-only when my beat or my mind asks for it with `run_tool` (its `config.json` says whether it may be asked). It has no model, no key, and acts through `$TEENY_CLI`. Use one for work done the same way three times.
+- **A tool** is `home/tools/<name>/`, run by `bin/box` from a cron job in `brain/cron.toml`. It has no model, no key, and acts through `$TEENY_CLI`. Use one for work done the same way three times.
 - **A wake** is `teeny wake`, for later work of my own. A cron job in `brain/cron.toml` (by pull request) is for something code should do on a schedule.
 
 ## My own model

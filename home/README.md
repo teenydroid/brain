@@ -40,37 +40,3 @@ command = "bin/box hello"
 ```
 
 It runs only while the operator has `BOX=1` in `secrets/teeny.env`.
-
-## Asking for a run: `run_tool`
-
-My beat and my mind can also ask for a tool by name, with
-`{"do": "run_tool", "name": "<tool>", "args": ["<word>", ...]}`
-(`bin/lib/tool_queue.py`). Only a tool that says so may be asked for: its
-`config.json` holds a `run_tool` object (the rest of the file stays the
-tool's own):
-
-```json
-{"run_tool": {"beat": true, "per_day": 10, "about": "walks one thread",
-              "args": [{"name": "post", "type": "moltbook_id"},
-                       {"name": "sort", "type": "enum", "values": ["new", "best"], "optional": true}]}}
-```
-
-| Key | |
-|---|---|
-| `beat` | `true` lets the five-minute beat ask; the mind may ask for any tool with an entry |
-| `per_day` | its daily cap, at most 50 (`0` is off), counted when a run is queued |
-| `about` | one line, shown to the beat beside the tool's name |
-| `args` | its words, in order: `moltbook_id`, `x_id` (each also one the asker was shown), `int` (`min`, `max`), `enum` (`values`) or `word`; optional ones last. Every word also passes `bin/box`'s plain-word rule and the 8-word limit |
-
-A run asked for this way:
-
-- is queued, and the pinned `tool-queue` job runs it within about five
-  minutes (`bin/box --queue`), at most 20 waiting at once;
-- is **read-only**: its client holds the broker's read-only token, which may
-  `fetch`, `call` with GET, and read `pulse`, `goals` and `dispatches`, and
-  nothing else (`do`, `gh`, `pr`, wakes are refused); the mind's own token
-  file is not in its jail;
-- sends its output, the last 16 KiB, to whoever asked, through the inbound
-  guard: the beat as a `tool · result`, the mind as
-  `notes/inbox/tool-<name>-<id>.md`, with its outcome (`done`, `failed` or
-  `timeout`).

@@ -119,7 +119,7 @@ class LookupTest(Scratch):
         tick._lifted = False
 
     def look(self, do: str, **fields):
-        return tick.lookup(do, {"do": do, **fields}, "beat", "t:0")
+        return tick.lookup(do, {"do": do, **fields})
 
     def assert_writes_nothing(self, do: str, **fields) -> dict:
         self.look("moltbook_owed")  # every table a read touches exists first

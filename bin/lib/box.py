@@ -49,15 +49,6 @@ DRY_RUN hold it exactly as they hold the mind. It holds no account.
                       state/box/ledger.jsonl. One file a tool writes is at
                       most 256 MiB
 
-A run my beat or my mind asked for (`run_tool`, bin/lib/tool_queue.py) is
-read-only (run(read_only=True)): the jail reads each entry of state/home/ but
-the mind's broker token (.broker-token, HIDDEN_READ_ONLY) and any link, and
-the run's client holds the broker's read-only token instead
-(TEENY_BROKER_TOKEN, from state/broker/ro-token), with which the broker
-answers fetch, call (GET), pulse, goals and dispatches and refuses the rest.
-Its output goes to whoever asked, not to notes/inbox/tool-<name>.md, and
-the token never appears in it.
-
 Without Landlock (or one older than ABI 4, which rules the network)
 nothing runs: exit 1.
 """
@@ -112,12 +103,6 @@ DEFAULT_BROKER_PORT = 7790
 #: git's own folder (its config can hold a credential, its hooks run
 #: outside any jail). state/ is closed too, but for the mind's home.
 CLOSED = ("secrets", ".git")
-#: What a read-only run's jail leaves out of the mind's home: the mind's own
-#: broker token, with which anything could act.
-HIDDEN_READ_ONLY = (".broker-token",)
-#: Where the broker leaves its read-only token (bin/lib/broker.py), outside
-#: any jail.
-RO_TOKEN = ("broker", "ro-token")
 
 
 def tools_dir() -> Path:
@@ -187,24 +172,6 @@ def _note(name: str, argv: list[str], code: int | str | None, tail: str) -> None
         mind_home.write(("notes", "inbox"), f"tool-{name}.md", text, 0o644)
     except (mind_home.HomeError, OSError):
         pass
-
-
-def ro_token() -> str:
-    """The broker's read-only token, or "" while the broker has not written one."""
-    try:
-        return hand.state_dir().joinpath(*RO_TOKEN).read_text().strip()
-    except OSError:
-        return ""
-
-
-def home_entries(home: Path) -> list[Path]:
-    """What a read-only run may read of the mind's home: every entry but
-    HIDDEN_READ_ONLY and a link (a link could name the token, or state/)."""
-    try:
-        entries = sorted(os.scandir(home), key=lambda e: e.name)
-    except OSError:
-        return []
-    return [Path(e.path) for e in entries if e.name not in HIDDEN_READ_ONLY and not e.is_symlink()]
 
 
 def protected() -> list[Path]:
@@ -331,7 +298,7 @@ class _Tail(threading.Thread):
         return self.tail.decode("utf-8", "replace")
 
 
-def run(name: str, args: list[str], read_only: bool = False) -> tuple[int, Json]:
+def run(name: str, args: list[str]) -> tuple[int, Json]:
     if not enabled():
         return 0, {"ok": False, "skipped": "BOX is not 1 in secrets/teeny.env"}
     if not TOOL_NAME.fullmatch(name):
@@ -356,10 +323,7 @@ def run(name: str, args: list[str], read_only: bool = False) -> tuple[int, Json]
         shared.mkdir(exist_ok=True)
     except OSError as exc:
         return 1, {"ok": False, "error": f"state/home/work: {type(exc).__name__}: nothing was run"}
-    mind = home_entries(home) if read_only else [home]
-    if read_only:
-        mind = [p for p in mind if p != shared]
-    readable = [*code_folders(), *mind,
+    readable = [*code_folders(), home,
                 # The interpreter's own folders, when they are not the system's.
                 Path(sys.base_prefix), Path(sys.executable).resolve().parent]
     readable = [p for p in readable if p != Path("/") and p != Path.home()]
@@ -372,9 +336,6 @@ def run(name: str, args: list[str], read_only: bool = False) -> tuple[int, Json]
     ports = (() if port is None else (port,)) if closed else None
     env = {"PATH": PATH, "HOME": str(folder), "TMPDIR": str(folder / "tmp"), "LANG": "C.UTF-8",
            "TEENY_BOX": name, "TEENY_CLI": str(home / "bin" / "teeny"), "TEENY_TOOL_DIR": str(path.parent)}
-    token = ro_token() if read_only else ""
-    if token:
-        env["TEENY_BROKER_TOKEN"] = token
     limit = hand.number("BOX_TIMEOUT_SECS", DEFAULT_TIMEOUT_SECS, 1, MAX_TIMEOUT_SECS)
     locks = hand.state_dir() / "locks"
     locks.mkdir(parents=True, exist_ok=True)
@@ -417,16 +378,11 @@ def run(name: str, args: list[str], read_only: bool = False) -> tuple[int, Json]
             elif proc is None:
                 os.close(read_end)
             secs = round(time.monotonic() - started, 1)
-            _ledger({"tool": name, "args": args, "exit": code, "secs": secs, "bytes": tail.size,
-                     **({"read_only": True} if read_only else {})})
-            if not read_only:
-                _note(name, args, code, tail.text())
+            _ledger({"tool": name, "args": args, "exit": code, "secs": secs, "bytes": tail.size})
+            _note(name, args, code, tail.text())
             for sig, handler in old.items():
                 signal.signal(sig, handler)
-    output = tail.text()
-    if token:
-        output = output.replace(token, "[token]")
-    answer: Json = {"ok": code == 0, "tool": name, "exit": code, "secs": secs, "output": output}
+    answer: Json = {"ok": code == 0, "tool": name, "exit": code, "secs": secs, "output": tail.text()}
     if code is None:
         answer["error"] = f"timed out after {limit}s"
     elif code == "stopped":

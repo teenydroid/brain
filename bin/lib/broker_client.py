@@ -51,9 +51,7 @@ JSON answer and exits 0 (ok), 2 (refused: the answer says why) or 1 (error).
                              Lookups only read (free; ids you were shown in your inbox lately; what
                              comes back passed the inbound guard): read_moltbook_post {post_id},
                              read_moltbook_thread {post_id, sort?, max?}, moltbook_owed {max?},
-                             wallet_history {max?}, job_runs {job}, ledger_counts {ledger}.
-                             run_tool {name, args} queues one of your home tools to run read-only;
-                             its output lands in notes/inbox/tool-<name>-<id>.md
+                             wallet_history {max?}, job_runs {job}, ledger_counts {ledger}
   teeny dispatches           your Moltbook dispatches and how each went: pending, sent, answered
                              (a reply of yours was already there), expired or refused (never
                              retried). teeny dispatches '{"days": 14}' looks further back
@@ -341,9 +339,7 @@ def _request(argv: list[str]) -> tuple[str, dict]:
 
 def _call(path: str, body: dict) -> dict:
     url = (HOME / ".broker-url").read_text().strip()
-    # A tool run the beat or the mind asked for (run_tool) is handed the
-    # broker's read-only token, and cannot read the mind's (bin/lib/box.py).
-    token = os.environ.get("TEENY_BROKER_TOKEN", "").strip() or (HOME / ".broker-token").read_text().strip()
+    token = (HOME / ".broker-token").read_text().strip()
     req = urllib.request.Request(url + path, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
     # Never through a proxy: the token goes to the loopback broker only.

@@ -40,7 +40,7 @@ from typing import Any, Iterable, Mapping
 
 from . import hand
 
-SURFACES = ("x", "moltbook", "reddit", "gh", "mail", "telegram", "builder", "operator", "nudge", "hand", "self", "world", "health", "wallet", "hn", "host", "studio", "rent", "tool")
+SURFACES = ("x", "moltbook", "reddit", "gh", "mail", "telegram", "builder", "operator", "nudge", "hand", "self", "world", "health", "wallet", "hn", "host", "studio", "rent")
 #: `filed`: a stimulus for another reader than the mind (FILED_SURFACES),
 #: never taken into a batch.
 STATUSES = ("pending", "taken", "done", "filed")
@@ -53,9 +53,6 @@ MAX_TEXT_CHARS = 4000
 #: A nudge's text: a habit's prompt and what its playbook's inputs read
 #: (bin/act), which is cut mid-JSON at the length above.
 NUDGE_TEXT_CHARS = 16000
-#: A `tool · result`: what one of Teeny's own tools printed, the last 16 KiB
-#: (bin/lib/tool_queue.py), with the line that says how it ran.
-TOOL_TEXT_CHARS = 17000
 #: A batch out this long belonged to a tick that died.
 TAKEN_TIMEOUT_SECS = 3600
 #: How far ahead a follow-up may be set.
@@ -139,7 +136,7 @@ def add(surface: str, kind: str, ref: str, text: str, who: str | None = None,
             "INSERT OR IGNORE INTO stimuli (id, surface, kind, ref, who, text, payload, at, status, updated_at)"
             " VALUES (?,?,?,?,?,?,?,?,?, ?)",
             (f"{surface}:{kind}:{ref}", surface, kind.strip(), ref.strip(), who,
-             _clip(text, NUDGE_TEXT_CHARS if surface == "nudge" else TOOL_TEXT_CHARS if surface == "tool" else MAX_TEXT_CHARS),
+             _clip(text, NUDGE_TEXT_CHARS if surface == "nudge" else MAX_TEXT_CHARS),
              json.dumps(dict(payload or {}), ensure_ascii=False), at if at is not None else now,
              "filed" if surface in FILED_SURFACES else "pending", now),
         )
@@ -174,7 +171,7 @@ def again(surface: str, kind: str, ref: str, payload: Mapping[str, Any]) -> bool
 #: again in their old place, filled every batch of 25, and the eight refusals
 #: of the beat that answered them never reached the next, which took them as
 #: sent.
-FIRST = ("hand", "tool")
+FIRST = ("hand",)
 
 
 #: What the mind's 15-minute heartbeat answers itself (docs/mind.md, "The beat"):

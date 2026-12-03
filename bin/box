@@ -7,22 +7,12 @@
 #   bin/box NAME [ARG...]   # run home/tools/NAME, args are plain words
 #   bin/box list            # the tools in this checkout
 #   bin/box check           # for bin/doctor: with BOX=1 the kernel must jail
-#   bin/box --queue         # run the tools the beat or the mind queued with
-#                           # run_tool, read-only (bin/lib/tool_queue.py)
-#   bin/box --queue --detach  # the same in the background (the pinned
-#                           # tool-queue job: runs outlast the core's 300 s)
 set -euo pipefail
 # shellcheck source=bin/lib/teeny.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/teeny.sh"
 need python3
 case "${1:-}" in
   list | check) exec python3 "$TEENY_ROOT/bin/lib/box.py" "$@" ;;
-  --queue)
-    if [ "${2:-}" = --detach ] && [ "$#" -eq 2 ]; then
-      exec python3 "$TEENY_ROOT/bin/lib/detach.py" --log box/queue.log --lock box-queue -- "$TEENY_ROOT/bin/box" --queue
-    fi
-    [ "$#" -eq 1 ] || { echo "usage: bin/box --queue [--detach]" >&2; exit 2; }
-    exec python3 "$TEENY_ROOT/bin/lib/tool_queue.py" run ;;
-  "" | -h | --help) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  "" | -h | --help) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
   *) exec python3 "$TEENY_ROOT/bin/lib/box.py" run "$@" ;;
 esac

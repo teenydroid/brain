@@ -5,14 +5,10 @@ its 57 hand-overs to the hourly mind were lookups ("recover the post id for
 the comment I owe", "pull the full text of 8 unanswered comments", "recount
 the challenge ledger", "did the re-armed job write its first log line"), and
 each waited up to an hour for an answer that often never came. These are the
-lookups it may now make itself, answered on the next beat:
-
-- read-only intents (LOOKUPS), each one existing read (an **R** verb of a
-  hand, or the cron store the broker's `pulse` reads), free, writing no
-  ledger row. The hand runs with DRY_RUN=1 forced, fixed flags and `--`
-  before any value;
-- `run_tool` (bin/lib/tool_queue.py), one of my own home tools, queued and
-  run read-only in the box.
+lookups it may now make itself, answered on the next beat: read-only
+intents (LOOKUPS), each one existing read (an **R** verb of a hand, or the
+cron store the broker's `pulse` reads), free, writing no ledger row. The
+hand runs with DRY_RUN=1 forced, fixed flags and `--` before any value.
 
 Every intent's arguments are checked against its schema (SCHEMAS): typed
 fields, an unknown field refused, an id held to its shape (a Moltbook id is

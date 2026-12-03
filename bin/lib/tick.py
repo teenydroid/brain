@@ -1053,14 +1053,12 @@ ROUTES: dict[str, Callable[[Mapping[str, Any]], tuple[str, list[str], Any]]] = {
 }
 # --- lookups: what the beat (and the mind) may look up itself (bin/lib/lookups.py) -----------
 #
-# Read-only intents and `run_tool`. None of them is a ROUTES verb: a lookup
-# runs a hand's read with DRY_RUN=1 forced (or reads the cron store), and
-# run_tool queues one of my own home tools for the pinned tool-queue job
-# (bin/lib/tool_queue.py). What either finds comes back on the next beat.
+# Read-only intents. None of them is a ROUTES verb: a lookup runs a hand's
+# read with DRY_RUN=1 forced (or reads the cron store). What it finds comes
+# back on the next beat.
 
 LOOKUPS = lookups.LOOKUPS
-RUN_TOOL = "run_tool"
-#: The most lookups and run_tools one beat makes, apart from MAX_INTENTS.
+#: The most lookups one beat makes, apart from MAX_INTENTS.
 MAX_LOOKUPS = 6
 #: What a lookup's hand is run with, whatever secrets/teeny.env says.
 READ_ENV = {"DRY_RUN": "1"}
@@ -1070,23 +1068,10 @@ def _read_hand(name: str, argv: list[str], body: Any) -> tuple[int, Json]:
     return _run_hand(name, argv, body, env=READ_ENV)
 
 
-def _run_tool(intent: Mapping[str, Any], by: str, ref: str) -> tuple[int, Json]:
-    import tool_queue
-
-    extra = sorted(str(k) for k in intent if k not in ("do", "name", "args"))
-    if extra:
-        raise ValueError(f"unknown field(s) {', '.join(extra)}; run_tool takes name and args")
-    name, words, spec = tool_queue.check(intent.get("name"), intent.get("args"), by, lookups.shown())
-    _count_capped(f"run_tool:{name}", spec["per_day"])
-    return 0, tool_queue.enqueue(name, words, by, ref)
-
-
-def lookup(do: str, intent: Mapping[str, Any], by: str, ref: str) -> tuple[int, Json]:
-    """One lookup or run_tool, for the beat (BY "beat") or the broker
-    ("mind"): checked, counted against its day once it passed, carried out.
-    ValueError when it is refused before anything ran."""
-    if do == RUN_TOOL:
-        return _run_tool(intent, by, ref)
+def lookup(do: str, intent: Mapping[str, Any]) -> tuple[int, Json]:
+    """One lookup, for the beat or the broker (the mind): checked, counted
+    against its day once it passed, carried out. ValueError when it is
+    refused before anything ran."""
     _within_cap(do)
     return lookups.look(do, intent, _read_hand, count=_count_capped)
 
@@ -1096,18 +1081,6 @@ def _lookup_shape() -> list[str]:
     out = []
     if lookups.cap() > 0:
         out += [lookups.SHAPE_HEAD % lookups.cap(), *(spec.line for spec in LOOKUPS.values())]
-    try:
-        import box
-        import tool_queue
-
-        ready = tool_queue.tools("beat") if box.enabled() else {}
-    except Exception:  # noqa: BLE001 - a broken tool's config never stops the beat
-        ready = {}
-    if ready:
-        out.append('- {"do": "run_tool", "name": "<one of your tools below>", "args": ["<word>", ...]}: runs one of '
-                   "your own tools read-only in the box. It is queued, and what it printed comes back as a "
-                   "`tool · result` within about ten minutes. Each has its own daily cap. "
-                   + "; ".join(tool_queue.signature(n, spec) for n, spec in ready.items()))
     return out
 
 
@@ -2295,12 +2268,12 @@ def carry_out(intents: list[Json], tick: str, batch: list[Mapping[str, Any]] = (
                 set_now.append(entry["result"]["id"])
             elif do == "drop_follow_up":
                 entry.update(status="done", result=_drop_follow_up(intent, parked))
-            elif do in LOOKUPS or do == RUN_TOOL:
+            elif do in LOOKUPS:
                 if looked >= MAX_LOOKUPS:
                     entry.update(status="refused", result={"refused": f"at most {MAX_LOOKUPS} lookups a beat"})
                 else:
                     looked += 1
-                    code, out = lookup(do, intent, "beat", f"{tick}:{n}")
+                    code, out = lookup(do, intent)
                     entry.update(status="done" if code == 0 else "refused" if code == 2 else "error", result=out)
             elif do in ROUTES:
                 if do == "comment_moltbook" and comments is None:
@@ -2407,9 +2380,6 @@ def _report(tick: str, n: int, entry: Mapping[str, Any]) -> None:
             what = f"queued as browser task #{queued['id']} ({queued['status']}), not done yet: {QUEUED[do]}"
         else:
             what = f"queued, not done yet: {QUEUED[do]}"
-    elif entry["status"] == "done" and do == RUN_TOOL:
-        what = (f"queued as run {result.get('queued')}, not run yet: it runs read-only in the box within about five "
-                "minutes, and what it printed comes back to you as a `tool · result`. Until that arrives it has not run")
     elif entry["status"] == "done" and entry.get("pitched"):
         what = ("filed for the studio as a pitch: nothing was posted, and the studio's writer sees it at the next "
                 "slot" + ("; " + entry["note"] if entry.get("note") else ""))

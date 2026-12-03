@@ -17,13 +17,6 @@ token minted afresh at every start into state/home/.broker-token (0600), which
 only the mind's jail can read. A missing or wrong token is a 401, and the
 token is never written anywhere else.
 
-A second token, read-only, is minted beside it into state/broker/ro-token,
-outside every jail, for the tool runs my beat or my mind queued with
-`run_tool` (bin/lib/tool_queue.py, which hands it to the run). With it the
-broker answers READ_ONLY_PATHS only (fetch, call with GET, pulse, goals,
-dispatches) and refuses everything else, `do`, `gh` and `pr` among them, with
-a 403 before the body is read for anything.
-
 At start the broker writes, into state/home/: the token, `.broker-url`
 (http://127.0.0.1:<BROKER_PORT>, default 7790), and the client
 (bin/lib/broker_client.py) as bin/teeny, since the jail cannot read bin/,
@@ -220,14 +213,6 @@ def install(port: int, token: str) -> None:
     mind_home.write((), ".broker-url", f"http://{HOST}:{port}\n", 0o644)
 
 
-def install_ro_token(token: str) -> None:
-    """The read-only token, into state/broker/ro-token (0600), where no jail
-    reaches: bin/lib/box.py hands it to a run_tool run."""
-    folder = hand.state_dir() / "broker"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _write(folder / "ro-token", token + "\n", 0o600)
-
-
 # --- state/home/library: the skills the mind opens when it needs them ------------------
 
 #: The shared skill library (brain/skills/<name>/SKILL.md) and the public
@@ -317,8 +302,6 @@ def _ledger(entry: Json, answer: Json) -> None:
         line["intent"] = entry["intent"]
     if "filed" in entry:
         line["filed"] = entry["filed"]
-    if "scope" in entry:
-        line["scope"] = entry["scope"]
     path = _ledger_path()
     with _ledger_lock:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -412,17 +395,16 @@ DISPATCH_VERB = "dispatch_moltbook"
 
 def mind_verbs() -> list[str]:
     """The /do verbs the mind may use, as an unknown verb's refusal names them."""
-    return sorted((set(tick.ROUTES) - SCRIPTS_ONLY) | {DISPATCH_VERB} | set(tick.LOOKUPS) | {tick.RUN_TOOL})
+    return sorted((set(tick.ROUTES) - SCRIPTS_ONLY) | {DISPATCH_VERB} | set(tick.LOOKUPS))
 
 
 def _lookup(verb: str, body: Json, entry: Json) -> Json:
-    """A lookup or a run_tool for the mind, as a beat makes one (tick.lookup):
-    its ids held to what came into the mind's inbox lately (lookups.recent_ids),
-    what comes back screened by the inbound guard; a run_tool's outcome comes
-    to notes/inbox/ as tool-<name>-<id>.md. A read sends nothing, so a
-    rehearsal reads too."""
+    """A lookup for the mind, as a beat makes one (tick.lookup): its ids held
+    to what came into the mind's inbox lately (lookups.recent_ids), what comes
+    back screened by the inbound guard. A read sends nothing, so a rehearsal
+    reads too."""
     try:
-        code, out = tick.lookup(verb, body, "mind", "broker")
+        code, out = tick.lookup(verb, body)
     except ValueError as exc:
         raise Refused(str(exc)) from None
     return _hand_answer(code, out, entry)
@@ -483,7 +465,7 @@ def do(body: Json, entry: Json) -> Json:
         raise Refused(f"{verb!r} is not a broker verb: it is the beat's own")
     if verb == DISPATCH_VERB:
         return _dispatch_moltbook(body, entry)
-    if isinstance(verb, str) and (verb in tick.LOOKUPS or verb == tick.RUN_TOOL):
+    if isinstance(verb, str) and verb in tick.LOOKUPS:
         return _lookup(verb, body, entry)
     if isinstance(verb, str) and verb in SCRIPTS_ONLY:
         raise Refused(SCRIPTS_ONLY_MESSAGE)
@@ -1551,12 +1533,6 @@ PATHS: dict[str, Callable[[Json, Json], Json]] = {
 
 # --- HTTP -----------------------------------------------------------------------------
 
-#: What the read-only token may ask (a tool run my beat or mind queued). A
-#: `call` with it is a GET only.
-READ_ONLY_PATHS = frozenset({"/fetch", "/call", "/pulse", "/goals", "/dispatches"})
-READ_ONLY_REFUSAL = ("this is a read-only run (a tool your beat or mind asked for with run_tool): it may only read "
-                     "(fetch, call with GET, pulse, goals, dispatches); nothing was done")
-
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "teeny-broker"
@@ -1578,21 +1554,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
 
-    def _scope(self) -> str | None:
-        """"full" for the mind's token, "read" for the read-only one, None for any other."""
-        scheme, _, given = (self.headers.get("Authorization") or "").partition(" ")
-        if scheme != "Bearer":
-            return None
-        given_b = given.strip().encode()
-        if hmac.compare_digest(given_b, self.server.token.encode()):
-            return "full"
-        ro = getattr(self.server, "ro_token", "")
-        if ro and hmac.compare_digest(given_b, ro.encode()):
-            return "read"
-        return None
-
     def _authorised(self) -> bool:
-        return self._scope() is not None
+        scheme, _, given = (self.headers.get("Authorization") or "").partition(" ")
+        return scheme == "Bearer" and hmac.compare_digest(given.strip().encode(), self.server.token.encode())
 
     def _body(self) -> Json:
         if self.headers.get("Transfer-Encoding"):
@@ -1631,22 +1595,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802 - http.server's name
         entry: Json = {"path": self.path[:LEDGER_CLIP], "verb": None, "exit": None}
-        scope = self._scope()
-        if scope is None:
+        if not self._authorised():
             return self._send(401, {"status": "refused", "reason": "unauthorised"}, entry)
-        if scope == "read":
-            entry["scope"] = "read"
-            if self.path not in READ_ONLY_PATHS:
-                self.close_connection = True
-                return self._send(403, {"status": "refused", "reason": READ_ONLY_REFUSAL}, entry)
         verb = PATHS.get(self.path)
         if verb is None:
             return self._send(404, {"status": "refused", "reason": f"no such path; the paths are {', '.join(PATHS)}"},
                               entry)
         try:
             body = self._body()
-            if scope == "read" and self.path == "/call" and str(body.get("method") or "").upper() != "GET":
-                raise Refused(READ_ONLY_REFUSAL)
             with self.server.lock:
                 answer = verb(body, entry)
         except Refused as exc:
@@ -1664,14 +1620,12 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _not_post  # noqa: N815
 
 
-def bind(port: int, token: str, ro_token: str = "") -> ThreadingHTTPServer:
-    """The server on 127.0.0.1:PORT (0: any free port), answering TOKEN, and
-    RO_TOKEN for READ_ONLY_PATHS only. Requests are read in their own threads
-    and carried out one at a time."""
+def bind(port: int, token: str) -> ThreadingHTTPServer:
+    """The server on 127.0.0.1:PORT (0: any free port), answering TOKEN only.
+    Requests are read in their own threads and carried out one at a time."""
     server = ThreadingHTTPServer((HOST, port), Handler)
     server.daemon_threads = True
     server.token = token
-    server.ro_token = ro_token
     server.lock = threading.Lock()
     return server
 
@@ -1780,11 +1734,9 @@ def serve() -> int:
         print("[broker] rehearsing: nothing the mind asks for leaves the box (MIND_DRY_RUN=0 in secrets/teeny.env "
               "makes it real)", file=sys.stderr)
     token = secrets.token_urlsafe(32)
-    ro_token = secrets.token_urlsafe(32)
-    server = bind(port(), token, ro_token)
+    server = bind(port(), token)
     try:
         install(server.server_address[1], token)
-        install_ro_token(ro_token)
         print(f"[broker] serving the mind on http://{HOST}:{server.server_address[1]}", file=sys.stderr)
         if hand.number("MIND_PRS_PER_DAY", 0, 0, MAX_PRS_PER_DAY) > 0:
             threading.Thread(target=_prepare_clone, args=(server,), daemon=True).start()
