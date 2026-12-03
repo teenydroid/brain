@@ -555,7 +555,7 @@ OUTCOME_LINE = (" When you have decided, record what became of it: bin/teeny req
 REQUEST_LINE = re.compile(r"^request: ([1-9][0-9]{0,17})[ \t]*$", re.M)
 #: The notes that are asks: the rest of the inbox (operator notes, tool
 #: output, release receipts) is not, and moves as the mind likes.
-ASK_NOTES = ("request-", "self-", "tick-", "want-")
+ASK_NOTES = ("request-", "self-", "tick-", "want-", "cycle-")
 DONE = (*INBOX, "done")
 #: Sources whose asker is a person on that surface (its part before `:`).
 PEOPLE_SURFACES = ("x", "mail", "moltbook", "telegram", "reddit", "gh")
@@ -567,6 +567,9 @@ DOCTOR_AFTER_SECS = 7 * 86400
 BEAT_INTENTS = {"self": "propose_change", "tick": "hand_to_mind"}
 #: The source of a hand fix a workaround stands in for (teeny_hands.workarounds).
 WORKAROUND = "workaround"
+#: The source of an issue my daily evolve cycle filed (bin/lib/cycle_file.py),
+#: id `cycle:<issue>`: its outcome is told to the mind as its own.
+CYCLE = "cycle"
 #: The line a pull request names its ask with (bin/lib/broker.py ASK_LINE).
 ASK_LINE = re.compile(r"^Ledger ask: ([1-9][0-9]{0,17}) \(build_requests\)[ \t]*$", re.M)
 
@@ -687,13 +690,13 @@ def reopen_done() -> list[str]:
 
 def asker(source: str) -> tuple[str, str] | None:
     """The (surface, kind) an ask's outcome is told on: a person's on the
-    surface they wrote on, the beat's as a hand result, a want's as the
+    surface they wrote on, the beat's as a hand result, a want's or a cycle issue's as the
     mind's own. None for the mind's own pull requests: it hears in its wake
     digest."""
     head = str(source or "").split(":", 1)[0]
     if head in PEOPLE_SURFACES:
         return head, "request_outcome"
-    if source == "wants":
+    if source in ("wants", CYCLE):
         return "self", "outcome"
     if source in ("mind", WORKAROUND):
         return None
@@ -716,6 +719,9 @@ def _told_text(row: Mapping[str, Any]) -> str:
         return f"your {BEAT_INTENTS[source]} (ask {row['id']}): {what}. Why, as recorded: {why}"
     if source == "wants":
         return f"your want (ask {row['id']}): {what}. Why, as recorded: {why}"
+    if source == CYCLE:
+        issue = str(row["source_id"]).split(":", 1)[-1]
+        return f"your evolve cycle's issue #{issue} (ask {row['id']}): {what}. Why, as recorded: {why}"
     return f"ask {row['id']} ({source}): {what}. Why, as recorded: {why}"
 
 

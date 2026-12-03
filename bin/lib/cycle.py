@@ -5,7 +5,8 @@ Once a day, from the host:
   gather      facts/        read-only snapshots of my state (cycle_gather.py)
   audit       audit.md      a read-only agent reviews everything that happened
   synthesize  plan.json     one short Opus turn names the 4-5 things most worth improving
-  file        filed.json    each becomes an open issue anyone may pick up (cycle_file.py)
+  file        filed.json    each becomes an open issue anyone may pick up, and an ask
+                            in my mind's inbox (cycle_file.py)
   implement   implemented.json
                             earlier cycles' issues nobody claimed: one agent each,
                             a pull request from teeny/evo-<n>-<slug>
@@ -210,16 +211,24 @@ def stage_synthesize(day: Path, date: str, ctx: Json) -> None:
 def stage_file(day: Path, date: str, ctx: Json) -> None:
     prev = read_json(day / "facts" / "last_cycle.json", {}) or {}
     partial_path = day / "filed.partial.json"
-    filed = cycle_file.file_plan(read_json(day / "plan.json"), date, REPO, ROOT, STATE / "hands.db",
+    plan, partial = read_json(day / "plan.json"), read_json(partial_path)
+    filed = cycle_file.file_plan(plan, date, REPO, ROOT, STATE / "hands.db",
                                  prev if prev.get("cycle") else None, gh=ctx["gh"], dry_run=ctx["dry_run"],
-                                 partial=read_json(partial_path), save=lambda part: write_json(partial_path, part))
+                                 partial=partial, save=lambda part: write_json(partial_path, part))
+    # Each issue goes to my mind as an ask, once (cycle_file.hand_over).
+    if cycle_file.to_mind_on():
+        layers = ctx.get("layers") or cycle_file.Layers(ROOT, STATE / "hands.db")
+        filed["handed"] = cycle_file.hand_over(filed, plan, REPO, layers, dry_run=ctx["dry_run"], partial=partial)
+    new = [h for h in filed.get("handed", []) if (h.get("ask") or h.get("would_hand")) and not h.get("already")]
+    told = (f"; to my mind: {len(new)} ({sum(1 for h in new if h.get('draft_only'))} draft-only), "
+            f"{sum(1 for h in filed.get('handed', []) if h.get('already'))} already handed")
     if ctx["dry_run"]:
         write_json(day / "filed.dry.json", filed)
         say(f"file (dry run): {len(filed['issues'])} issue(s) in filed.dry.json, "
-            f"{len(filed['refused'])} refused, {len(filed['duplicates'])} duplicate(s)")
+            f"{len(filed['refused'])} refused, {len(filed['duplicates'])} duplicate(s)" + told)
         return
     write_json(day / "filed.json", filed)
-    say(f"file: issues {[i.get('number') for i in filed['issues']]}, tracking #{filed.get('tracking')}")
+    say(f"file: issues {[i.get('number') for i in filed['issues']]}, tracking #{filed.get('tracking')}" + told)
 
 
 _CLAIM = re.compile(r"\b(?:i'?ll|i will|let me|i'?m|i am|can i|could i|may i)\b.{0,40}?"
