@@ -37,14 +37,49 @@ few things, and file them in the open, where anyone can help.
 
 | Stage | Who | Writes (in `state/cycles/<date>/`) |
 |---|---|---|
-| gather | code (`bin/lib/cycle_gather.py`) | `facts/`: read-only snapshots: the doctor, cron failures, my mind's wakes, what my hands wrote, my notes, stats, goals, the old loop's status, GitHub, the last cycle's issues |
+| gather | code (`bin/lib/cycle_gather.py`) | `facts/`: read-only snapshots: the doctor, cron failures, my mind's wakes, what my hands wrote, my notes, stats, goals, the old loop's status, GitHub, the last cycle's issues, and the evidence the old loop drew from (below) |
 | grade | code (`bin/lib/cycle_check.py`) | `facts/grades.json`: each pull request that closed a cycle issue, on that issue's metric: worked, no-effect, hurt or too-early. One that hurt its own goal is undone, as the hourly check undoes one (below) |
-| audit | Claude Code (Sonnet), read-only tools, up to 80 turns (`brain/cycle/audit.md`) | `audit.md`: what happened, the last cycle's scorecard, progress, ranked gaps, baselines. **Private: nothing in it is ever published.** Its text does go to the hosted model that reads it next (Anthropic, through `claude`), like every other model call of mine |
-| synthesize | Claude Code (Opus), no tools, 1–2 turns (`brain/cycle/synthesize.md`) | `plan.json`: 4–5 items, each with a problem, a change, files, acceptance tests and a metric (baseline, target, by when) |
+| audit | my core's tool-less `planner` agent, one turn, with a compact rendering of `facts/` in its message (`brain/cycle/audit.md`). With `CYCLE_RUNNER=claude`: Claude Code (Sonnet), read-only tools, up to 80 turns | `audit.md`: what happened, the last cycle's scorecard, progress, ranked gaps, baselines. **Private: nothing in it is ever published.** Its text does go to the hosted model that reads it next, like every other model call of mine |
+| synthesize | the `planner` again, one tool-less turn (`brain/cycle/synthesize.md`). With `CYCLE_RUNNER=claude`: Claude Code (Opus), no tools, 1–2 turns | `plan.json`: 4–5 items, each with a problem, a change, files, acceptance tests and a metric (baseline, target, by when) |
 | file | code (`bin/lib/cycle_file.py`) | `filed.json`: one open issue per item on tiny-terminal/brain, a tracking issue (pinned), a `cycle-<date>` milestone |
-| implement | Claude Code (Opus), one worktree per issue, 2 at a time (`brain/cycle/implement.md`) | `implemented.json`: a pull request from `teeny/evo-<n>-<slug>` for each earlier issue nobody claimed |
+| implement | off unless `CYCLE_IMPLEMENT=1`: my mind is the builder now. On, Claude Code (Opus), one worktree per issue, 2 at a time (`brain/cycle/implement.md`) | `implemented.json`: a pull request from `teeny/evo-<n>-<slug>` for each earlier issue nobody claimed (off: a line saying so) |
 
 How each stage works:
+- **The evidence.** Four of the facts are what my old generation loop
+  proposed from, drawn by its own code, counts and ids only:
+  - `findings`: `evolve_findings.draw` (failed `bin/act` runs per playbook,
+    refusals per playbook or beat verb and rule, guard holds per surface and
+    category, what drew nobody on X), each with its own check and count. An
+    item built on one takes its count as the metric's baseline;
+  - `evidence`: `evolve_evidence.outcomes` (X and Moltbook results, follower
+    changes, holds by reason, my asks and what became of them, failing jobs)
+    and what waits on a person (asks, open workarounds, pending holds). Not
+    the outside world's titles: other people's words stay out;
+  - `learnings`: the open items of `brain/MEMORY.md` (what I decided,
+    promised and am in the middle of), by evolve's own parser and standing;
+  - `tried_before`: every earlier cycle's issues with the grade a later cycle
+    gave them, and evolve's changes that were rejected, regressed, parked or
+    lost, or merged and came back `no-effect` or `hurt`. The plan never files
+    one of them again without saying what is different.
+
+  Each fails on its own and leaves the rest standing. The plan's message
+  carries findings, learnings and tried_before beside the audit.
+- **Who answers.** `CYCLE_RUNNER=core` (the default) runs the audit and the
+  plan as one tool-less turn each of my core's `planner` agent
+  (`brain/agents/planner.toml`: no tools, no memory, frozen), through
+  `bin/ask --agent planner --thread cycle-<stage>-<date>-<id>`, like the old
+  loop's proposer. The core holds a prompt over 64 KiB unread, so the audit
+  reads `cycle_gather.compact()` of `facts/` (the four evidence sections
+  first, the doctor's failing checks only, each section cut to its share) and
+  the plan's inputs are cut to fit; a message still too big is never sent.
+  The cycle runs on the host and the core listens only inside the spine, so
+  `bin/ask` is run there: `docker compose -f ~/teeny/deploy/compose.yaml exec
+  -T spine bin/ask` (`CYCLE_ASK` replaces that command). `CYCLE_CORE_MODEL`
+  runs both turns on another model. `cost.jsonl` names the runner, the agent
+  and the model of each turn; with the core's model meter on, a turn's own
+  cost is not known, and its row carries what the whole box spent while it
+  ran (`window_usd`) instead. `CYCLE_RUNNER=claude` is the old way, unchanged.
+  `bin/cycle-compare` runs today's facts through both and diffs the plans.
 - **Open issues.** Every issue is written for a stranger. It is labelled
   `evolve:cycle`, `cycle:<date>` and `help wanted` (`good first issue` when
   small). A person claims one by assigning themselves or saying so in a
@@ -109,8 +144,11 @@ How each stage works:
   `bin/cycle check` at 20 past. Each leaves a heartbeat
   (`state/cycles/last.json`, `last-check.json`), and the doctor's
   `cycle heartbeats` check alarms when the daily one is over 26 hours old or
-  the hourly one over 2. It doesn't run in the spine, because it needs `claude`, `gh` and worktrees
-  under `~/work/brain`. Each stage writes its own file, and a run resumes at
+  the hourly one over 2.
+  It doesn't run in the spine, because it needs `gh`, `claude` (with
+  `CYCLE_RUNNER=claude` or `CYCLE_IMPLEMENT=1`) and worktrees under
+  `~/work/brain`; its core turns reach into the spine through `docker compose
+  exec`, so the teeny user needs the `docker` group (it has it). Each stage writes its own file, and a run resumes at
   the first one missing. `bin/cycle run --dry-run` writes nothing to GitHub.
   `bin/cycle status` shows the latest cycle and its cost. A `STOP` file in
   `state/cycles/` halts it.

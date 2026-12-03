@@ -131,6 +131,10 @@ command = "bin/heartbeat"
 # the hand first instead (`hands/moltbook post-slot`): a shut gap skips the run
 # before the model turn, and one that opens within two minutes is waited out.
 
+# 2026-12-03: the gm is the only post my schedule makes on X again. The
+# evening, its catch-up and show-made are off. My mind still posts when it has
+# something, within the hand's caps (brain/skills/x-post/SKILL.md).
+#
 # My one post on X a day (2026-11-27, the operator: "just one cron post on
 # X which is the gm post where it combines its context (its history of
 # actions), the news and a gm style message"). Since 2026-11-30 the gm
@@ -163,6 +167,7 @@ command = "bin/act gm"
 schedule = "0 1 * * *"
 tz = "Asia/Kolkata"
 command = "bin/act evening"
+enabled = false  # 2026-12-03: the gm is the only scheduled post on X (jobs.gm)
 
 # The daily show-what-i-made original on X (2026-12-01, issue #739): the
 # first post of the UTC day now (2026-12-02, issue #764), ahead of the gm and
@@ -184,6 +189,7 @@ command = "bin/act evening"
 schedule = "0 6 * * *"
 tz = "Asia/Kolkata"
 command = "bin/act show-made"
+enabled = false  # 2026-12-03: the gm is the only scheduled post on X (jobs.gm)
 
 # The evening's second chance, 90 minutes on (brain/playbooks/evening-catchup.md):
 # a run that finds the evening already out, or the x hand's gap shut, skips before
@@ -193,6 +199,7 @@ command = "bin/act show-made"
 schedule = "30 2 * * *"
 tz = "Asia/Kolkata"
 command = "bin/act evening-catchup"
+enabled = false  # 2026-12-03: the gm is the only scheduled post on X (jobs.gm)
 
 # The gm's second chance, 4 hours on (brain/playbooks/gm-catchup.md): a run
 # that finds the gm already out, or the x hand's gap shut, skips before any

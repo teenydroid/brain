@@ -139,6 +139,10 @@ python3 -I repo/home/tools/voice-data-gate/run.py --data work/tinker/v4/train.js
 - **Exit 0 passes.** It fails under 70% own voice, on any record without one
   of those labels, or over 5% exact duplicates. Fix the data, not the floor
   (`--min-own` is written into the report).
+- **The holdout:** when it is ready, pass `--holdout-data` and
+  `--holdout-manifest` together. The overall report passes only if both splits
+  pass, and includes the holdout's own share and digest. A training-only pass
+  does not clear a holdout I have not checked.
 - **The run note:** write the report's `digest` and own share in
   `notes/PROJECTS.md` next to the run. Change the data and you check it again.
 - Every check adds a row to `work/voice-data-gate.jsonl`. The hand doesn't

@@ -7,10 +7,11 @@ Once a day, from the host:
                             each pull request that closed a cycle issue, on its
                             issue's metric: worked, no-effect, hurt or too-early;
                             one that hurt its own goal is undone (cycle_check.py)
-  audit       audit.md      a read-only agent reviews everything that happened
-  synthesize  plan.json     one short Opus turn names the 4-5 things most worth improving
+  audit       audit.md      one turn reviews everything that happened
+  synthesize  plan.json     one short turn names the 4-5 things most worth improving
   file        filed.json    each becomes an open issue anyone may pick up (cycle_file.py)
   implement   implemented.json
+                            off unless CYCLE_IMPLEMENT=1: my mind builds now. On,
                             earlier cycles' issues nobody claimed: one agent each,
                             a pull request from teeny/evo-<n>-<slug>
 
@@ -19,9 +20,25 @@ stage whose file is missing. Every run leaves its heartbeat in
 state/cycles/last.json, which the doctor reads (`cycle heartbeats`).
 
 `bin/cycle check` is the hourly harm check over my own merges, code only
-(cycle_check.py; its heartbeat is state/cycles/last-check.json). The prompts are brain/cycle/*.md, mine to
-improve by pull request; this runner, the privacy check and the tool fences
-are frozen (bin/).
+(cycle_check.py; its heartbeat is state/cycles/last-check.json).
+
+The prompts are brain/cycle/*.md, mine to improve by pull request; this
+runner, the privacy check and the tool fences are frozen (bin/).
+
+Who answers (CYCLE_RUNNER):
+
+  core    (the default) my own core, as bin/evolve's proposer did: each of
+          the audit and the plan is one tool-less turn of the `planner` agent
+          (brain/agents/planner.toml) through bin/ask, on a thread of its own,
+          `cycle-<stage>-<date>-<id>`. The audit reads a compact rendering of
+          facts/ in its message (cycle_gather.compact), cut to fit the core's
+          64 KiB prompt screen. The cycle runs on the host and the core
+          listens only inside the spine, so bin/ask is run there:
+          `docker compose -f <root>/deploy/compose.yaml exec -T spine bin/ask`
+          (CYCLE_ASK replaces that command; inside a container it is bin/ask)
+  claude  Claude Code, as before: a read-only audit with tools, an Opus plan
+
+A stage with tools (implement) always runs on Claude Code.
 
 The audit is private and never leaves the box. Only what cycle_file.py lets
 through is published."""
@@ -33,10 +50,12 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
@@ -53,7 +72,8 @@ Json = dict[str, Any]
 ROOT = Path(os.environ.get("TEENY_ROOT", HERE.parents[1]))
 STATE = Path(os.environ.get("TEENY_STATE", ROOT / "state"))
 SECRETS = Path(os.environ.get("TEENY_SECRETS", ROOT / "secrets"))
-CYCLES = STATE / "cycles"
+# Where the cycles are kept; bin/cycle-compare points one run at a scratch folder.
+CYCLES = Path(os.environ.get("CYCLE_DIR") or STATE / "cycles")
 PROMPTS = Path(os.environ.get("CYCLE_PROMPTS", ROOT / "brain" / "cycle"))
 REPO = os.environ.get("CYCLE_REPO", "tiny-terminal/brain")
 WORK = Path(os.environ.get("CYCLE_WORK", Path.home() / "work" / "brain"))
@@ -61,6 +81,18 @@ WORK = Path(os.environ.get("CYCLE_WORK", Path.home() / "work" / "brain"))
 AUDIT_MODEL = os.environ.get("CYCLE_AUDIT_MODEL", "claude-sonnet-5-5")
 SYNTH_MODEL = os.environ.get("CYCLE_SYNTH_MODEL", "claude-opus-5-5")
 IMPL_MODEL = os.environ.get("CYCLE_IMPL_MODEL", "claude-opus-5-5")
+RUNNERS = ("core", "claude")
+#: The tool-less agent the core runner asks (brain/agents/planner.toml).
+CORE_AGENT = os.environ.get("CYCLE_CORE_AGENT", "planner")
+#: A model for the core's turns (bin/ask --model); empty: the agent's own.
+CORE_MODEL = os.environ.get("CYCLE_CORE_MODEL", "")
+#: The core holds a prompt over 64 KiB unread (`input.oversized`); this
+#: leaves headroom for what bin/ask wraps it in (evolve.MAX_PROPOSER_PROMPT_BYTES).
+CORE_PROMPT_BYTES = 60 * 1024
+CORE_RETRY_SECS = int(os.environ.get("CYCLE_CORE_RETRY_SECS", "30"))
+SCREEN_REFUSAL = re.compile(r"prompt flagged for security review|prompt blocked by security policy", re.I)
+#: What each new evidence section of the plan's message is clipped to.
+CLIP = {"findings": 8000, "learnings": 6000, "tried_before": 8000}
 IMPL_MAX = int(os.environ.get("CYCLE_IMPL_MAX", "5"))
 IMPL_PARALLEL = int(os.environ.get("CYCLE_IMPL_PARALLEL", "2"))
 # How long a person has to claim an issue before my agents take it.
@@ -145,17 +177,167 @@ def claude_run(prompt: str, *, model: str, cwd: Path, tools: list[str] | None, m
     if out and out.returncode != 0:
         answer["error"] = (out.stderr or result.get("subtype") or "")[:300]
     with cost_log.open("a") as fh:
-        fh.write(json.dumps({"stage": stage, "model": model, **{k: answer[k] for k in
-                                                                 ("ok", "cost_usd", "turns", "seconds", "error")}})
+        fh.write(json.dumps({"stage": stage, "runner": "claude", "model": model,
+                             **{k: answer[k] for k in ("ok", "cost_usd", "turns", "seconds", "error")}})
                  + "\n")
     return answer
 
 
-def prompt_file(name: str, **values: str) -> str:
-    text = (PROMPTS / f"{name}.md").read_text()
+def runner_name() -> str:
+    """CYCLE_RUNNER: `core` (the default) or `claude`."""
+    name = (os.environ.get("CYCLE_RUNNER") or "core").strip().lower()
+    if name not in RUNNERS:
+        raise RuntimeError(f"CYCLE_RUNNER is one of {', '.join(RUNNERS)}, not {name!r}")
+    return name
+
+
+def model_run(prompt: str, **kw: Any) -> Json:
+    """One stage's turn on the runner CYCLE_RUNNER names. A turn with tools
+    runs on Claude Code whatever it says: the core runner is tool-less."""
+    if runner_name() == "claude" or kw.get("tools") is not None:
+        return claude_run(prompt, **kw)
+    return core_run(prompt, **kw)
+
+
+def ask_command() -> list[str]:
+    """How to run bin/ask: CYCLE_ASK; inside a container, the checkout's own;
+    on the host, inside the spine, where the core listens (its port is not
+    published to the host, so the host's bin/ask finds nothing at
+    state/core.url)."""
+    if os.environ.get("CYCLE_ASK", "").strip():
+        return shlex.split(os.environ["CYCLE_ASK"])
+    if Path("/.dockerenv").exists():
+        return [str(ROOT / "bin" / "ask")]
+    return ["docker", "compose", "-f", str(ROOT / "deploy" / "compose.yaml"), "exec", "-T", "spine", "bin/ask"]
+
+
+def core_cost(started: float, ended: float, agent: str) -> Json:
+    """What the core's cost ledger (state/openclaw/cost.jsonl) filed while
+    the turn ran. Rows under AGENT are this turn's own. With the model meter
+    on, every call is filed as `metered`, whoever made it: then the turn's
+    cost is unknown and `window_usd` is everything the box spent meanwhile,
+    an upper bound."""
+    path = STATE / "openclaw" / "cost.jsonl"
+    try:
+        with path.open("rb") as fh:
+            fh.seek(max(0, path.stat().st_size - 512 * 1024))
+            lines = fh.read().decode("utf-8", "ignore").splitlines()
+    except OSError:
+        return {}
+    own, other = [], []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and isinstance(row.get("ts"), (int, float)) \
+                and started * 1000 <= row["ts"] <= ended * 1000 + 5000:
+            (own if row.get("agent") == agent else other).append(row)
+    if own:
+        models = sorted({str(r["model"]) for r in own if r.get("model")})
+        return {"cost_usd": round(sum(r.get("costUsd") or 0 for r in own), 6), "model": ",".join(models) or None}
+    if other:
+        return {"window_usd": round(sum(r.get("costUsd") or 0 for r in other), 6), "window_calls": len(other)}
+    return {}
+
+
+def core_run(prompt: str, *, stage: str, cost_log: Path, timeout: int, tools: list[str] | None = None,
+             **_claude_only: Any) -> Json:
+    """One tool-less turn of CORE_AGENT on my core (bin/ask), on a thread of
+    its own, answered like claude_run: {ok, text, cost_usd, turns, seconds,
+    error}. A failed turn is asked once more, CORE_RETRY_SECS later, unless
+    the core's prompt screen held it (the same message would be held again).
+    A message over CORE_PROMPT_BYTES is never sent. The row in cost.jsonl
+    names the runner, the agent and the model."""
+    if tools is not None:
+        raise ValueError("the core runner is tool-less")
+    date = cost_log.parent.name
+    argv = [*ask_command(), "--agent", CORE_AGENT, "--thread", f"cycle-{stage}-{date}-{uuid.uuid4().hex[:6]}"]
+    if CORE_MODEL:
+        argv += ["--model", CORE_MODEL]
+    size = len(prompt.encode("utf-8"))
+    started = time.time()
+    text, error, tries = "", None, 0
+    if size > CORE_PROMPT_BYTES:
+        error = f"the message is {size} bytes, over the core's {CORE_PROMPT_BYTES}: not sent"
+    while error is None and tries < 2:
+        tries += 1
+        try:
+            done = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            error = "timeout"
+            break
+        except OSError as exc:
+            error = f"bin/ask could not start: {exc}"[:300]
+            break
+        if done.returncode == 0 and done.stdout.strip():
+            text = done.stdout.strip()
+            break
+        said = (done.stderr.strip() or "empty answer")[-300:]
+        if SCREEN_REFUSAL.search(done.stderr) or tries == 2:
+            error = said
+            break
+        say(f"{stage}: the core's turn failed ({said[-160:]}); asking once more")
+        time.sleep(CORE_RETRY_SECS)
+    ended = time.time()
+    cost = core_cost(started, ended, CORE_AGENT)
+    answer = {"ok": bool(text) and error is None, "text": text, "cost_usd": cost.get("cost_usd"), "turns": tries,
+              "seconds": round(ended - started), "error": error}
+    with cost_log.open("a") as fh:
+        fh.write(json.dumps({"stage": stage, "runner": "core", "agent": CORE_AGENT,
+                             "model": CORE_MODEL or cost.get("model") or "the agent's own",
+                             **{k: answer[k] for k in ("ok", "cost_usd", "turns", "seconds", "error")},
+                             "bytes": size, **{k: cost[k] for k in ("window_usd", "window_calls") if k in cost}})
+                 + "\n")
+    return answer
+
+
+_RUNNER_BLOCK = re.compile(r"<!-- runner:(\w+) -->\n?(.*?)<!-- /runner -->\n?", re.DOTALL)
+
+
+def prompt_file(name: str, runner: str | None = None, **values: str) -> str:
+    """brain/cycle/NAME.md with its {{placeholders}} filled. A block between
+    `<!-- runner:R -->` and `<!-- /runner -->` is kept only when RUNNER is R
+    (with no RUNNER, under CYCLE_RUNNER)."""
+    runner = runner or runner_name()
+    text = _RUNNER_BLOCK.sub(lambda m: m.group(2) if m.group(1) == runner else "", (PROMPTS / f"{name}.md").read_text())
     for key, value in values.items():
         text = text.replace("{{" + key + "}}", value)
     return text
+
+
+def clip_json(value: Any, limit: int) -> str:
+    """VALUE as JSON of at most LIMIT bytes, its longest lists cut first."""
+    return cycle_gather._fit(value, limit)
+
+
+def fit_inputs(values: dict[str, str], fixed: int, budget: int, keep: tuple[str, ...]) -> dict[str, str]:
+    """VALUES cut until FIXED plus their bytes is at most BUDGET: the largest
+    value not in KEEP loses a fifth at a time."""
+    values = dict(values)
+    size = lambda v: len(v.encode("utf-8"))  # noqa: E731
+    while fixed + sum(size(v) for v in values.values()) > budget:
+        cuttable = [k for k in values if k not in keep and size(values[k]) > 200]
+        if not cuttable:
+            break
+        k = max(cuttable, key=lambda k: size(values[k]))
+        raw = values[k].encode("utf-8")
+        values[k] = raw[: len(raw) * 4 // 5].decode("utf-8", "ignore") + " …(cut to fit)"
+    return values
+
+
+def directive_head(text: str, limit: int = 6000) -> str:
+    """DIRECTIVE.md up to the heading after `## The test`: what the tool-less
+    audit grades progress against (Claude Code's reads the whole file)."""
+    at = text.find("\n## The test")
+    end = text.find("\n## ", at + 1) if at >= 0 else -1
+    return (text[:end] if end > 0 else text)[:limit].strip()
+
+
+def unfence(text: str) -> str:
+    """A reply wrapped whole in one ``` fence, unwrapped."""
+    m = re.fullmatch(r"\s*```[a-zA-Z]*\n(.*)\n```\s*", text, re.DOTALL)
+    return m.group(1) if m else text
 
 
 def last_json(text: str) -> Any:
@@ -200,24 +382,45 @@ def stage_grade(day: Path, date: str, ctx: Json) -> None:
 
 
 def stage_audit(day: Path, date: str, ctx: Json) -> None:
-    prompt = prompt_file("audit", date=date, facts=str(day / "facts"), root=str(ROOT), repo=REPO,
-                         cycles=str(CYCLES))
-    answer = ctx["claude"](prompt, model=AUDIT_MODEL, cwd=ROOT, tools=AUDIT_TOOLS, max_turns=80, timeout=3600,
-                           cost_log=day / "cost.jsonl", stage="audit", budget_usd=15)
-    if not answer["text"].strip().startswith("#") or len(answer["text"]) < 500:
+    """Claude Code reads facts/ with its read-only tools. My core's turn has
+    none: facts/ is in its message, compacted to what the screen lets in."""
+    runner = ctx.get("runner") or runner_name()
+    values = {"date": date, "facts": str(day / "facts"), "root": str(ROOT), "repo": REPO, "cycles": str(CYCLES)}
+    if runner == "core":
+        values["directive"] = directive_head((ROOT / "DIRECTIVE.md").read_text())
+        fixed = len(prompt_file("audit", runner, **values, facts_inline="").encode("utf-8"))
+        facts = cycle_gather.compact(day / "facts", CORE_PROMPT_BYTES - fixed - 512)
+        prompt = prompt_file("audit", runner, **values, facts_inline=facts)
+        answer = ctx["claude"](prompt, model=AUDIT_MODEL, cwd=ROOT, tools=None, max_turns=2, timeout=1200,
+                               cost_log=day / "cost.jsonl", stage="audit")
+    else:
+        prompt = prompt_file("audit", runner, **values, facts_inline="")
+        answer = ctx["claude"](prompt, model=AUDIT_MODEL, cwd=ROOT, tools=AUDIT_TOOLS, max_turns=80, timeout=3600,
+                               cost_log=day / "cost.jsonl", stage="audit", budget_usd=15)
+    text = unfence(answer["text"]).strip()
+    if not text.startswith("#") or len(text) < 500:
         raise RuntimeError(f"the audit answered no report ({answer.get('error') or 'too short'})")
-    (day / "audit.md").write_text(answer["text"].strip() + "\n")
+    (day / "audit.md").write_text(text + "\n")
 
 
 def stage_synthesize(day: Path, date: str, ctx: Json) -> None:
+    runner = ctx.get("runner") or runner_name()
     open_issues = ctx["gh"](["issue", "list", "--repo", REPO, "--state", "open", "--label", "evolve:cycle",
                              "--limit", "100", "--json", "number,title,labels"])
-    prompt = prompt_file(
-        "synthesize", date=date, audit=(day / "audit.md").read_text(),
-        directive=(ROOT / "DIRECTIVE.md").read_text()[:12000],
-        frozen=(ROOT / "evals" / "frozen.txt").read_text()[:6000],
-        open_issues=open_issues.strip() or "[]",
-        last_cycle=json.dumps(read_json(day / "facts" / "last_cycle.json", {}), indent=1)[:12000])
+    facts = day / "facts"
+    values = {
+        "audit": (day / "audit.md").read_text(),
+        "directive": (ROOT / "DIRECTIVE.md").read_text()[:12000],
+        "frozen": (ROOT / "evals" / "frozen.txt").read_text()[:6000],
+        "open_issues": open_issues.strip() or "[]",
+        "last_cycle": json.dumps(read_json(facts / "last_cycle.json", {}), indent=1)[:12000],
+        **{name: clip_json(read_json(facts / f"{name}.json", {"missing": f"facts/{name}.json did not load"}), limit)
+           for name, limit in CLIP.items()},
+    }
+    if runner == "core":
+        fixed = len(prompt_file("synthesize", runner, date=date, **{k: "" for k in values}).encode("utf-8"))
+        values = fit_inputs(values, fixed, CORE_PROMPT_BYTES - 512, keep=("audit",))
+    prompt = prompt_file("synthesize", runner, date=date, **values)
     answer = ctx["claude"](prompt, model=SYNTH_MODEL, cwd=day, tools=None, max_turns=2, timeout=900,
                            cost_log=day / "cost.jsonl", stage="synthesize", budget_usd=10)
     plan = last_json(answer["text"])
@@ -354,7 +557,20 @@ def implement_one(issue: Json, day: Path, ctx: Json) -> Json:
     return {"issue": n, "outcome": "no_pr", "why": answer["text"][-600:], "cost_usd": answer.get("cost_usd")}
 
 
+def implementing() -> bool:
+    """CYCLE_IMPLEMENT=1 turns the implement stage on. Off by default since
+    2026-12-03: my mind is the builder now, and picks up what the cycle files
+    like anyone else."""
+    return os.environ.get("CYCLE_IMPLEMENT", "0").strip() == "1"
+
+
 def stage_implement(day: Path, date: str, ctx: Json) -> None:
+    if not implementing():
+        write_json(day / ("implemented.dry.json" if ctx["dry_run"] else "implemented.json"),
+                   {"cycle": date, "off": "CYCLE_IMPLEMENT is not 1: my mind builds what the cycle files",
+                    "dry_run": ctx["dry_run"]})
+        say("implement: off (CYCLE_IMPLEMENT=1 turns it on)")
+        return
     gh = ctx["gh"]
     me = os.environ.get("GITHUB_USER", "tiny-terminal")
     issues = json.loads(gh(["issue", "list", "--repo", REPO, "--state", "open", "--label", "evolve:cycle",
@@ -392,13 +608,14 @@ STAGE_FNS = {"gather": stage_gather, "grade": stage_grade, "audit": stage_audit,
 
 # --- the run --------------------------------------------------------------------
 
-def run(date: str, only: str | None = None, dry_run: bool = False, claude: Claude = claude_run,
+def run(date: str, only: str | None = None, dry_run: bool = False, claude: Claude = model_run,
         gh: Callable[[list[str]], str] = cycle_file.gh_cli, now: float | None = None) -> Json:
     if (CYCLES / "STOP").exists():
         return {"ok": True, "skipped": "state/cycles/STOP is present"}
     day = CYCLES / date
     day.mkdir(parents=True, exist_ok=True)
-    ctx = {"claude": claude, "gh": gh, "dry_run": dry_run, "now": time.time() if now is None else now, "date": date}
+    ctx = {"claude": claude, "gh": gh, "dry_run": dry_run, "now": time.time() if now is None else now, "date": date,
+           "runner": runner_name()}
     done = []
     for stage in STAGES:
         if only and stage != only:

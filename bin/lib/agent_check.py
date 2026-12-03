@@ -42,11 +42,13 @@ import sys
 import tomllib
 from pathlib import Path
 
-NO_TOOLS = ("teeny", "act", "judge", "reviewer", "querier", "teeny-mentions", "teeny-mail", "teeny-dm", "writer", "editor", "x-reply")
+NO_TOOLS = ("teeny", "act", "judge", "reviewer", "querier", "planner", "teeny-mentions", "teeny-mail", "teeny-dm", "writer",
+            "editor", "x-reply")
 #: The tool-less agents that must also load no memory and no identity: they
 #: are not Teeny, and are shown only what their message carries (the
-#: querier's queries leave the box; the studio's editor judges drafts blind).
-MEMORYLESS = ("judge", "reviewer", "querier", "editor")
+#: querier's queries leave the box; the studio's editor judges drafts blind;
+#: the cycle's planner reads only the facts bin/cycle gathered).
+MEMORYLESS = ("judge", "reviewer", "querier", "planner", "editor")
 #: A drafting agent's turn is one model call: with no tools it cannot loop.
 #: But the vendored harness pauses a session turn when it reaches
 #: max_iterations even after a final answer (the CapPauser in

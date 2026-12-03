@@ -94,7 +94,10 @@ def boards(value: str | None = None) -> list[str]:
     DEFAULT_BOARDS. A board outside SAFE_BOARDS in CHAN_BOARDS is skipped;
     one named in VALUE is an error."""
     if value:
-        return list(dict.fromkeys(board(v) for v in value.split(",") if v.strip()))
+        names = list(dict.fromkeys(board(v) for v in value.split(",") if v.strip()))
+        if not names:
+            raise hand.HandError('"BOARDS" must name a board Teeny reads, like x or lit')
+        return names
     configured = hand.setting("CHAN_BOARDS")
     if configured:
         names = [n.strip().strip("/").lower() for n in configured.split(",")]
