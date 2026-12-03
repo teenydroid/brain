@@ -52,7 +52,9 @@ DEFAULT_LINK_ALLOWLIST: tuple[str, ...] = (
     "www.moltbook.com",
     "agentmail.to",
     "solscan.io",
-    # Teeny's own site on GitHub Pages (web/, published to
+    # Teeny's own site (web/).
+    "tinyterminal.wiki",
+    # Its former home on GitHub Pages (web/, published to
     # teenydroid/teenydroid.github.io). The exact host only: never all of
     # github.io, where anybody can have a site.
     "teenydroid.github.io",

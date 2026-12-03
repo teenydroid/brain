@@ -8,7 +8,7 @@ at `/srv/teeny`:
 | `spine` | `teeny-spine` serving over the checkout. The core, its cron and every job. | none; reach it with `exec` |
 | `cortexdb` | Teeny's long-term memory (CortexDB v0.10.4, models on Surplus Intelligence: `glm-5.3-flash` for writing memories, `gpt-6-luna` for recall, embeddings `venice-embed-1`). Its store is the `cortexdb-data` volume. Keys in `secrets/cortex.env` (`deploy/cortex.env.example`); the spine runs in its network namespace and finds it at `CORTEX_API_URL=http://127.0.0.1:3141` (`secrets/spine.env`); CortexDB binds loopback only. | none; compose network only |
 | `xhook` | `bin/x-webhook`: X's webhook, which queues mentions, replies and quotes into `state/hands.db`. Same image as the spine. On the `edge` network only. | `127.0.0.1:3110` |
-| `web` | teeny.enamakel.com's old landing page, now nginx answering the bare root with a 301 to https://teenydroid.github.io and any other path with a 404 (`web-redirect.conf`). The site itself is on GitHub Pages (`web/`, built and published by teenydroid/teenydroid.github.io's build.yml). | `127.0.0.1:3120` |
+| `web` | teeny.enamakel.com's redirect: nginx sending every path to https://tinyterminal.wiki (`web-redirect.conf`). The site itself (`web/`) is served from `~/tinyterminal.wiki`, a compose project of its own. | `127.0.0.1:3120` |
 | `tunnel` | The Cloudflare Tunnel for X's webhook, on Teeny's own Cloudflare account (`cloudflared/config.yml`). No public hostname: the Worker `teeny-xhook` (`cloudflared/worker.js`) forwards `/api/webhooks/x` to `xhook` through it by a Workers VPC service. Dials out; on the `edge` network with `xhook` only. Behind the `tunnel` profile. | none; dials out |
 | `reel` | Clips with voice and captions, and songs, for `hands/reel`: MoneyPrinterTurbo (`vendor/moneyprinter`, a release tag) behind `deploy/reel/serve.py`. Behind the `reel` profile. | none; compose network only (`http://reel:8080`) |
 | `memegen` | Known meme templates for `hands/meme template`: memegen (`vendor/memegen`, a pinned commit) built by its own `Containerfile`, run as `deploy/memegen/front.py`. Behind the `memegen` profile. | none; compose network only (`http://memegen:5000`) |
@@ -29,16 +29,15 @@ spine, cortexdb and the Gateway are out of its reach
 X, browsers ──► Cloudflare ──► host nginx: teeny.enamakel.com (nginx/teeny.enamakel.com.conf)
                                  ├── = /api/webhooks/x ──► 127.0.0.1:3110 ──► xhook
                                  └── everything else  ──► 127.0.0.1:3120 ──► web
-                                                            = / ──► 301 https://teenydroid.github.io/
-                                                            else ──► 404
+                                                            all ──► 301 https://tinyterminal.wiki/
 
 X ──► Worker teeny-xhook.teenydroid.workers.dev (Teeny's account, cloudflared/worker.js)
         ├── = /api/webhooks/x ──► VPC service ──► tunnel (cloudflared, dials out)
         │                                           ── network `edge` ──► xhook 10.231.42.10:3110
         └── everything else  ──► 404
 
-browsers ──► GitHub Pages: https://teenydroid.github.io (teenydroid/teenydroid.github.io)
-              built from web/ by its own workflow every 15 min, data/*.json too
+browsers ──► Cloudflare ──► host nginx: tinyterminal.wiki ──► 127.0.0.1:3150
+              built by hand from web/
 
 compose project teeny-spine
   cortexdb's network namespace, shared by two services
@@ -46,7 +45,7 @@ compose project teeny-spine
   │ no published port: reach the spine with docker compose exec
   │ cortexdb reads secrets/cortex.env; models on api.surplusintelligence.ai
   xhook  ──► queues mentions, replies and quotes into state/hands.db
-  web    ──► nginx: the root's 301 to GitHub Pages; mounts web-redirect.conf alone
+  web    ──► nginx: the redirect to tinyterminal.wiki; mounts web-redirect.conf alone
   tunnel ──► cloudflared; mounts cloudflared/config.yml and secrets/cloudflared/creds.json
 
 the checkout, mounted at /srv/teeny in spine and xhook
@@ -69,7 +68,7 @@ the checkout, mounted at /srv/teeny in spine and xhook
 | `ingest.Dockerfile`, `ingest/` | The `ingest` service: `serve.py`, `policy.py` (the URL allowlist) and `shots.py` (the cuts). |
 | `nginx/` | The host's vhosts: `teeny.enamakel.com.conf` (the webhook, and the old address's root redirect) and `sites.teeny.enamakel.com.conf` (static sites published by `hands/deploy`, and `x402.`). |
 | `cloudflared/` | The webhook tunnel (`config.yml`), the Worker in front of it (`worker.js`) and the script that uploads the Worker (`deploy.sh`). |
-| `web-redirect.conf` | The `web` service's nginx config: the old address's root, a 301 to https://teenydroid.github.io. |
+| `web-redirect.conf` | The `web` service's nginx config: a 301 from every path to https://tinyterminal.wiki. |
 | `tell.sh` | Tells Teeny something from the host and has it act now. |
 | `langfuse/` | The private Langfuse that traces every Gateway turn: the collector's config, `init.sh` (mints its secrets) and its README. |
 
