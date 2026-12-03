@@ -117,6 +117,16 @@ class ChartTest(unittest.TestCase):
             candles.fetch("tiny", 7)
         self.assertEqual(candles.rows("tiny", 7), [])
 
+    def test_an_empty_answer_is_an_error_and_keeps_the_stored_window(self) -> None:
+        # An empty list (or an empty body, read as one) is a bad answer,
+        # not a window of no candles: it must not delete what is stored.
+        candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+        self.fake.rows = []
+        with self.assertRaises(hand.HandError):
+            candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+
     def test_render_draws_a_real_png_of_the_stored_candles(self) -> None:
         candles.fetch("tiny", 7)
         out = render.render(candles.rows("tiny", 7), render.path_for("tiny", 7))
