@@ -71,19 +71,25 @@ def _text(text):
 
 
 def _strip_comment(text):
-    out, quote = [], None
+    # A '#' starts a comment only after whitespace (or at the line's start),
+    # and a quote only opens a quoted scalar at a scalar's start: the
+    # apostrophe in "don't" must not swallow the comment after it, and
+    # "issue#1" is text, not a comment.
+    out, quote, prev = [], None, ""
     for ch in text:
         if quote:
             out.append(ch)
             if ch == quote:
                 quote = None
-        elif ch in "\"'":
+        elif ch in "\"'" and prev in ("", ":", "[", ",", "-", "'", '"'):
             quote = ch
             out.append(ch)
-        elif ch == "#":
+        elif ch == "#" and (not out or out[-1] in " \t"):
             break
         else:
             out.append(ch)
+    if ch not in " \t":
+            prev = ch
     return "".join(out).rstrip()
 
 
