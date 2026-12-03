@@ -198,6 +198,12 @@ class DripsplanTest(unittest.TestCase):
         self.assertIn("0x1234", joined)
         self.assertIn("sum is 110", joined)
 
+    def test_a_slug_github_cannot_have_is_refused(self):
+        for entry in ("../..", "./.", "a/..", "-/-", "üser/repo"):
+            with self.assertRaises(config.ConfigError) as ctx:
+                config.validate({"entries": [entry], "weights": [100]})
+            self.assertIn("not a repo slug", "\n".join(ctx.exception.issues))
+
     def test_entries_over_200_are_refused(self):
         doc = {"entries": [f"o{i}/r{i}" for i in range(201)],
                "weights": [1] * 200}
