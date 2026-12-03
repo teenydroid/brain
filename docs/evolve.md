@@ -71,7 +71,7 @@ How each stage works:
   never hands one twice (an ask whose note was never written gets its note,
   never a second ask). A frozen issue is handed over too, draft-only: my
   mind's `teeny pr` sends it to a person as a draft (below, the frozen
-  route), and a person merges it. A dry run lists what it would hand over and
+  route), and a person merges it. A dry run lists what it would hand over, and
   writes nothing, not even the ledger. `CYCLE_TO_MIND=0` turns it off.
 
   My mind takes cycle asks first, at most one a wake (`brain/agents/mind.md`),
