@@ -34,7 +34,11 @@ is not a plain file of the tree's own (a link, wherever it points, a nested
 repository, a hard link, a file over 2 MB, or bytes that differ from what
 git staged, read here without following a link); a frozen path, the list
 read from origin/main (selfclone's frozen check); a one-off Moltbook write added
-to a playbook (`playbook_dispatch`: it is a dispatch, state not a line); anything the secret scan
+to a playbook (`playbook_dispatch`: it is a dispatch, state not a line); bin/evolve's gate
+rules (`_gate`, 2026-12-03): brain/SOUL.md and brain/CONTEXT.md changed together
+(`soul_and_context`), a change over MAX_CHANGE_PCT of the tracked lines
+(`repo_share`), a new hand without its tests, a caller in brain/ and a docs
+mention (`new_hand`); anything the secret scan
 finds (gitpush.scan_branch); and, for a new pull request from a copy behind
 origin/main, a file main changed since the copy was taken (`stale`: sending
 it would undo what was merged; 2026-11-24, #546).
@@ -664,6 +668,98 @@ def _within_limits(base: str, head: str, files: list[str]) -> None:
         raise hand.Refused(f"the change is {lines} lines; the most is {MAX_LINES}", rule="too_big")
 
 
+#: The share of the repository's tracked lines one pull request may change
+#: (bin/lib/evolve.py DEFAULT_MAX_CHANGE_PCT, the cap a generation's gate holds).
+MAX_CHANGE_PCT = 5.0
+#: The two pages a pull request changes one at a time (evolve.SOUL_CONTEXT).
+SOUL_CONTEXT = ("brain/SOUL.md", "brain/CONTEXT.md")
+_TRACKED: dict[str, int] = {}
+
+
+def new_hand(path: str) -> str | None:
+    """The hand PATH is the entry point of: `hands/<name>`, a file with no
+    suffix beside lib/ and tests/ (evolve's `_hand_name`, entry points only)."""
+    parts = path.split("/")
+    if len(parts) == 2 and parts[0] == "hands" and parts[1] not in ("lib", "tests") and "." not in parts[1]:
+        return parts[1]
+    return None
+
+
+def _test_hand(path: str) -> str | None:
+    """The hand whose tests PATH is: hands/tests/test_<name>.py or
+    hands/tests/<name>/... (evolve's `_test_hand`)."""
+    parts = path.split("/")
+    if parts[:2] != ["hands", "tests"] or len(parts) < 3:
+        return None
+    if len(parts) == 3:
+        found = re.fullmatch(r"test_(\w+)\.py", parts[2])
+        return found.group(1) if found else None
+    return parts[2]
+
+
+def _exists_at(commit: str, path: str) -> bool:
+    return bool(_bare("ls-tree", "--name-only", commit, "--", path, check=False).stdout.strip())
+
+
+def _tracked_lines(base: str) -> int:
+    """Every text line git tracks at BASE (binary files count nothing), as
+    evolve's `tracked_lines` counts them; once per commit."""
+    sha = _rev(base) or base
+    if sha not in _TRACKED:
+        empty = _bare("hash-object", "-t", "tree", "/dev/null").stdout.decode().strip()
+        rows = _bare("diff", "--numstat", "--no-renames", empty, sha, "--").stdout.decode("utf-8", "replace")
+        _TRACKED[sha] = sum(int(r.split("\t", 1)[0]) for r in rows.splitlines() if r.split("\t", 1)[0].isdigit())
+    return _TRACKED[sha]
+
+
+def _gate(base: str, head: str, files: list[str]) -> None:
+    """The rules bin/evolve's gate holds a generation to, held to a pull
+    request of the mind's too (the whole of it, on an update):
+    `soul_and_context`, SOUL.md and CONTEXT.md are not changed together;
+    `repo_share`, it changes at most MAX_CHANGE_PCT of the tracked lines;
+    `new_hand`, a new hand comes with its tests, a caller in brain/ and a
+    mention in docs/."""
+    both = [p for p in SOUL_CONTEXT if p in files]
+    if len(both) == len(SOUL_CONTEXT):
+        raise hand.Refused("it changes brain/SOUL.md and brain/CONTEXT.md together: one of the two a pull request, "
+                           "so each change to who you are is read on its own", rule="soul_and_context", paths=both)
+    lines = 0
+    for row in _bare("diff", "--numstat", "--no-renames", base, head).stdout.decode("utf-8", "replace").splitlines():
+        added, deleted = row.split("\t")[:2]
+        lines += sum(int(n) for n in (added, deleted) if n.isdigit())
+    tracked = _tracked_lines(base)
+    cap = max(1, int(tracked * MAX_CHANGE_PCT / 100))
+    if lines > cap:
+        raise hand.Refused(f"the change is {lines} lines, over {MAX_CHANGE_PCT:g}% of the {tracked} lines the "
+                           f"repository tracks ({cap}): split it into smaller pull requests", rule="repo_share")
+    status = _bare("diff", "--name-status", "-z", "--no-renames", base, head).stdout.decode("utf-8", "replace")
+    fields = status.split("\0")
+    added = [fields[i + 1] for i in range(0, len(fields) - 1, 2) if fields[i][:1] == "A"]
+    hands = sorted({n for p in added if (n := new_hand(p)) and not any(
+        _exists_at(base, q) for q in (f"hands/{n}", f"hands/lib/teeny_hands/{n}", f"hands/lib/teeny_hands/{n}.py"))})
+    if not hands:
+        return
+    patch = _bare("diff", "--no-renames", "-U0", base, head, "--", "brain", "docs", check=False)
+    lines_in = gitpush._added_lines(patch.stdout.decode("utf-8", "replace"))
+    tested = {t for p in files if (t := _test_hand(p))}
+    missing = []
+    for name in hands:
+        named = re.compile(rf"(?<![\w-])(?:hands/{re.escape(name)}|hand:{re.escape(name)})(?![\w-])")
+        mention = re.compile(rf"(?<![\w-])(?:hands/{re.escape(name)}|`{re.escape(name)}`)(?![\w-])")
+        lacks = [what for what, ok in (
+            (f"tests (hands/tests/test_{name}.py or hands/tests/{name}/)", name in tested),
+            (f"a caller (a playbook, job or prompt in brain/ that runs hands/{name})",
+             any(named.search(text) for path, text in lines_in.items() if path.startswith("brain/"))),
+            (f"a docs mention (an added line in docs/ naming hands/{name}, such as its section in docs/hands.md)",
+             any(mention.search(text) for path, text in lines_in.items() if path.startswith("docs/"))),
+        ) if not ok]
+        if lacks:
+            missing.append(f"hands/{name} needs " + ", ".join(lacks))
+    if missing:
+        raise hand.Refused("a new hand comes with its tests, a caller and its docs in the same pull request: "
+                           + "; ".join(missing), rule="new_hand", hands=hands)
+
+
 #: Files that are Moltbook code without saying so in their path.
 MOLTBOOK_TOOLS = ("home/tools/thread-walk/",)
 #: Where a path that says moltbook is wording (playbooks, skills, the peers
@@ -818,18 +914,26 @@ def _guarded(fields: Json, branch: str) -> Json:
         raise hand.Refused(f"the guard {verb} the {field}: {why}", **exc.detail) from None
 
 
-def _check_branch(branch: str, frozen_ok: bool = False) -> None:
-    """The frozen-path check and the secret scan on BRANCH against
-    origin/main, as a self job's ship runs them; the list read as of
-    origin/main, so the change cannot loosen what it is checked against.
+def _check_branch(branch: str, frozen_ok: bool = False, gate: bool = False) -> None:
+    """The frozen-path check, bin/evolve's gate rules (`_gate`) and the
+    secret scan on BRANCH against origin/main, as a self job's ship runs
+    them; the list read as of origin/main, so the change cannot loosen what
+    it is checked against.
     FROZEN_OK (the frozen route's draft only) lets frozen paths through,
-    never the fence."""
+    never the fence. GATE (the mind's own pull requests; not the
+    babysitter's pushes, sitterclone) adds the gate rules."""
     hits = _hits(f"refs/heads/{branch}")
     if hits and not frozen_ok:
         raise _frozen_refusal(_named_hits(hits))
     fence = _fence_hits([hit.path for hit in hits])
     if fence:
         raise _fence_refusal(fence)
+    if gate:
+        # The whole pull request, from where it leaves main (a new one's
+        # copy, an update's merge base): bin/evolve's gate rules.
+        ref = f"refs/heads/{branch}"
+        since = _bare("merge-base", ORIGIN_BASE, ref).stdout.decode().strip()
+        _gate(since, ref, _changed(since, ref))
     findings = gitpush.scan_branch(gitdir(), ORIGIN_BASE, branch)
     if findings:
         named = ", ".join(f"{f['path']} ({f['rule']})" for f in findings)
@@ -941,7 +1045,7 @@ def ship(slug: Any, title: Any, body: Any, gh: Any = None, allow: Allow | None =
         pushed: Json = {}
         kept: list[str] = []
         try:
-            _check_branch(branch, frozen_ok=bool(frozen))
+            _check_branch(branch, frozen_ok=bool(frozen), gate=True)
             if gh is None and not hand.dry_run():
                 gh = GitHubApi.from_settings()
             pushed = actions.push_branch(gitdir(), full, branch, ORIGIN_BASE, gh=gh)
@@ -1072,7 +1176,7 @@ def _update(branch: str, title: str | None, body: str | None, origin: str, gh: A
     refresh_failed: str | None = None
     kept: list[str] = []
     try:
-        _check_branch(branch)
+        _check_branch(branch, gate=True)
         pushed = actions.push_branch(gitdir(), full, branch, ORIGIN_BASE, gh=gh, expect=remote)
         if given:
             try:

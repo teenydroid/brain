@@ -866,10 +866,10 @@ def pr(body: Json, entry: Json) -> Json:
         if kind == "update":
             checked["day"] = _update_allowance(number, updates)
 
-    asked = _asked(body.get("request"), body.get("pr"))
     text = body.get("body")
+    asked = _asked(_named_ask(body.get("request"), text), body.get("pr"))
     if asked is not None and isinstance(text, str):
-        text = text.rstrip() + "\n\n" + ASK_LINE.format(id=asked)
+        text = _closes(asked, text).rstrip() + "\n\n" + ASK_LINE.format(id=asked)
     try:
         out = mindclone.ship(body.get("branch"), body.get("title"), text, allow=allow, pr=body.get("pr"))
     except hand.Refused as exc:
@@ -888,6 +888,43 @@ def pr(body: Json, entry: Json) -> Json:
             _count_pr(frozen=bool(out.get("frozen")))
         out["request"] = _in_pr(asked, out, body)
     return {"status": "ok", **out}
+
+
+#: An ask named in a pull request's body (`request: R`, as its inbox note's
+#: header has it), when the call names none in "request".
+BODY_ASK = re.compile(r"^request: ([1-9][0-9]{0,17})[ \t]*$", re.M)
+#: The words that close an issue when the pull request merges (GitHub's).
+CLOSES = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):? #{issue}(?![0-9])"
+
+
+def _named_ask(value: Any, text: Any) -> Any:
+    """The ask the call names ("request"), or else the one its body names
+    on a `request: R` line: the mind ships a cycle ask with that line, and
+    either way the babysitter hears the merge from the ledger. Two different
+    asks named are refused."""
+    found = sorted({int(m) for m in BODY_ASK.findall(text)}) if isinstance(text, str) else []
+    if len(found) > 1:
+        raise Refused("the body names more than one ask on a `request:` line: one pull request answers one ask")
+    if value is None:
+        return found[0] if found else None
+    if found and value != found[0]:
+        raise Refused(f'"request" is {value} but the body says request: {found[0]}: name the same ask')
+    return value
+
+
+def _closes(asked: int, text: str) -> str:
+    """TEXT, with `Closes #N` added when ASKED is a cycle issue's ask
+    (`cycle:<N>`, bin/lib/cycle_file.py) and the body does not close it."""
+    try:
+        got = requests.get(asked)["request"]
+    except (hand.Refused, hand.HandError, OSError, sqlite3.Error):
+        return text
+    head, _, issue = str(got.get("source_id") or "").partition(":")
+    if got.get("source") != requests.CYCLE or head != requests.CYCLE or not issue.isdigit():
+        return text
+    if re.search(CLOSES.format(issue=issue), text, re.I):
+        return text
+    return text.rstrip() + f"\n\nCloses #{issue}"
 
 
 def _asked(value: Any, pr: Any = None) -> int | None:

@@ -41,7 +41,7 @@ few things, and file them in the open, where anyone can help.
 | grade | code (`bin/lib/cycle_check.py`) | `facts/grades.json`: each pull request that closed a cycle issue, on that issue's metric: worked, no-effect, hurt or too-early. One that hurt its own goal is undone, as the hourly check undoes one (below) |
 | audit | my core's tool-less `planner` agent, one turn, with a compact rendering of `facts/` in its message (`brain/cycle/audit.md`). With `CYCLE_RUNNER=claude`: Claude Code (Sonnet), read-only tools, up to 80 turns | `audit.md`: what happened, the last cycle's scorecard, progress, ranked gaps, baselines. **Private: nothing in it is ever published.** Its text does go to the hosted model that reads it next, like every other model call of mine |
 | synthesize | the `planner` again, one tool-less turn (`brain/cycle/synthesize.md`). With `CYCLE_RUNNER=claude`: Claude Code (Opus), no tools, 1–2 turns | `plan.json`: 4–5 items, each with a problem, a change, files, acceptance tests and a metric (baseline, target, by when) |
-| file | code (`bin/lib/cycle_file.py`) | `filed.json`: one open issue per item on tiny-terminal/brain, a tracking issue (pinned), a `cycle-<date>` milestone |
+| file | code (`bin/lib/cycle_file.py`) | `filed.json`: one open issue per item on tiny-terminal/brain, a tracking issue (pinned), a `cycle-<date>` milestone, and each issue handed to my mind as an ask (`handed`: `{issue, ask}`) |
 | implement | off unless `CYCLE_IMPLEMENT=1`: my mind is the builder now. On, Claude Code (Opus), one worktree per issue, 2 at a time (`brain/cycle/implement.md`) | `implemented.json`: a pull request from `teeny/evo-<n>-<slug>` for each earlier issue nobody claimed (off: a line saying so) |
 
 How each stage works:
@@ -94,6 +94,28 @@ How each stage works:
   without a pull request. Outside pull requests go through the babysitter's
   stranger tier, where a maintainer approves. Mine merge on green
   (`BABYSIT_SELF_MERGE_ALL`).
+- **To my mind (since 2026-12-03).** The cycle decides, my mind builds, the
+  babysitter merges. Every issue the file stage files is handed to my mind
+  (`cycle_file.hand_over`), through the same layers a want takes: the guard
+  (run in the spine, where its judge reaches the core), an ask in the one
+  ledger (`teeny_hands.requests`, source `cycle`, id `cycle:<issue>`), and a
+  note in its inbox, `notes/inbox/cycle-<issue>.md`. The note's header names
+  the ask (`request: R`) and the issue; its body is the problem, the change,
+  the files, the acceptance tests, the metric (baseline, target, by when) and
+  "close it with `Closes #N`". `filed.json` records `{issue, ask}` under
+  `handed`. The ledger decides whether an issue was handed over, so a rerun
+  never hands one twice (an ask whose note was never written gets its note,
+  never a second ask). A frozen issue is handed over too, draft-only: my
+  mind's `teeny pr` sends it to a person as a draft (below, the frozen
+  route), and a person merges it. A dry run lists what it would hand over, and
+  writes nothing, not even the ledger. `CYCLE_TO_MIND=0` turns it off.
+
+  My mind takes cycle asks first, at most one a wake (`brain/agents/mind.md`),
+  and ships one with `bin/teeny pr`, its body saying `Closes #N` and
+  `request: R`. The broker reads the ask from that line (or `"request"`), adds
+  `Closes #N` if the body lacks it, and marks the ask `in_pr`; the babysitter
+  records `merged` with the pull request's number when it merges, or `closed`
+  when it closes unmerged, and my mind hears it as its own outcome.
 - **Privacy.** The audit reads my private state, and the repository is
   public. So `cycle_file.private()` refuses a whole item if it carries any of:
   - an email, a wallet address or a token;
