@@ -531,12 +531,14 @@ class AuditTest(StoryScratch):
 
     def test_a_beat_whose_ref_does_not_resolve_is_flagged(self):
         store.beat({**BEAT, "refs": ["wallet_payments:1", "evolve:g3c1", "wallet_payments:77", "evolve:g9c9",
-                                     "file:../secrets/teeny.env", "made-up", "gh:someone/tool#4"]})
+                                     "file:../secrets/teeny.env", "made-up", "gh:banana", "gh:someone/tool", "gh:someone/tool#4"]})
         got = audit.audit()
         rent = next(s for s in got["storylines"] if s["key"] == "rent")
         flagged = {u["ref"]: u["why"] for u in rent["unsourced"]}
-        self.assertEqual(set(flagged), {"wallet_payments:77", "evolve:g9c9", "file:../secrets/teeny.env", "made-up"})
+        self.assertEqual(set(flagged), {"wallet_payments:77", "evolve:g9c9", "file:../secrets/teeny.env", "made-up", "gh:banana", "gh:someone/tool"})
         self.assertEqual(flagged["file:../secrets/teeny.env"], "outside the checkout")
+        self.assertEqual(flagged["gh:banana"], "a gh ref is gh:<owner/repo>#<n>")
+        self.assertEqual(flagged["gh:someone/tool"], "a gh ref is gh:<owner/repo>#<n>")
         self.assertEqual([u["ref"] for u in got["unchecked"]], ["gh:someone/tool#4"])
         self.assertFalse(got["clean"])
         self.assertFalse(got["model_checked"])

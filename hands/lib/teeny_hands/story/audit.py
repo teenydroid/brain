@@ -21,6 +21,7 @@ false.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,9 @@ from ..lore import events as lore
 from . import store
 
 Json = dict[str, Any]
+
+#: A GitHub ref's form: gh:<owner/repo>#<n>, n a positive issue/PR number.
+GH_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.{1,2}#)[A-Za-z0-9._-]{1,100}#[0-9]*[1-9][0-9]*")
 
 #: The ledger tables a ref may name, each with the column its key is.
 TABLES = {
@@ -70,7 +74,7 @@ class Resolver:
         if not sep or not key:
             return "not a source ref"
         if kind == "gh":
-            return "unchecked"
+            return "unchecked" if GH_REF.fullmatch(key) else "a gh ref is gh:<owner/repo>#<n>"
         if kind == "evolve":
             if self._archive is None:
                 self._archive = lore.archive()
