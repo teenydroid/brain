@@ -126,6 +126,29 @@ class DripsplanTest(unittest.TestCase):
         self.assertEqual(strip("note: {'a #b': 1} # gone"),
                          "note: {'a #b': 1}")
 
+    def test_a_quoted_scalar_right_after_the_colon_keeps_its_hash(self):
+        # Thanks to #860 for these: the key's own colon may be followed
+        # directly by a quote. A single quote opens only if it closes on
+        # the line, so an apostrophe stays text.
+        strip = config._strip_comment
+        self.assertEqual(strip("note:'x # y' # gone"), "note:'x # y'")
+        self.assertEqual(strip('note:"x # y" # gone'), 'note:"x # y"')
+        self.assertEqual(strip("note:don't stop # gone"), "note:don't stop")
+        self.assertEqual(strip("note:'tis don't # gone"), "note:'tis don't")
+        self.assertEqual(strip("note:'a b # gone"), "note:'a b")
+        got = config.validate(config.read_text(
+            "note:'x # y' # gone\nentries: [a/b]\nweights: [100]\n"))
+        self.assertEqual(got["note"], "x # y")
+
+    def test_a_long_line_of_quotes_is_read_in_linear_time(self):
+        import time
+        strip = config._strip_comment
+        for line in ("x:'a " * 20000, "k: " + "a:'b " * 20000,
+                     "k:'a'" * 20000, "{'" * 20000):
+            start = time.monotonic()
+            strip(line)
+            self.assertLess(time.monotonic() - start, 1.0)
+
     def test_json_config_reads_and_validates(self):
         path = self.write("good.json", GOOD_JSON)
         got = config.validate(config.read(path), path)
