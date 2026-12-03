@@ -19,6 +19,16 @@ is read from secrets/teeny.env (the operator's), never the environment.
                       rollback watch change with it (actions.py, deploy.py,
                       rollback.py; the operator's decision of 2026-11-22);
                       default off
+  BABYSIT_DEPLOY_ALL  1 (the default), with BABYSIT_SELF_MERGE, deploys every
+                      merge to main, not only the babysitter's own: a
+                      person's, an agent's or a contributor's, once its pull
+                      request's required checks were green (deploy.follow);
+                      0 leaves those to `deploy_behind` and a person, as
+                      before 2026-12-03
+  BABYSIT_EVAL_AFFECTED  1 measures a self-change on the required checks
+                      that touches brain/ before it merges: the tasks
+                      `bin/eval affected` names, held-out ones included, and
+                      a regression holds it (evalgate.py); default off
   BABYSIT_SITTER      0 turns the babysitter's agent off (sitter.py; on while
                       BABYSIT_SELF_MERGE_ALL is, the operator's decision of
                       2026-11-24). Off, a self-change merges as it did before
@@ -175,6 +185,19 @@ JAILED_PATHS = ("brain/**", "docs/**", "home/**")
 
 def outside_the_jail(path: str) -> bool:
     return not any(_match(path, pattern) for pattern in JAILED_PATHS)
+
+
+def deploy_all_on() -> bool:
+    """BABYSIT_DEPLOY_ALL (default on, with BABYSIT_SELF_MERGE): every merge
+    to main deploys, a person's, an agent's or a contributor's, not only
+    the babysitter's own (deploy.follow)."""
+    return self_merge_on() and hand.flag("BABYSIT_DEPLOY_ALL", True)
+
+
+def eval_affected_on() -> bool:
+    """BABYSIT_EVAL_AFFECTED (default off): a self-merge candidate whose
+    diff reaches an eval task is measured before it merges (evalgate.py)."""
+    return hand.flag("BABYSIT_EVAL_AFFECTED", False)
 
 
 def self_merge_all_on() -> bool:

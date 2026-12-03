@@ -19,12 +19,16 @@ rules, DRY_RUN, GitHub, and the ledger (`babysit_actions`).
           With BABYSIT_SELF_MERGE_ALL (every teeny/ pull request of Teeny's
           merging on green CI), the caps are BABYSIT_MERGES_PER_DAY and
           BABYSIT_SELF_MERGES_PER_DAY at 12 each by default, 48 at most.
+          With BABYSIT_EVAL_AFFECTED, a self-change whose targeted eval
+          regressed is labelled babysit:eval-regressed (`hold_regressed`,
+          evalgate.py); its audit is already failing, so nothing merges it.
   sweep   with BABYSIT_SELF_MERGE_ALL, first the last deploy judged
           (rollback.py) and the report of the babysitter's agent carried out
           (sitter.collect); then both, for every open pull request on the
           watched repositories; then the agent's next pull request laid out
-          (sitter.queue); then the pending deploy, last: a restart ends this
-          process.
+          (sitter.queue); then a merge to main the babysitter did not make
+          queued (deploy.follow, BABYSIT_DEPLOY_ALL); then the pending
+          deploy, last: a restart ends this process.
 
 The comment is the babysitter's own words: rules, places and check names.
 It never quotes the pull request, so a payload is not repeated back where a
@@ -39,7 +43,7 @@ from typing import Any, Mapping
 from .. import hand
 from ..gh import actions as gh_actions
 from . import audit as auditing
-from . import asks, deploy, ended, ledger, policy, rollback, sitter
+from . import asks, deploy, ended, evalgate, ledger, policy, rollback, sitter
 from .api import PullsApi
 
 Json = dict[str, Any]
@@ -91,7 +95,31 @@ def labels_for(result: Mapping[str, Any]) -> list[str]:
         labels.append("security")
     if "frozen" in rules:
         labels.append("frozen-path")
+    if "eval_regressed" in rules:
+        labels.append(evalgate.LABEL)
     return labels
+
+
+def hold_regressed(result: Mapping[str, Any], api: PullsApi) -> Json | None:
+    """A self-change whose targeted eval regressed (evalgate.py): its audit
+    is already `failing`, so nothing merges it; this labels it
+    babysit:eval-regressed and records `eval_held`, once per head, whether
+    or not triage (BABYSIT) is on. None when there is nothing to hold."""
+    if not evalgate.regressed(dict(result)):
+        return None
+    repo, number, sha = str(result["repo"]), int(result["number"]), result.get("head_sha")
+    out: Json = {"repo": repo, "number": number, "held": "eval_regressed"}
+    if hand.dry_run():
+        return {**out, "dry_run": True}
+    if evalgate.LABEL not in (result.get("labels") or []):
+        owner, name = repo.split("/", 1)
+        api.add_labels(owner, name, number, [evalgate.LABEL])
+        if isinstance(result.get("labels"), list):
+            result["labels"].append(evalgate.LABEL)  # type: ignore[union-attr]
+    if not ledger.acted("eval_held", repo, number, sha):
+        ledger.record_action("eval_held", repo, number, sha, eval=result.get("eval_affected"),
+                             audit_id=result.get("audit_id"))
+    return out
 
 
 def report(result: Mapping[str, Any]) -> str:
@@ -281,12 +309,16 @@ def sweep(max_results: int = 20, api: PullsApi | None = None) -> Json:
     # decided is this sweep's.
     collected = agent(lambda: sitter.collect(api))
     listed = auditing.queue(None, max_results, api)
-    triaged, merged, errors = [], [], []
+    triaged, merged, errors, evals_held = [], [], [], []
     for result in listed["pulls"]:
         if "verdict" not in result:
             errors.append(result)
             continue
         try:
+            if policy.eval_affected_on():
+                held = hold_regressed(result, api)
+                if held is not None:
+                    evals_held.append(held)
             if hand.flag("BABYSIT", False):
                 triaged.append(triage_result(result, api))
             if hand.flag("BABYSIT_MERGE", False) and result["verdict"] == "ready":
@@ -302,6 +334,8 @@ def sweep(max_results: int = 20, api: PullsApi | None = None) -> Json:
                           or {"repo": result["repo"], "number": result["number"], "error": str(exc)})
     out: Json = {"counts": listed["counts"], "audited": len(listed["pulls"]), "triaged": triaged, "merged": merged,
                  "errors": errors}
+    if evals_held:
+        out["eval_held"] = evals_held
     if judged is not None:
         out["rollback"] = judged
     laid = agent(lambda: sitter.queue(listed["pulls"], api))
@@ -317,12 +351,17 @@ def sweep(max_results: int = 20, api: PullsApi | None = None) -> Json:
     gone = agent(lambda: ended.record(api, listed["pulls"]))
     if gone is not None:
         out["ended"] = gone
+    # A merge the babysitter did not make (a person's, an agent's, a
+    # contributor's) queued like its own (BABYSIT_DEPLOY_ALL), then run.
+    followed = agent(lambda: deploy.follow(api))
+    if followed is not None:
+        out["follow"] = followed
     try:
         out["deploy"] = deploy.run()
     except hand.HandError as exc:
         out["deploy"] = {"error": str(exc)}
     try:
-        behind = deploy.lag()
+        behind = deploy.lag(followed.get("held") if isinstance(followed, dict) else None)
     except (hand.HandError, OSError, ValueError) as exc:
         behind = {"error": str(exc)}
     if behind:

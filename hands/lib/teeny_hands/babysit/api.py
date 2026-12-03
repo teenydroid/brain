@@ -157,6 +157,21 @@ class PullsApi:
     def check_runs(self, owner: str, name: str, ref: str) -> list[Json]:
         return self.gh.check_runs(owner, name, ref)
 
+    def commit_pulls(self, owner: str, name: str, sha: str) -> list[Json]:
+        """The pull requests GitHub ties to commit SHA (a merge commit: the
+        one that made it), each `{number, merge_commit_sha, merged_at,
+        head_sha, base_ref}`."""
+        got = self.gh.call("GET", self._p(owner, name, "commits", sha, "pulls"))
+        out = []
+        for item in got if isinstance(got, list) else []:
+            if not isinstance(item, Mapping):
+                continue
+            head = item.get("head") if isinstance(item.get("head"), Mapping) else {}
+            base = item.get("base") if isinstance(item.get("base"), Mapping) else {}
+            out.append({"number": item.get("number"), "merge_commit_sha": item.get("merge_commit_sha"),
+                        "merged_at": item.get("merged_at"), "head_sha": head.get("sha"), "base_ref": base.get("ref")})
+        return out
+
     def status(self, owner: str, name: str, ref: str) -> Json:
         """The combined commit status (the older statuses API some CI uses):
         the newest status per context. GitHub's combined view names no
