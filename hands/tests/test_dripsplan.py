@@ -99,6 +99,19 @@ class DripsplanTest(unittest.TestCase):
         self.assertEqual(strip("- 'a # b' # gone"), "- 'a # b'")
         self.assertEqual(strip("note: well-'known # x"), "note: well-'known")
         self.assertEqual(strip('"note": x # gone'), '"note": x')
+        # A quoted scalar may start right after the colon ("key:'v # w'"):
+        # the '#' inside the quotes is text, the one after the closing
+        # quote is the comment. An apostrophe with no closing quote stays
+        # text, so "don't" still does not swallow the comment after it.
+        self.assertEqual(strip("note:'x # y' # gone"), "note:'x # y'")
+        self.assertEqual(strip('note:"x # y" # gone'), 'note:"x # y"')
+        self.assertEqual(strip("note:don't stop # real"), "note:don't stop")
+
+    def test_a_quoted_scalar_right_after_the_colon_keeps_its_hash(self):
+        got = config.validate(config.read_text(
+            "note:'x # y' # gone\n"
+            "entries: [a/b]\nweights: [100]\n"))
+        self.assertEqual(got["note"], "x # y")
 
     def test_json_config_reads_and_validates(self):
         path = self.write("good.json", GOOD_JSON)
