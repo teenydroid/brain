@@ -2738,7 +2738,7 @@ the run. Settings that no longer exist (`EVOLVE_MAX_WINRATE_JUMP`,
 | `EVOLVE_SKIP_SURFACES` | `moltbook` | surfaces left alone, comma-separated: no learning or finding about one is picked, and its eval tasks never gate; `none` for none |
 | `EVOLVE_ROUTE_AFTER` | `2` | prompt-level candidates on a fix finding's family that did not help before it is routed to code (1b; one no playbook's words are behind needs none, and one that merged and scored `hurt` is enough), 0 (never routed) to 10 |
 | `EVOLVE_FROZEN_PRS_PER_DAY` | `1` | fixes that need frozen code bin/evolve writes itself and opens as draft pull requests for a person a UTC day (1b, `frozen_fix`), 0 (the mind writes them with `WANTS=1` and `MIND_FROZEN_PRS_PER_DAY` not 0, else an issue) to 3 |
-| `EVOLVE_WORSE_REVERT` | `1` | evolve-watch undoes a merged change whose own check scored `hurt`, or whose reached refusals spiked, when the share agrees (`evolve_worse`); 0 records them only |
+| `EVOLVE_WORSE_REVERT` | `1` | evolve-watch undoes a merged change whose own check scored `hurt`, or whose own target is a refusal spike after its group, when the share agrees (`evolve_worse`), and routes the cause of a spike no member aimed at; 0 records them only |
 | `EVOLVE_SKIP_COOLOFF_DAYS` | `7` | days a learning skipped as `already` or `not-worth` is not asked again unless its text materially changes, doubled for each earlier such skip, 1 to 365 |
 | `EVOLVE_GENERATIONS_PER_DAY` | `2` | scheduled generations (`run --scheduled`, the `evolve` job) a day; one more skips that run (`generations`), quietly: no issue. Crashed and cut-off ones don't count |
 | `EVOLVE_MANUAL_GENERATIONS_PER_DAY` | `6` | generations by hand (`run` without `--scheduled`) a day, 0 to 24, counted apart; one more skips that run (`manual-generations`), quietly |
@@ -2831,9 +2831,13 @@ names a held-out task. Rotate them by hand on the box.
 ## evolve-watch
 
 The pinned `evolve-watch` runs `bin/evolve watch --detach` hourly. It
-watches the newest evolve change merged into main (whoever merged it; credit
-and every run record `merged_at` and `merge_sha`) for `EVOLVE_WATCH_HOURS`
-(72):
+watches the newest group of evolve changes merged into main (whoever merged
+them; credit and every run record `merged_at` and `merge_sha`) for
+`EVOLVE_WATCH_HOURS` (72), from the group's first merge. A group is the
+newest merge and every one before it within ten minutes of the next
+(`merge_group`, `GROUP_SECS`): g13c1 to c3, g16c3 and c4, g18c2 and c3 and
+g20c3 and c4 each merged seconds apart, and a merge alone is a group of one,
+watched as it always was:
 
 - a last-good boot since the merge
 - for the first 24 hours, guard holds and failed cron runs against the 7
@@ -2901,7 +2905,8 @@ and every run record `merged_at` and `merge_sha`) for `EVOLVE_WATCH_HOURS`
   merge of the day before it (in count and in share alike, the same tests
   from that merge on), began with that one and is not laid on this one
   (`predates`): g17c4 merged four hours into g16c3's duplicate upvotes.
-  Two merges a few seconds apart cannot be told apart; the newer is watched.
+  A spike is laid only on the members of the group that set out to move it
+  ("Own targets, and fix by default", below).
 - a guard-hold spike stands only when Teeny's own holds per outbound attempt
   (sends on every surface plus holds) rose too, when `hands.db` can be read
   (`hold_spike`), and, on a surface whose kinds of write are known, the
@@ -2920,6 +2925,29 @@ and every run record `merged_at` and `merge_sha`) for `EVOLVE_WATCH_HOURS`
   issue.
 - once, the persona and memory probes on the live core, against gen-0
 - at 72 hours, J from `hands/world history`: lower than at the merge
+
+**Own targets, and fix by default** (since 2026-12-03). A refusal spike
+after a group says something got worse, not which member did it. So a
+member is undone for it only when its **own check** is that number
+(`evolve_worse.targets`: the same rule, and the same sender when the check
+names one) and that check is really worse by the same share test, from the
+member's own merge against the week before (`own_target_worse`,
+`evolve_worse.compare` at `EVOLVE_WATCH_P`, and only when the change could
+have moved it). When several members match, only those are undone. A spike
+in a number no member set out to move undoes nothing: it is fixed instead.
+Its cause goes through `cause_of` and `send_cause` like a revert's, the
+want, draft or issue naming the group as suspects (`fix` in the watch's
+state, once per group). g16 (2026-11-18, a replay of the live ledgers):
+at 03:00 the watch saw 5 of 9 upvotes refused as `duplicate`, against 18 of
+169 the week before. g16c3's own check, `duplicate` refusals, was 5 of 33
+against 25 of 2,658 (p 2e-5), so g16c3 is undone 47 hours sooner than its
+2-day score would have done it, and g16c4, merged four seconds later and
+aimed at my X posts, is kept.
+
+The safety net is unchanged: a last-good boot (for the members that could
+have failed it), a cron-failure spike (for the members that reach a job
+that failed), a guard-hold spike, the probes and J still undo the newest
+group, as they undid the newest merge.
 
 And whichever merge it is, not only the newest:
 
@@ -2960,8 +2988,14 @@ code, not the beat's `bin/lib/tick.py`:
 - **frozen**: bin/evolve writes the fix and opens it as a draft for a person
   (`frozen_fix`, 1b).
 - **the fence, or nothing above can take it**: one public issue.
-- **Moltbook's code**: left alone (the operator, 2026-11-25): the change is
-  still undone, and the issue says the cause was not sent.
+- **Moltbook's code**: I write nothing for it (the operator, 2026-11-25),
+  so the operator gets it: one public issue on `EVOLVE_ISSUE_REPO`,
+  labelled `needs-operator` (`operator_issue`, `evolve_route.operator_brief`),
+  with the evidence's counts, the group's suspects, which were undone and
+  which kept, and the code. At most one per cause family, ever: a family
+  already filed in `state/evolve/routed.jsonl` names its issue and files
+  nothing (g16's duplicates waited four days for #474 with nothing filed
+  for them). `DRY_RUN` says what it would open.
 - a cron job's failures and a share of reach name no code: nothing is sent.
 
 It is done once per change, and kept until it is really done. A worse
@@ -3177,8 +3211,11 @@ gen-0).
   no existing hand was thawed. A want whose only remedy is a frozen file
   fails at ship, and the feed gives it up at once.
 - **A real lab boot at scale.** No four labs have run at once on the box.
-- **Watching every merge.** evolve-watch watches the newest merged change;
-  when two merge within 72 hours, the older one's watch ends early.
+- **Watching every merge.** evolve-watch watches the newest group of
+  merges (ten minutes apart at most); when two groups merge within 72 hours,
+  the older one's watch ends early.
+- **Bringing an undone change back** once its cause's fix merges, and a
+  block at the hand while a cause is open: neither is built.
 - **The autonomy ladder** still names `EVOLVE_AUTO_PROMOTE` for `merge`,
   and counts drops from `promoted_at`, which nothing writes any more; the
   ladder's merge capability now lives with the babysitter.

@@ -164,17 +164,23 @@ class WorseCase(EvolveCase):
         return out, state.get(cid, {})
 
 
+#: g16c3's own check, as merged: `duplicate` refusals, whoever sent them.
+DUPLICATES = {"kind": "refusals", "rule": "duplicate", "direction": "fall"}
+
+
 class RefusalSpike(WorseCase):
     """In the day after a merge, the content refusals it could have caused,
     by verb or playbook: a spike in count reverts only when the share of
-    that verb's intents rose too."""
+    that verb's intents rose too, and only a change whose own check is that
+    number (g16c3's: `duplicate` refusals)."""
 
     M = T0 - 20 * HOUR
 
     def setUp(self):
         super().setUp()
         self.pub = FakePublisher()
-        self.merge("g16c3", self.M, patch=patch_of("brain/CONTEXT.md"), sha=self.landed("brain/CONTEXT.md"))
+        self.merge("g16c3", self.M, patch=patch_of("brain/CONTEXT.md"), check=DUPLICATES,
+                   sha=self.landed("brain/CONTEXT.md"))
         self.now(T0)
         # The week before: 30 upvotes a day, one refused a day.
         for d in range(7):
@@ -191,14 +197,16 @@ class RefusalSpike(WorseCase):
         self.assertEqual((spike["after"], spike["before"]), (61, 7))
         self.assertEqual((spike["per_intent"]["after"], spike["per_intent"]["before"]),
                          ({"events": 61, "of": 70}, {"events": 7, "of": 210}))
-        (issue,) = self.pub.issues
+        issue, operator = self.pub.issues
         for part in ("**Refusals** by `duplicate` of `upvote_moltbook` intents", "61 of 70", "7 of 210",
                      "## Where the cause lives", "ignored: moltbook code"):
             self.assertIn(part, issue["body"])
-        # Moltbook's code is the operator's to leave alone (2026-11-25):
-        # the change is undone, and nothing is sent for the hand.
-        self.assertEqual(rec["cause"], {"family": "refusals:moltbook:duplicate", "to": None,
-                                        "said": "ignored: moltbook code"})
+        # Moltbook's code is the operator's (2026-11-25): I write nothing for
+        # the hand, and the operator gets one `needs-operator` issue for it.
+        self.assertEqual(rec["cause"]["to"], "operator")
+        self.assertEqual(rec["cause"]["issue"], 102)
+        self.assertIn("`refusals:moltbook:duplicate` got worse", operator["title"])
+        self.assertIn(["needs-operator"], [l["labels"] for l in self.pub.labels])
         self.assertEqual(self.hands, [])
 
     def test_a_spikes_revert_github_refused_is_tried_again_and_its_cause_waits(self):
@@ -217,13 +225,14 @@ class RefusalSpike(WorseCase):
         again = evolve.watch(evolve.load_config(), publisher=pub)
         self.assertEqual(again["worse"], [{"id": "g16c3", "refusals": True, "reverted": True}])
         self.assertEqual(len(pub.prs), 1)
-        self.assertEqual(len(pub.issues), 1)
+        self.assertEqual(len(pub.issues), 2)  # the revert's, and the operator's for the hand
         state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g16c3"]
         self.assertTrue(state["reverted"])
-        self.assertEqual(state["cause"]["said"], "ignored: moltbook code")
+        self.assertEqual(state["cause"]["to"], "operator")
         self.now(T0 + 2 * HOUR)
         evolve.watch(evolve.load_config(), publisher=pub)
         self.assertEqual(len(pub.prs), 1)
+        self.assertEqual(len(pub.issues), 2)
 
     def test_a_revert_whose_issue_could_not_be_reported_is_kept_and_never_opened_twice(self):
         self.live()
@@ -307,7 +316,7 @@ class RefusalSpike(WorseCase):
     def test_a_spike_that_starts_with_the_later_merge_is_still_its_own(self):
         self.beats(self.M, 4 * HOUR, 20, "upvote_moltbook", 0)
         later = self.M + 4 * HOUR
-        self.merge("g17c4", later, patch=patch_of("brain/CONTEXT.md"), gen=17, cand=4)
+        self.merge("g17c4", later, patch=patch_of("brain/CONTEXT.md"), check=DUPLICATES, gen=17, cand=4)
         self.now(later + HOUR)
         self.beats(later, HOUR, 6, "upvote_moltbook", 5)
         os.environ["DRY_RUN"] = "1"
@@ -388,14 +397,16 @@ class HurtReverts(WorseCase):
         out = evolve.watch(evolve.load_config(), publisher=self.pub)
         self.assertEqual(out["worse"], [{"id": "g16c3", "days": 2, "reverted": True}])
         state = json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())["g16c3"]
-        self.assertEqual(state["cause"], {"family": "refusals:moltbook:duplicate", "to": None,
-                                          "said": "ignored: moltbook code"})
+        # Not mine to fix: the operator's one issue for the family.
+        self.assertEqual({k: state["cause"][k] for k in ("family", "to", "issue")},
+                         {"family": "refusals:moltbook:duplicate", "to": "operator", "issue": 102})
         private = json.loads((evolve.secrets_dir() / "evolve-watch" / "g16c3.json").read_text())
         self.assertEqual(private["checks"]["narrowed"], {"check": {"kind": "refusals", "rule": "duplicate",
                                                                    "verb": "upvote_moltbook", "direction": "fall"},
                                                          "events": 30})
-        (issue,) = self.pub.issues
+        issue, operator = self.pub.issues
         self.assertIn("`refusals:moltbook:duplicate`: ignored: moltbook code", issue["body"])
+        self.assertIn("30 of them from `upvote_moltbook` intents", operator["body"])
         self.assertEqual(self.hands, [])
 
     def test_a_revert_github_refused_is_tried_again_until_it_opens(self):
@@ -614,6 +625,189 @@ class BootBlame(WorseCase):
         out, rec = self.watched("g33c1")
         self.assertTrue(out["reverted"])
         self.assertTrue(rec["checks"]["boot"]["counted"])
+
+
+def at(stamp):
+    return evolve._when_of({"at": stamp})
+
+
+class GroupBlame(WorseCase):
+    """Merges within ten minutes of each other are one group (evolve.
+    merge_group): a spike after them undoes only the members whose own
+    check is that number and really got worse; one no member aimed at is
+    fixed, not undone, its cause routed with the group named as suspects.
+    The safety net (a boot fallback, a cron-failure or guard-hold spike)
+    still undoes as before. The numbers are 2026-11-18's (a replay of the
+    live ledgers, 2026-12-03): g16c3 merged at 01:59:23 with its own check
+    on `duplicate` refusals, g16c4 four seconds later aimed at my X posts,
+    and the watch at 03:00 saw 5 of 9 upvotes refused against 7 of 210."""
+
+    G16C3, G16C4 = at("2026-11-18T01:59:23Z"), at("2026-11-18T01:59:27Z")
+    X_POSTS = {"kind": "outbound", "direction": "zero", "surface": "x"}
+
+    def setUp(self):
+        super().setUp()
+        self.pub = FakePublisher()
+        for d in range(7):
+            self.beats(self.G16C3 - (7 - d) * DAY, DAY, 30, "upvote_moltbook", 1)
+
+    def g16(self, own=DUPLICATES):
+        self.merge("g16c3", self.G16C3, patch=patch_of("brain/CONTEXT.md"), check=own, gen=16, cand=3)
+        self.merge("g16c4", self.G16C4, patch=patch_of("brain/SOUL.md"), check=self.X_POSTS, gen=16, cand=4)
+        self.beats(self.G16C4, HOUR - 10, 9, "upvote_moltbook", 5)
+
+    def states(self):
+        return json.loads((evolve.secrets_dir() / "evolve-watch" / "state.json").read_text())
+
+    def test_the_real_groups_are_the_merges_seconds_apart(self):
+        merged = {"g9c4": "2026-11-15T14:08:45Z", "g12c2": "2026-11-16T13:00:40Z", "g13c1": "2026-11-16T18:23:20Z",
+                  "g13c2": "2026-11-16T18:23:26Z", "g13c3": "2026-11-16T18:23:33Z", "g15c4": "2026-11-17T18:20:47Z",
+                  "g15c1": "2026-11-17T18:41:12Z", "g16c3": "2026-11-18T01:59:23Z", "g16c4": "2026-11-18T01:59:27Z",
+                  "g17c1": "2026-11-18T06:00:50Z", "g17c4": "2026-11-18T06:20:34Z", "g18c2": "2026-11-18T15:02:09Z",
+                  "g18c3": "2026-11-18T15:02:13Z", "g19c4": "2026-11-19T00:00:25Z", "g20c3": "2026-11-19T11:00:07Z",
+                  "g20c4": "2026-11-19T11:00:23Z", "g21c1": "2026-11-20T00:20:38Z", "g21c2": "2026-11-20T01:00:52Z",
+                  "g24c1": "2026-11-22T11:34:00Z", "g25c3": "2026-11-23T07:11:08Z", "g29c3": "2026-11-24T22:20:37Z",
+                  "g32c1": "2026-11-27T12:31:14Z", "g35c4": "2026-11-29T11:43:39Z", "g35c3": "2026-11-29T20:03:39Z"}
+        done = [{"id": k, "merged_at": v} for k, v in merged.items()]
+        groups = [[e["id"] for e in evolve.merge_group(done[: i + 1])] for i in range(len(done))]
+        self.assertEqual([g for g in groups if len(g) > 1],
+                         [["g13c1", "g13c2"], ["g13c1", "g13c2", "g13c3"], ["g16c3", "g16c4"], ["g18c2", "g18c3"],
+                          ["g20c3", "g20c4"]])
+        # g21c1, g24c1, g25c3, g29c3 and g32c1 are each watched alone, as before.
+        for cid in ("g21c1", "g24c1", "g25c3", "g29c3", "g32c1"):
+            i = list(merged).index(cid)
+            self.assertEqual(groups[i], [cid])
+
+    def test_g16_undoes_g16c3_on_its_own_check_keeps_g16c4_and_its_cause_goes_to_the_operator(self):
+        os.environ["DRY_RUN"] = "1"
+        self.g16()
+        self.now(at("2026-11-18T03:00:00Z"))
+        out = evolve.watch(evolve.load_config())
+        self.assertEqual(out["watching"], "g16c4")
+        self.assertEqual(out["undone"], ["g16c3"])
+        self.assertTrue(out["pending"])
+        states = self.states()
+        (spike,) = [r for r in states["g16c4"]["checks"]["refusals"] if r["spike"]]
+        self.assertEqual(spike["check"], {"kind": "refusals", "rule": "duplicate", "verb": "upvote_moltbook",
+                                          "direction": "fall"})
+        self.assertEqual(spike["own"]["g16c3"]["after"], {"events": 5, "of": 9})
+        self.assertEqual(spike["own"]["g16c3"]["before"], {"events": 7, "of": 210})
+        self.assertEqual(states["g16c4"]["checks"]["group"], ["g16c3", "g16c4"])
+        # g16c3 is undone on its own check; g16c4, which aimed at my X posts, is kept.
+        self.assertIn("worse_pending", states["g16c3"])
+        self.assertFalse(states["g16c4"].get("worse_pending") or states["g16c4"].get("reverted"))
+        self.assertNotIn("fix", out)
+        # Its cause is Moltbook's code: one needs-operator issue, said once.
+        cause = states["g16c3"]["cause"]
+        self.assertEqual({k: cause[k] for k in ("family", "to", "dry_run", "labels")},
+                         {"family": "refusals:moltbook:duplicate", "to": "operator", "dry_run": True,
+                          "labels": ["needs-operator"]})
+        self.assertIn("`refusals:moltbook:duplicate` got worse", cause["would_open_issue"])
+        self.assertEqual(out["causes"], [{"id": "g16c3", "to": "operator",
+                                          "would_open_issue": cause["would_open_issue"]}])
+        self.assertEqual(self.hands, [])
+        # The next hour: nothing undone twice, nothing said twice, g16c4 still kept.
+        self.now(at("2026-11-18T04:00:00Z"))
+        again = evolve.watch(evolve.load_config())
+        self.assertNotIn("undone", again)
+        self.assertNotIn("causes", again)
+        self.assertFalse(self.states()["g16c4"].get("worse_pending"))
+
+    def test_g16_live_reverts_g16c3_alone_and_opens_one_operator_issue(self):
+        self.live()
+        self.g16()
+        self.landed("brain/CONTEXT.md")
+        evolve.record({"id": "g16c3", "merge_sha": git("--git-dir", str(self.src), "rev-parse", "main").strip()})
+        self.now(at("2026-11-18T03:00:00Z"))
+        out = evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertEqual(out["undone"], ["g16c3"])
+        (pr,) = self.pub.prs
+        self.assertEqual(pr["branch"], "teeny/revert-gen-16-c3")
+        revert_issue, operator = self.pub.issues
+        self.assertIn("evolve-watch reverted gen-16-c3", revert_issue["title"])
+        for part in ("suspects, merged within minutes of each other: g16c3, g16c4", "undone, because their own "
+                     "target is this number and it got worse: g16c3", "kept, because none of them aimed at it: g16c4",
+                     "hands/moltbook"):
+            self.assertIn(part, operator["body"])
+        self.assertIn({"repo": "tiny-terminal/brain", "number": 102, "labels": ["needs-operator"]}, self.pub.labels)
+        # Once per family, ever: the same cause again names the issue it has.
+        route = evolve.cause_of(evolve.load_config(), self.entries()["g16c3"], DUPLICATES | {"verb": "upvote_moltbook"},
+                                5, 1, "5 again")
+        self.assertEqual(evolve.send_cause(evolve.load_config(), route, self.pub)["issue"], 102)
+        self.assertEqual(len(self.pub.issues), 2)
+
+    def test_a_spike_no_member_aimed_at_undoes_nothing_and_its_cause_names_the_group(self):
+        """g20c3 (a comment rule) and g20c4 (a playbook) merged 16 seconds
+        apart; neither aimed at brief's duplicates."""
+        self.live()
+        m = at("2026-11-19T11:00:07Z")
+        for d in range(7):
+            self.runs("brief", m - (7 - d) * DAY, DAY, 20, 1)
+        self.merge("g20c3", m, patch=patch_of("brain/CONTEXT.md"), gen=20, cand=3,
+                   check={"kind": "refusals", "rule": "short_id", "verb": "comment_moltbook", "direction": "fall"})
+        self.merge("g20c4", m + 16, patch=patch_of("brain/playbooks/brief.md"), gen=20, cand=4,
+                   check={"kind": "act_failed", "direction": "fall"})
+        self.runs("brief", m + 16, 19 * HOUR, 20, 15)
+        self.now(m + 20 * HOUR)
+        out = evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertNotIn("undone", out)
+        self.assertNotIn("reverted", out)
+        self.assertEqual(self.pub.prs, [])
+        self.assertEqual(out["fix"]["suspects"], ["g20c3", "g20c4"])
+        state = self.states()["g20c4"]
+        self.assertTrue(state["checks"]["refusals"][0]["fix_only"])
+        self.assertEqual(state["cause"]["to"], "mind")
+        note = (evolve.state_dir() / "home" / state["cause"]["note"]).read_text()
+        for part in ("it got worse after g20c3, g20c4 merged, and evolve-watch kept them", "hands/brief", "15 of 20"):
+            self.assertIn(part, note)
+        # Routed once: the next hour neither undoes nor asks again.
+        self.now(m + 21 * HOUR)
+        again = evolve.watch(evolve.load_config(), publisher=self.pub)
+        self.assertNotIn("fix", again)
+        self.assertNotIn("causes", again)
+        self.assertEqual(self.pub.prs, [])
+
+    def test_a_spike_in_a_member_s_target_that_its_own_share_does_not_bear_out_undoes_nothing(self):
+        """A member names the spiking rule, but over its own check (here one
+        playbook's duplicates) nothing got worse: the spike is fixed, not
+        laid on it."""
+        os.environ["DRY_RUN"] = "1"
+        self.g16(own={"kind": "refusals", "rule": "duplicate", "verb": "upvote_moltbook", "playbook": "brief",
+                      "direction": "fall"})
+        self.now(at("2026-11-18T03:00:00Z"))
+        out = evolve.watch(evolve.load_config())
+        self.assertNotIn("undone", out)
+        self.assertEqual(out["fix"]["suspects"], ["g16c3", "g16c4"])
+        self.assertEqual(self.states()["g16c4"]["cause"]["to"], "operator")
+
+    def test_a_real_boot_failure_after_a_group_still_undoes_what_could_have_failed_it(self):
+        os.environ["DRY_RUN"] = "1"
+        m = at("2026-11-19T11:00:07Z")
+        self.merge("g20c3", m, patch=patch_of("brain/CONTEXT.md"), gen=20, cand=3)
+        self.merge("g20c4", m + 16, patch=patch_of("hands/brief"), gen=20, cand=4)
+        (evolve.state_dir() / "spine-fallback.json").write_text(json.dumps(
+            {"from": "a" * 40, "to": "b" * 40, "reason": "bin/doctor failed", "at": evolve.iso(m + HOUR)}))
+        self.now(m + 2 * HOUR)
+        out = evolve.watch(evolve.load_config())
+        self.assertTrue(out["reverted"])
+        self.assertEqual(out["undone"], ["g20c4"])
+        states = self.states()
+        self.assertEqual(states["g20c4"]["checks"]["boot"]["members"], ["g20c4"])
+        self.assertTrue(states["g20c4"]["reverted"])
+        self.assertTrue(states["g20c4"]["done"])
+        # The change of words could not have failed the boot.
+        self.assertNotIn("g20c3", [c for c in states if states[c].get("reverted")])
+
+    def test_a_guard_hold_spike_after_a_group_still_undoes_the_whole_group(self):
+        os.environ["DRY_RUN"] = "1"
+        m = at("2026-11-18T15:02:09Z")
+        self.merge("g18c2", m, patch=patch_of("brain/CONTEXT.md"), gen=18, cand=2)
+        self.merge("g18c3", m + 4, patch=patch_of("brain/playbooks/brief.md"), gen=18, cand=3)
+        self.now(m + 5 * HOUR)
+        spike = {"spike": True, "after": 9, "before": 7, "after_per_day": 43.2, "before_per_day": 1.0, "p": 0.0001}
+        with unittest.mock.patch.object(evolve, "hold_spike", return_value=spike):
+            out = evolve.watch(evolve.load_config())
+        self.assertEqual(out["undone"], ["g18c2", "g18c3"])
 
 
 class Shares(unittest.TestCase):

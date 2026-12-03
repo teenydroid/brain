@@ -108,7 +108,7 @@ import uuid
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Protocol
+from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
 
 CODE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CODE / "bin" / "lib"))
@@ -8202,6 +8202,52 @@ def boot_blame(cand: Mapping[str, Any], fallback: Mapping[str, Any]) -> tuple[bo
     return True, "the change touched code, or files no narrower reach is known for"
 
 
+#: Merges this close to the one before them are one group (`merge_group`):
+#: g13c1-c3, g16c3-c4, g18c2-c3 and g20c3-c4 each merged within seconds of
+#: each other, and a spike after them cannot say by itself which one it was.
+GROUP_SECS = 600
+
+
+def merge_group(done: list[Json]) -> list[Json]:
+    """The newest group of DONE (merged_entries, oldest first): the newest
+    merge and each one before it within GROUP_SECS of the next, oldest
+    first. A merge alone is a group of one, watched as it always was."""
+    group = [done[-1]]
+    for entry in reversed(done[:-1]):
+        here, after = _when_of({"at": entry["merged_at"]}), _when_of({"at": group[0]["merged_at"]})
+        if here is None or after is None or after - here > GROUP_SECS:
+            break
+        group.insert(0, entry)
+    return group
+
+
+def group_reach(group: list[Json]) -> Reach:
+    """Every cron job any member of GROUP can reach (change_reach)."""
+    reaches = [change_reach(e) for e in group]
+    return Reach(jobs=frozenset().union(*(r.jobs for r in reaches)), prompt=any(r.prompt for r in reaches),
+                 every=any(r.every for r in reaches))
+
+
+def own_target_worse(cfg: Config, member: Mapping[str, Any], check: Mapping[str, Any], end: float) -> Json | None:
+    """MEMBER's own check, when it targets CHECK (a refusal spike's number,
+    evolve_worse.targets), compared by share since MEMBER merged against
+    the week before (evolve_worse.compare at EVOLVE_WATCH_P), when it is
+    really worse and the change could have moved it; None otherwise. A
+    change is only ever undone for a spike in a number it set out to move
+    (g16c3's `duplicate` refusals), never for one beside it (g16c4, which
+    aimed at my X posts and merged four seconds later)."""
+    own = member.get("check")
+    if not evolve_worse.targets(own, check):
+        return None
+    t = _when_of({"at": member["merged_at"]})
+    ok, why = evolve_worse.reaches(own, change_reach(member))
+    if t is None or not ok:
+        return None
+    got = evolve_worse.compare(own, outcome_sources(cfg), (t - 7 * 86400, t), (t, end), cfg["EVOLVE_WATCH_P"],
+                               cfg["EVOLVE_WATCH_MIN_EVENTS"])
+    return {**got, "reach": why} if got.get("worse") is True else None
+
+
 def refusal_spikes(cfg: Config, reach: Reach, t0: float, end: float,
                    earlier: tuple[str, float] | None = None) -> list[Json]:
     """The content refusals (evolve_findings.CONTENT_RULES) the change could
@@ -8298,20 +8344,33 @@ def draft_on(cfg: Config, family: str) -> bool:
 
 
 def cause_of(cfg: Config, cand: Mapping[str, Any], check: Mapping[str, Any], events: int, days: int,
-             said: str) -> Json | None:
-    """Where the cause of what CAND made worse lives, and who can edit it
-    (evolve_route.route): from the evidence's own check (the hand, the verb
-    or playbook and the rule that refused; the playbook that failed; the
-    surface and category held), checked against the frozen list as of main.
-    None for evidence no code is behind (a cron job, a share of reach); a
-    Moltbook refusal is left alone (the operator, 2026-11-25)."""
+             said: str, suspects: Sequence[str] = (), undone: Sequence[str] | None = None) -> Json | None:
+    """Where the cause of what got worse after CAND lives, and who can edit
+    it (evolve_route.route): from the evidence's own check (the hand, the
+    verb or playbook and the rule that refused; the playbook that failed;
+    the surface and category held), checked against the frozen list as of
+    main. None for evidence no code is behind (a cron job, a share of
+    reach). SUSPECTS: the group that merged together (merge_group), named
+    in the want, draft or issue; UNDONE: those of them undone for it (CAND
+    alone when None). A Moltbook refusal is left alone for me (the operator,
+    2026-11-25), so it goes to the operator instead: one `needs-operator`
+    issue per family (`operator`, evolve_route.operator_brief)."""
     if check.get("kind") not in evolve_route.ROUTABLE or not evolve_route.family_of(check):
         return None
-    item = evolve_route.Cause(check, events, days, evolve_findings.scrub(said, 420), _patch_paths(cand),
-                              f"evolve-watch undid {cand['id']}, a change of mine that made it worse")
+    suspects = list(suspects) or [str(cand["id"])]
+    undone = [str(cand["id"])] if undone is None else list(undone)
+    if undone:
+        why = f"evolve-watch undid {', '.join(undone)}, a change of mine that made it worse"
+        if len(suspects) > 1:
+            why += f" (merged with {', '.join(s for s in suspects if s not in undone)})"
+    else:
+        why = (f"it got worse after {', '.join(suspects)} merged, and evolve-watch kept "
+               f"{'it' if len(suspects) == 1 else 'them'}: none of them set out to move it, so the fix is in the code")
+    item = evolve_route.Cause(check, events, days, evolve_findings.scrub(said, 420), _patch_paths(cand), why)
     family = str(evolve_route.family_of(check))
     if evolve_route.ignored(item, CODE, True):
-        return {"family": family, "to": None, "from": cand["id"], "said": evolve_route.IGNORED}
+        return {"family": family, "to": None, "from": cand["id"], "said": evolve_route.IGNORED,
+                "operator": evolve_route.operator_brief(family, item, suspects, undone, CODE)}
     got = evolve_route.route(family, [item], [dict(cand)], CODE, main_patterns(), outcome_horizons(cfg),
                              frozen_to_mind=wants_on() and frozen_drafts_on(), frozen_to_draft=draft_on(cfg, family))
     got["from"] = cand["id"]
@@ -8328,6 +8387,8 @@ def send_cause(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | No
     says what it would do."""
     to = route.get("to")
     base: Json = {"family": route.get("family"), "to": to}
+    if to is None and isinstance(route.get("operator"), Mapping):
+        return operator_issue(cfg, route["operator"], publisher)
     if to is None:
         return {**base, "said": route.get("said")}
     if to == evolve_route.MIND:
@@ -8352,6 +8413,25 @@ def file_routed_issue(cfg: Config, route: Mapping[str, Any], publisher: "Publish
     same family's issue. Waited for: an issue is a quick call."""
     with held_lock("routed-issue"):
         return evolve_route.file_issue(dict(route), cfg["EVOLVE_ISSUE_REPO"], publisher, routed_log(), iso(now()))
+
+
+def operator_issue(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | None") -> Json:
+    """A cause only the operator may fix (cause_of's `operator`): its one
+    public issue on EVOLVE_ISSUE_REPO, labelled `needs-operator`, through
+    the routed issue's path and lock (evolve_route.file_issue): at most one
+    per cause family, ever; a family already filed is named, not filed
+    again. Under DRY_RUN it says what it would open."""
+    base: Json = {"family": route.get("family"), "to": evolve_route.OPERATOR}
+    if dry_run() or publisher is None:
+        seen = evolve_route.filed_issue(evolve_route.read_log(routed_log()), str(route.get("family")))
+        if seen is not None:
+            return {**base, "issue": seen["issue"], "url": seen.get("url"), "already": True}
+        return {**base, "dry_run": True, "would_open_issue": route["title"], "repo": cfg["EVOLVE_ISSUE_REPO"],
+                "labels": [evolve_route.FROZEN_LABEL]}
+    with held_lock("routed-issue"):
+        got = evolve_route.file_issue(dict(route), cfg["EVOLVE_ISSUE_REPO"], publisher, routed_log(), iso(now()),
+                                      labels=(evolve_route.FROZEN_LABEL,), to=evolve_route.OPERATOR)
+    return {**base, **got}
 
 
 #: Watches (hourly) a corroborated worse verdict, or its cause, is tried
@@ -8449,7 +8529,8 @@ def worse_reverts(cfg: Config, scored: list[Json], states: Json, publisher: "Pub
         else:
             reasons, checks, evidence = _hurt_evidence(cfg, cand, int(pending["days"]))
         cause = (cause_of(cfg, cand, evidence["check"], int(evidence["events"]), int(evidence["days"]),
-                          str(evidence["said"])) if evidence else None)
+                          str(evidence["said"]), evidence.get("suspects") or (), evidence.get("undone"))
+                 if evidence else None)
         _private_json(watch_dir() / f"{cid}.json", {"id": cid, "gen": cand.get("gen"), "reasons": reasons,
                                                     "checks": checks, "at": iso(now())})
         done = revert(cfg, cand, publisher, reasons, checks, cause)
@@ -8467,6 +8548,10 @@ def worse_reverts(cfg: Config, scored: list[Json], states: Json, publisher: "Pub
             say(f"evolve-watch reverts {cid}: it made things worse and its share agrees")
         elif dry_run():
             pending["previewed"] = True
+            if cause is not None and evidence and not rec.get("cause_pending"):
+                # Said once with the revert, so a rehearsal shows where the
+                # cause would go too; live, it waits for the revert to open.
+                rec["cause_pending"] = {**evidence, "tries": 0}
             out.append({**tag, "dry_run": True})
         else:
             pending["tries"] = int(pending.get("tries") or 0) + 1
@@ -8497,7 +8582,7 @@ def send_causes(cfg: Config, states: Json, publisher: "Publisher | None", propos
         if dry_run() and pending.get("previewed"):
             continue
         route = cause_of(cfg, cand, pending["check"], int(pending["events"]), int(pending["days"]),
-                         str(pending["said"]))
+                         str(pending["said"]), pending.get("suspects") or (), pending.get("undone"))
         got = send_cause(cfg, route, publisher, proposer) if route is not None else {"said": "no code behind it"}
         rec["cause"] = got
         sent = (route is None or got.get("to") is None or bool(got.get("pr") or got.get("filed") or got.get("skipped"))
@@ -8511,15 +8596,17 @@ def send_causes(cfg: Config, states: Json, publisher: "Publisher | None", propos
             if pending["tries"] >= WORSE_TRIES:
                 rec.pop("cause_pending", None)
                 rec["cause_gave_up"] = True
-        out.append({"id": cid, **{k: got.get(k) for k in ("to", "pr", "issue", "filed", "waiting", "error")
+        out.append({"id": cid, **{k: got.get(k) for k in ("to", "pr", "issue", "filed", "waiting", "error",
+                                                          "would_open_issue")
                                   if got.get(k) is not None}})
     return out
 
 
 def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask | None = None,
           proposer: "Proposer | None" = None) -> Json:
-    """evolve-watch (pinned): the newest merged evolve change, for
-    EVOLVE_WATCH_HOURS after its merge.
+    """evolve-watch (pinned): the newest group of merged evolve changes
+    (merge_group: ten minutes apart at most), for EVOLVE_WATCH_HOURS after
+    the group's first merge.
 
     - the boot fell back to last-good since the merge, when the change could
       have failed it (`boot_blame`)
@@ -8533,6 +8620,12 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
 
     Any one of them opens a revert pull request for a person and files one
     public issue with the numbers (watch_problem); the loop keeps running.
+    A refusal spike undoes only the members whose own check is that number
+    and really got worse (own_target_worse); one no member aimed at undoes
+    nothing, and its cause is routed with the group named as suspects
+    (`fix`). The boot, cron failures, guard holds, the probes and J undo the
+    group as they undid the newest merge (the boot and cron failures only
+    the members that could have caused them).
     A cron failure counts only in a job the change reaches (change_reach,
     cron_spike). On the box the reasons go to secrets/evolve-watch/ alone:
     the state, the archive and the log say only that the watch reverted.
@@ -8577,6 +8670,8 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
     done = merged_entries(entries)
     if not done:
         return finish({"ok": True, "watching": None, **extra})
+    group = merge_group(done)
+    ids = [str(e["id"]) for e in group]
     cand = done[-1]
     gen = int(cand["gen"])
     rec = states.get(cand["id"], {})
@@ -8588,24 +8683,34 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
         # reverts off the watch's other checks run as before, and the pending
         # entry waits unchanged.
         return finish({"ok": True, "watching": cand["id"], "pending": True, **extra})
-    t0 = _when_of({"at": cand["merged_at"]}) or now()
+    # A group is watched from its first merge: what came after any of them
+    # came after all of them.
+    t0 = _when_of({"at": group[0]["merged_at"]}) or now()
     hours = (now() - t0) / 3600
+    # The safety net's reasons, which undo the group (a guard-hold spike, the
+    # probes, J), and each member's own (the boot and cron failures it could
+    # have caused; a refusal spike in its own target).
     reasons: list[str] = []
-    checks: Json = {"hours": round(hours, 2)}
+    blame: dict[str, list[str]] = {}
+    checks: Json = {"hours": round(hours, 2), **({"group": ids} if len(group) > 1 else {})}
     fb = None
     try:
         fb = json.loads(fallback_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
     if isinstance(fb, dict) and (_when_of(fb) or 0) >= t0:
-        blamed, why = boot_blame(cand, fb)
-        checks["boot"] = {"fallback": True, "counted": blamed, "why": why}
-        if blamed:
-            reasons.append("the spine booted last-good after the merge")
+        said = [(str(e["id"]), *boot_blame(e, fb)) for e in group]
+        blamed = [cid for cid, b, _ in said if b]
+        checks["boot"] = {"fallback": True, "counted": bool(blamed),
+                          "why": next((w for _, b, w in said if b), said[-1][2]),
+                          **({"members": blamed} if len(group) > 1 else {})}
+        for cid in blamed:
+            blame.setdefault(cid, []).append("the spine booted last-good after the merge")
     end = min(now(), t0 + 86400)
-    cause = evidence = None
+    owned: dict[str, Json] = {}
+    fix: Json | None = None
     if hours <= 24 + 1:
-        reach = change_reach(cand)
+        reach = group_reach(group)
         rows = _cron_failure_runs(t0 - 8 * 86400)
         counted, left = sort_failures(rows, _boot_times(), reach, cfg) if rows is not None else (None, [])
         for name, got in (("guard holds", hold_spike(cfg, t0, end)),
@@ -8613,14 +8718,24 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
                                                        _cron_start() if rows is not None else None))):
             checks[name] = got
             if got and got["spike"]:
-                reasons.append(f"{name}: {got['after']} in {round((end - t0) / 3600, 1)} h, "
-                               f"{got['after_per_day']}/day against {got['before_per_day']}/day before (p {got['p']})"
-                               + (f", across {len(got['jobs']['after'])} jobs the change reaches"
-                                  if got.get("spread") else "")
-                               + (f"; per outbound attempt: {evolve_worse.said(got['per_attempt'])}"
-                                  if isinstance(got.get("per_attempt"), Mapping)
-                                  and got["per_attempt"].get("worse") is not None else ""))
-        others = [(str(e["id"]), w) for e in done[:-1]
+                why = (f"{name}: {got['after']} in {round((end - t0) / 3600, 1)} h, "
+                       f"{got['after_per_day']}/day against {got['before_per_day']}/day before (p {got['p']})"
+                       + (f", across {len(got['jobs']['after'])} jobs the change reaches"
+                          if got.get("spread") else "")
+                       + (f"; per outbound attempt: {evolve_worse.said(got['per_attempt'])}"
+                          if isinstance(got.get("per_attempt"), Mapping)
+                          and got["per_attempt"].get("worse") is not None else ""))
+                if name == "cron failures" and len(group) > 1:
+                    # Only the members that reach a job that failed.
+                    failed = list((got.get("jobs") or {}).get("after") or {})
+                    hit = [str(e["id"]) for e in group if any(change_reach(e).reaches(j) for j in failed)]
+                    for cid in hit or ids:
+                        blame.setdefault(cid, []).append(why)
+                elif name == "cron failures":
+                    blame.setdefault(ids[0], []).append(why)
+                else:
+                    reasons.append(why)
+        others = [(str(e["id"]), w) for e in done[:-len(group)]
                   if (w := _when_of({"at": e["merged_at"]})) is not None and t0 - 86400 <= w < t0]
         try:
             spikes = refusal_spikes(cfg, reach, t0, end, min(others, key=lambda o: o[1]) if others else None)
@@ -8632,17 +8747,26 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
         if cfg["EVOLVE_WORSE_REVERT"]:
             for got in (g for g in spikes if g["spike"]):
                 c = got["check"]
-                reasons.append(f"refusals: {got['after']} `{c['rule']}` refusals of {_who(c)} in "
-                               f"{round((end - t0) / 3600, 1)} h, {got['after_per_day']}/day against "
-                               f"{got['before_per_day']}/day before (p {got['p']}); per intent: "
-                               f"{evolve_worse.said(got['per_intent'])}")
-            top = next((g for g in spikes if g["spike"]), None)
-            if top is not None:
-                evidence = {"check": dict(top["check"]), "events": top["after"], "days": 1,
-                            "said": f"{top['after']} `{top['check']['rule']}` refusals of {_who(top['check'])} in the "
-                                    f"day after {cand['id']} merged; per intent: "
-                                    f"{evolve_worse.said(top['per_intent'])}"}
-                cause = cause_of(cfg, cand, evidence["check"], evidence["events"], 1, evidence["said"])
+                why = (f"refusals: {got['after']} `{c['rule']}` refusals of {_who(c)} in "
+                       f"{round((end - t0) / 3600, 1)} h, {got['after_per_day']}/day against "
+                       f"{got['before_per_day']}/day before (p {got['p']}); per intent: "
+                       f"{evolve_worse.said(got['per_intent'])}")
+                evidence = {"check": dict(c), "events": got["after"], "days": 1,
+                            "said": f"{got['after']} `{c['rule']}` refusals of {_who(c)} in the day after "
+                                    f"{' and '.join(ids)} merged; per intent: {evolve_worse.said(got['per_intent'])}",
+                            **({"suspects": ids} if len(group) > 1 else {})}
+                # Undone only where the spike is in a member's own target,
+                # and that target is really worse; never for a number no
+                # member set out to move.
+                mine = {str(e["id"]): w for e in group if (w := own_target_worse(cfg, e, c, end)) is not None}
+                if mine:
+                    for cid, w in mine.items():
+                        blame.setdefault(cid, []).append(f"{why}; its own check: {evolve_worse.said(w)}")
+                        owned.setdefault(cid, {**evidence, "undone": sorted(mine)})
+                    got["own"] = {cid: {k: w.get(k) for k in ("before", "after", "p")} for cid, w in mine.items()}
+                elif fix is None:
+                    fix = {**evidence, "suspects": ids, "undone": []}
+                    got["fix_only"] = True
     if cfg["EVOLVE_PROBES"] and not rec.get("probed"):
         try:
             probe = live_probe(cfg, ask)
@@ -8668,28 +8792,57 @@ def watch(cfg: Config, publisher: Publisher | None = None, ask: probes_lib.Ask |
         if j0 is not None and j1 is not None and j1 < j0:
             reasons.append(f"J fell from {j0} to {j1} over {window} h")
     rec.update(last_check=iso(now()), checks=checks)
+    states[cand["id"]] = rec
     out: Json = {"ok": True, "watching": cand["id"], "hours": round(hours, 2), **extra}
-    if reasons:
-        _private_json(watch_dir() / f"{cand['id']}.json", {"id": cand["id"], "gen": gen, "reasons": reasons,
-                                                          "checks": checks, "at": iso(now())})
-        got = revert(cfg, cand, publisher, reasons, checks, cause)
+    for cid in ids:
+        if reasons:
+            blame.setdefault(cid, [])[:0] = reasons
+    undone = []
+    for member in group:
+        cid = str(member["id"])
+        mine = blame.get(cid)
+        own = states.get(cid) if cid != cand["id"] else rec
+        if not mine or (own or {}).get("reverted") or (own or {}).get("worse_pending"):
+            continue  # nothing against it, or already undone (or on its way)
+        mrec = states.setdefault(cid, {}) if own is None else own
+        evidence = owned.get(cid)
+        cause = (cause_of(cfg, member, evidence["check"], evidence["events"], 1, evidence["said"],
+                          evidence.get("suspects") or (), evidence.get("undone")) if evidence else None)
+        _private_json(watch_dir() / f"{cid}.json", {"id": cid, "gen": member.get("gen"), "reasons": mine,
+                                                   "checks": checks, "at": iso(now())})
+        got = revert(cfg, member, publisher, mine, checks, cause)
+        undone.append(cid)
+        out["revert"] = got
         if evidence is not None and not got.get("pr_number"):
             # A corroborated refusal spike whose revert did not open (GitHub
             # refused, or DRY_RUN): kept, with its own reasons, for
-            # worse_reverts to try again; its cause waits for the revert.
-            rec.update(revert=got, worse_pending={"reasons": reasons, "checks": checks, "evidence": evidence,
-                                                  "tries": 0 if dry_run() else 1, "previewed": dry_run()})
-            states[cand["id"]] = rec
-            out.update(pending=True, revert=got)
-            return finish(out)
-        rec.update(done=True, reverted=True, revert=got)
+            # worse_reverts to try again; its cause waits for the revert
+            # (DRY_RUN says once where it would go).
+            mrec.update(revert=got, worse_pending={"reasons": mine, "checks": checks, "evidence": evidence,
+                                                   "tries": 0 if dry_run() else 1, "previewed": dry_run()})
+            if dry_run() and cause is not None:
+                mrec["cause_pending"] = {**evidence, "tries": 0}
+            out["pending"] = True
+            continue
+        mrec.update(done=True, reverted=True, revert=got)
         if cause is not None and evidence is not None:
-            rec["cause_pending"] = {**evidence, "tries": 0}  # sent by send_causes, below
-        states[cand["id"]] = rec
+            mrec["cause_pending"] = {**evidence, "tries": 0}  # sent by send_causes, below
         _private_json(watch_dir() / "state.json", states)  # before anything else can stop the watch
-        out.update(reverted=True, revert=got)
-        say(f"evolve-watch reverts {cand['id']}; the numbers are in its public issue and secrets/evolve-watch/")
-    elif closing:
+        out["reverted"] = True
+        say(f"evolve-watch reverts {cid}; the numbers are in its public issue and secrets/evolve-watch/")
+    if len(group) > 1 and undone:
+        out["undone"] = undone
+    if fix is not None and not rec.get("fix"):
+        # Fix by default: a really-worse spike no member aimed at undoes
+        # nothing; its cause goes to whoever can edit it, with the group
+        # named as suspects (send_causes, below).
+        rec["fix"] = {"check": fix["check"], "suspects": ids, "at": iso(now())}
+        if not rec.get("cause_pending"):
+            rec["cause_pending"] = {**fix, "tries": 0}
+        out["fix"] = rec["fix"]
+    if cand["id"] in undone and not rec.get("worse_pending"):
+        rec["done"] = True
+    elif closing and not rec.get("worse_pending"):
         rec["done"] = True
         out["closed"] = True
     states[cand["id"]] = rec
