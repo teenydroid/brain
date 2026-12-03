@@ -8417,10 +8417,13 @@ def file_routed_issue(cfg: Config, route: Mapping[str, Any], publisher: "Publish
 
 def operator_issue(cfg: Config, route: Mapping[str, Any], publisher: "Publisher | None") -> Json:
     """A cause only the operator may fix (cause_of's `operator`): its one
-    public issue on EVOLVE_ISSUE_REPO, labelled `needs-operator`, through
-    the routed issue's path and lock (evolve_route.file_issue): at most one
-    per cause family, ever; a family already filed is named, not filed
-    again. Under DRY_RUN it says what it would open."""
+    open public issue on EVOLVE_ISSUE_REPO, labelled `needs-operator`,
+    through the routed issue's path and lock (evolve_route.file_issue). A
+    family whose issue is still open is named, and nothing is filed; one
+    whose last issue was closed (its fix landed, #472 when #474 merged) and
+    that got worse again gets a new issue linking the closed one. Under
+    DRY_RUN it says what it would open (an issue on record is taken as open:
+    GitHub is not asked)."""
     base: Json = {"family": route.get("family"), "to": evolve_route.OPERATOR}
     if dry_run() or publisher is None:
         seen = evolve_route.filed_issue(evolve_route.read_log(routed_log()), str(route.get("family")))
@@ -8429,8 +8432,10 @@ def operator_issue(cfg: Config, route: Mapping[str, Any], publisher: "Publisher 
         return {**base, "dry_run": True, "would_open_issue": route["title"], "repo": cfg["EVOLVE_ISSUE_REPO"],
                 "labels": [evolve_route.FROZEN_LABEL]}
     with held_lock("routed-issue"):
-        got = evolve_route.file_issue(dict(route), cfg["EVOLVE_ISSUE_REPO"], publisher, routed_log(), iso(now()),
-                                      labels=(evolve_route.FROZEN_LABEL,), to=evolve_route.OPERATOR)
+        repo = cfg["EVOLVE_ISSUE_REPO"]
+        got = evolve_route.file_issue(dict(route), repo, publisher, routed_log(), iso(now()),
+                                      labels=(evolve_route.FROZEN_LABEL,), to=evolve_route.OPERATOR,
+                                      is_open=lambda n: _issue_open(publisher, repo, n))
     return {**base, **got}
 
 

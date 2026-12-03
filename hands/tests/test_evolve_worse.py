@@ -736,6 +736,29 @@ class GroupBlame(WorseCase):
         self.assertEqual(evolve.send_cause(evolve.load_config(), route, self.pub)["issue"], 102)
         self.assertEqual(len(self.pub.issues), 2)
 
+    def test_a_family_whose_operator_issue_closed_gets_a_new_one_that_links_it(self):
+        """One open needs-operator issue per family: #472 was closed when
+        #474 merged; the same duplicates coming back are told again."""
+        self.live()
+        self.g16()
+        cfg = evolve.load_config()
+        route = evolve.cause_of(cfg, self.entries()["g16c3"], DUPLICATES | {"verb": "upvote_moltbook"}, 5, 1, "5 of 9")
+        first = evolve.send_cause(cfg, route, self.pub)
+        self.assertEqual((first["to"], first["issue"]), ("operator", 101))
+        # While it is open: named, nothing filed.
+        self.assertEqual(evolve.send_cause(cfg, route, self.pub)["issue"], 101)
+        self.assertEqual(len(self.pub.issues), 1)
+        # Closed (its fix landed), then worse again: one new issue, linking it.
+        self.pub.closed.add(101)
+        again = evolve.send_cause(cfg, route, self.pub)
+        self.assertEqual(again["issue"], 102)
+        self.assertEqual(again["recurred_after"], 101)
+        self.assertTrue(self.pub.issues[-1]["body"].startswith("This came back after #101, which is closed."))
+        self.assertEqual(self.pub.labels[-1]["labels"], ["needs-operator"])
+        # And that one, open, is named from then on.
+        self.assertEqual(evolve.send_cause(cfg, route, self.pub)["issue"], 102)
+        self.assertEqual(len(self.pub.issues), 2)
+
     def test_a_spike_no_member_aimed_at_undoes_nothing_and_its_cause_names_the_group(self):
         """g20c3 (a comment rule) and g20c4 (a playbook) merged 16 seconds
         apart; neither aimed at brief's duplicates."""

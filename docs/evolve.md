@@ -1535,7 +1535,9 @@ against `evals/frozen.txt` as of main (`main_patterns`: Teeny's clone's
 - **Otherwise frozen** (`evals/frozen.txt`; the wants lane off): the mind
   could not ship it, so `bin/evolve run` opens one public issue on `EVOLVE_ISSUE_REPO`
   through the guard's judge (`HandsPublisher.open_issue`), asking for the
-  `help wanted` label (`hands/gh` adds it once the issue is open; a label the
+  `help wanted` label, and `needs-operator` too when its fix is in the fence,
+  which only the operator lands (`evolve_route.issue_labels`; the operator
+  digest counts every open `needs-operator` issue) (`hands/gh` adds them once the issue is open; a label the
   repository refuses leaves the issue unlabelled, never unfiled), once per family (`state/evolve/routed.jsonl`; an error is retried at
   the next run). Under `DRY_RUN` it says what it would open and records
   nothing.
@@ -2987,15 +2989,21 @@ code, not the beat's `bin/lib/tick.py`:
   `wants-file`). With `WANTS=0` it is not handed, and the issue names it.
 - **frozen**: bin/evolve writes the fix and opens it as a draft for a person
   (`frozen_fix`, 1b).
-- **the fence, or nothing above can take it**: one public issue.
+- **nothing above can take it**: one public issue, labelled `help wanted`.
 - **Moltbook's code**: I write nothing for it (the operator, 2026-11-25),
   so the operator gets it: one public issue on `EVOLVE_ISSUE_REPO`,
   labelled `needs-operator` (`operator_issue`, `evolve_route.operator_brief`),
   with the evidence's counts, the group's suspects, which were undone and
-  which kept, and the code. At most one per cause family, ever: a family
-  already filed in `state/evolve/routed.jsonl` names its issue and files
-  nothing (g16's duplicates waited four days for #474 with nothing filed
-  for them). `DRY_RUN` says what it would open.
+  which kept, and the code. One **open** issue per cause family: while the
+  family's issue in `state/evolve/routed.jsonl` is open it is named and
+  nothing is filed; once it is closed (its fix landed: #472 closed when #474
+  merged) and the number gets worse again, a new issue opens that links it
+  ("This came back after #472"). g16's duplicates waited four days for #474
+  with nothing filed for them. `DRY_RUN` says what it would open, and takes
+  an issue on record as open (GitHub is not asked).
+- **The fence**: one public issue, as above, labelled `needs-operator` as
+  well as `help wanted`, so everything that waits on the operator carries
+  one label.
 - a cron job's failures and a share of reach name no code: nothing is sent.
 
 It is done once per change, and kept until it is really done. A worse

@@ -16,7 +16,8 @@ repository, labelled `operator-digest` and edited in place each day:
   `needs_verification`), the ones still open apart from the expired ones;
 - my mind's notes for the operator (`state/home/notes/outbox/`);
 - asks only a person can land (`build_requests`, `needs_person`);
-- open issues labelled `evolve:frozen` or `help wanted`;
+- open issues labelled `evolve:frozen`, `help wanted` or `needs-operator`
+  (one with `needs-operator` is counted under it alone);
 - open pull requests whose last audit by the babysitter says `needs the
   operator` or `blocked` (`babysit_audits`, the verdict its comment
   carries), and the drafts from `teeny/frozen-*` labelled `needs-operator`.
@@ -65,8 +66,11 @@ TITLE = "What waits on a person (daily operator digest)"
 #: Where it is filed, as bin/lib/health.py files its alarm. GitHub keeps
 #: answering the old name of a renamed repository.
 DEFAULT_REPO = "tiny-terminal/brain"
-#: The labels on the issues that wait for a person.
-ISSUE_LABELS = ("evolve:frozen", "help wanted")
+#: The labels on the issues that wait for a person. `needs-operator` is on
+#: everything only the operator can settle (evolve-watch's operator issues,
+#: and routed issues whose fix is in the fence, which carry `help wanted`
+#: too): an issue with it is counted under it alone.
+ISSUE_LABELS = ("evolve:frozen", "help wanted", "needs-operator")
 #: The babysitter's verdicts that need a person (babysit/actions.py _HEADLINES).
 BABYSIT_VERDICTS = {"needs_operator": "needs the operator", "blocked": "blocked"}
 #: A pull request's last audit counts only this fresh when GitHub cannot say
@@ -320,7 +324,8 @@ def issue_queues(gh: GitHubApi, repo: str) -> list[Queue]:
             queue.error = _github_error(error)
             out.append(queue)
             continue
-        items = [i for i in (got if isinstance(got, list) else []) if isinstance(i, Mapping) and "pull_request" not in i]
+        items = [i for i in (got if isinstance(got, list) else []) if isinstance(i, Mapping) and "pull_request" not in i
+                 and (label == FROZEN_LABEL or FROZEN_LABEL not in _labels(i))]
         queue.count = len(items)
         queue.oldest = _oldest(i.get("created_at") for i in items)
         queue.refs = [f"#{int(i['number'])}" for i in sorted(items, key=lambda i: int(i.get("number") or 0))

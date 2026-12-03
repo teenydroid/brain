@@ -255,6 +255,20 @@ class Routed(RoutedCase):
         self.assertEqual(len(publisher.issues), 1)  # filed once
         self.assertEqual(self.status_row(fid)["routed"]["said"], "routed to an issue (#101)")
 
+    def test_an_issue_whose_fix_is_in_the_fence_waits_on_the_operator_and_says_so(self):
+        """Only the operator lands the fence, so its issue carries
+        `needs-operator` beside `help wanted` (the operator digest counts
+        it); one whose fix is only frozen stays `help wanted`."""
+        log = self.root / "routed.jsonl"
+        publisher = LabelPublisher()
+        for family, stuck, labels in (("refusals:x:duplicate", ["hands/x"], ["help wanted"]),
+                                      ("refusals:guard:held", ["bin/lib/frozen.py"], ["help wanted", "needs-operator"])):
+            with self.subTest(family=family):
+                route = {"family": family, "findings": ["f:" + family], "frozen": stuck, "title": "t", "text": "b"}
+                self.assertEqual(evolve_route.issue_labels(route), labels)
+                evolve_route.file_issue(route, "tiny-terminal/brain", publisher, log, "2026-12-03T00:00:00Z")
+                self.assertEqual(publisher.issues[-1]["labels"], labels)
+
     def test_a_publisher_that_cannot_label_still_opens_the_issue(self):
         self.wants_off()
         self.refusals("x-quote", 6)
