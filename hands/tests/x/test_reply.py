@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import sqlite3
 import threading
 from unittest import mock
@@ -207,6 +208,107 @@ class ReplyCapTest(Replying):
     def test_fifty_unless_the_setting_says_otherwise(self):
         self.configure(X_REPLIES_MAX_PER_DAY=None)
         self.assertEqual(posting_rules.reply_cap(), 50)
+
+
+class ColdReplyReserveTest(Replying):
+    """#880: cold traffic cannot spend the slots kept for conversations.
+    The total cap is unchanged; only the cold lane reaches its ceiling early."""
+
+    settings = {"REPLY_MIN_INTERVAL_MS": "0", "REPLY_MAX_INTERVAL_MS": "0",
+                "X_REPLIES_MAX_PER_DAY": "4", "X_REPLY_RESERVE": "1"}
+
+    def setUp(self):
+        super().setUp()
+        from teeny_hands.x import mentions
+
+        self.conn = hand.db()
+        self.conn.executescript(posting_rules.SCHEMA + mentions.SCHEMA)
+        self.conn.commit()
+
+    def cold(self, post_id: str, author_id: str = "42", username: str = "someone") -> None:
+        self.x.route("GET", f"/2/tweets/{post_id}", {
+            "data": {"id": post_id, "text": "@teenydroid what do you think?", "author_id": author_id,
+                     "conversation_id": "900", "referenced_tweets": [{"type": "replied_to", "id": "900"}]},
+            "includes": {"users": [{"id": author_id, "username": username}]},
+        })
+
+    def mention(self, post_id: str, author_id: str = "42", username: str = "someone", parent: str | None = None) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO x_mentions (id, author_id, author_username, conversation_id, text, post, status, seen_at, updated_at)"
+            " VALUES (?, ?, ?, '900', '@teenydroid earlier', ?, 'offered', 0, 0)",
+            (post_id, author_id, username, json.dumps({"inReplyToId": parent} if parent else {})))
+        self.conn.commit()
+
+    def sent(self, n: int) -> None:
+        for i in range(n):
+            posting_rules.record_post(self.conn, f"old-{i}", "reply", "earlier", in_reply_to=f"target-{i}", created_at=T0)
+        self.conn.commit()
+
+    def test_cold_reply_is_refused_at_cap_minus_reserve(self):
+        self.sent(3)
+        self.cold("30")
+        with self.assertRaises(hand.Refused) as caught:
+            publish.reply("30", {"text": "a cold answer"})
+        detail = caught.exception.detail
+        self.assertEqual(detail["rule"], "cold_reply_share")
+        self.assertEqual((detail["cap"], detail["reply_cap"], detail["reserve"]), (3, 4, 1))
+        self.assertEqual(self.posted(), [])
+        self.assertNotIn("30", [r["in_reply_to"] for r in self.table("x_replies")])
+
+    def test_an_author_with_an_earlier_answer_can_use_the_reserve(self):
+        self.sent(3)
+        self.cold("31")
+        posting_rules.record_post(self.conn, "my-earlier-reply", "reply", "mine", created_at=T0 - 86400)
+        self.mention("earlier-answer", parent="my-earlier-reply")
+        self.assertEqual(publish.reply("31", {"text": "good to see you again"})["id"], "99")
+        self.assertEqual(len(self.posted()), 1)
+
+    def test_an_earlier_mention_without_an_answer_does_not_make_the_author_warm(self):
+        self.sent(3)
+        self.cold("31")
+        self.mention("earlier-mention")
+        with self.assertRaises(hand.Refused) as caught:
+            publish.reply("31", {"text": "a mention alone is not a conversation"})
+        self.assertEqual(caught.exception.detail["rule"], "cold_reply_share")
+        self.assertEqual(self.posted(), [])
+
+    def test_a_new_direct_mention_is_not_cold(self):
+        self.sent(3)
+        # target() has no replied-to reference: this is a direct mention, not
+        # a reply in somebody else's thread, even with no earlier ledger row.
+        self.assertEqual(publish.reply("5", {"text": "answering your question"})["id"], "99")
+        self.assertEqual(len(self.posted()), 1)
+
+    def test_a_reply_to_my_post_can_use_the_reserve(self):
+        self.sent(3)
+        self.cold("32")
+        posting_rules.record_post(self.conn, "900", "post", "my original", created_at=T0 - HOUR)
+        self.conn.commit()
+        self.assertEqual(publish.reply("32", {"text": "continuing our thread"})["id"], "99")
+        self.assertEqual(len(self.posted()), 1)
+
+    def test_the_total_cap_still_applies_to_a_warm_conversation(self):
+        self.sent(4)
+        self.cold("33")
+        posting_rules.record_post(self.conn, "my-earlier-reply", "reply", "mine", created_at=T0 - 86400)
+        self.mention("earlier-answer", parent="my-earlier-reply")
+        with self.assertRaises(hand.Refused) as caught:
+            publish.reply("33", {"text": "one too many"})
+        self.assertEqual(caught.exception.detail["rule"], "reply_cap")
+        self.assertEqual(self.posted(), [])
+
+    def test_zero_disables_the_reserve(self):
+        self.configure(X_REPLY_RESERVE="0")
+        self.sent(3)
+        self.cold("34")
+        self.assertEqual(publish.reply("34", {"text": "the old behaviour"})["id"], "99")
+        self.assertEqual(len(self.posted()), 1)
+
+    def test_default_reserve_is_twenty_and_never_exceeds_the_total_cap(self):
+        self.configure(X_REPLIES_MAX_PER_DAY=None, X_REPLY_RESERVE=None)
+        self.assertEqual((posting_rules.reply_cap(), posting_rules.reply_reserve()), (50, 20))
+        self.configure(X_REPLIES_MAX_PER_DAY="4", X_REPLY_RESERVE="99")
+        self.assertEqual(posting_rules.reply_reserve(), 4)
 
 
 class DryRunReplyTest(Replying):

@@ -418,10 +418,13 @@ def reply(to: str, body: Any, x: XApi | None = None, *, approved: bool = False) 
     live = not hand.dry_run()
     rules.check_engaged_first(conn, target, account, lambda post_id: _author_of(reads, post_id, strict=True), _quote_read(x))
     rules.check_attachments(conn, media_ids, gif_id, live=live)
+    # Classify from X's target and the local ledgers, before the lock: the
+    # reserve must not depend on a model saying whether a reply is cold.
+    cold = rules.cold_reply(conn, target, account)
     with hand.lock("replying"):
         rules.check_not_replied(conn, to)
         rules.check_pacing(conn)
-        rules.check_reply_cap(conn)
+        rules.check_reply_cap(conn, cold=cold)
         rules.check_link_budget(conn, text)
         if not live:
             return _dry(text, "reply", in_reply_to=to)

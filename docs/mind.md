@@ -170,6 +170,17 @@ one author a UTC day (`PER_AUTHOR_PER_DAY`), and nothing once the day's
 replies reach the hand's `X_REPLIES_MAX_PER_DAY` (50). A two-week backlog had
 gone out at 129 replies before 10:00Z that day, 27 of them to one account.
 
+Since #880, the last `X_REPLY_RESERVE` of those daily slots (20 by default,
+clamped to the total cap; `0` disables the reserve) are for people already
+talking to the account. A cold mention in somebody else's thread is refused
+at cap minus reserve (`rule: cold_reply_share`); a direct mention, a reply
+under one of the account's posts, or an author with an earlier answer can
+still use the whole cap. Once the cold share is full, `bin/x-replies` leaves
+cold mentions offered without spending a drafting turn, and keeps looking
+for a warm one. The hand repeats the classification from X's target and the
+ledgers before its posting lock, then checks the reserved share under that
+lock, so this is not a model-supplied label.
+
 Since 2026-12-02 (#765) a mention in someone else's thread (its conversation
 is not one of Teeny's own posts, and it does not answer a post of Teeny's) is
 skipped before any turn is drafted when Teeny has already answered that
