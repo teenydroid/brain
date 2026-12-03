@@ -4,7 +4,7 @@
 # characters, bin/lib/tick.py reply_guidance), and with TEENY_INBOX=core the
 # core's queue drafts from it (bin/lib/inbound_config.py). Edit it to change
 # how live replies are chosen and written; caps and the guard stay in code.
-description = "answer the people who mentioned @teenydroid"
+description = "answer the people who mentioned @tinyterminal_ (or the old @teenydroid)"
 output = "reply"
 max_per_day = 40
 

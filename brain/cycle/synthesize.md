@@ -14,7 +14,7 @@ Pick the **four or five** improvements that would do the most for you. Each one 
 ## Public-safe
 
 These issues are public. Write them from what anyone could see:
-- No people's names or handles (other than teenydroid), no emails, wallet addresses, amounts in anyone's wallet, or links outside your own repos and sites.
+- No people's names or handles (other than your own: tinyterminal_ or teenydroid), no emails, wallet addresses, amounts in anyone's wallet, or links outside your own repos and sites.
 - Never quote a message someone sent you.
 - Describe a problem by its numbers and the code it lives in, not by private logs.
 
