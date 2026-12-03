@@ -325,14 +325,22 @@ export function readPriceBook(doc: unknown): PriceBook {
  * venice's).
  */
 export function listCostMicro(book: PriceBook | undefined, c: Charge): number | undefined {
-  const rates = book?.[c.model];
+  if (!book || !Object.hasOwn(book, c.model)) return undefined;
+  const rates = book[c.model];
   if (!rates) return undefined;
-  // A provider row with no usable rates is no row: fall back to OpenRouter's, as for a provider with none.
-  const usable = (r: PriceBook[string][string] | undefined): r is PriceBook[string][string] & { input: number; output: number } => typeof r?.input === "number" && typeof r.output === "number";
-  const rate = [c.provider ? rates[c.provider] : undefined, rates.openrouter].find(usable);
-  if (!rate || c.promptTokens === undefined) return undefined;
-  const cached = Math.min(c.cachedTokens ?? 0, c.promptTokens);
-  const usd = (c.promptTokens - cached) * rate.input + cached * (rate.cacheRead ?? rate.input) + (c.outputTokens ?? 0) * rate.output;
+  const nonNegFinite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  // A provider row with no usable finite non-negative rates is no row: fall back to OpenRouter's.
+  const usable = (r: PriceBook[string][string] | undefined): r is PriceBook[string][string] & { input: number; output: number } =>
+    nonNegFinite(r?.input) && nonNegFinite(r?.output);
+  const providerRate = c.provider && Object.hasOwn(rates, c.provider) ? rates[c.provider] : undefined;
+  const openrouterRate = Object.hasOwn(rates, "openrouter") ? rates.openrouter : undefined;
+  const rate = [providerRate, openrouterRate].find(usable);
+  if (!rate || !nonNegFinite(c.promptTokens)) return undefined;
+  const cachedTokens = nonNegFinite(c.cachedTokens) ? c.cachedTokens : 0;
+  const outputTokens = nonNegFinite(c.outputTokens) ? c.outputTokens : 0;
+  const cached = Math.min(cachedTokens, c.promptTokens);
+  const cacheRate = nonNegFinite(rate.cacheRead) ? rate.cacheRead : rate.input;
+  const usd = (c.promptTokens - cached) * rate.input + cached * cacheRate + outputTokens * rate.output;
   return Math.round(usd);
 }
 
