@@ -392,11 +392,10 @@ services:
     volumes:
       - ingest-storage:/data
 
-  # teeny.enamakel.com's old landing page (nginx/teeny.enamakel.com.conf
-  # proxies everything but X's webhook to 127.0.0.1:3120). The site lives at
-  # https://teenydroid.github.io now, built and published by
-  # teenydroid/teenydroid.github.io; this answers the bare root with a 301
-  # there and any other path with a 404 (web-redirect.conf).
+  # teeny.enamakel.com's redirect (nginx/teeny.enamakel.com.conf proxies
+  # everything but X's webhook to 127.0.0.1:3120). The site lives at
+  # https://tinyterminal.wiki now; this sends every path there
+  # (web-redirect.conf).
   web:
     image: nginx:1.30.8-alpine
     restart: unless-stopped

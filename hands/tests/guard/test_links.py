@@ -220,7 +220,10 @@ class OwnWorkAndNewsTest(unittest.TestCase):
             "https://teeny.enamakel.com",
             "https://teeny.enamakel.com/diary",
             "https://x402.teeny.enamakel.com/stats",
-            # The site moved to GitHub Pages on 2026-11-28.
+            # The site moved to its own domain on 2026-12-03.
+            "https://tinyterminal.wiki/",
+            "tinyterminal.wiki/rewards",
+            # Its former home on GitHub Pages.
             "https://teenydroid.github.io/",
             "https://teenydroid.github.io/rewards/",
             "teenydroid.github.io/rewards",
@@ -297,6 +300,9 @@ class OwnWorkAndNewsTest(unittest.TestCase):
             "https://evil.example/teenydroid.github.io/",
             "https://teenydroid.github.io@evil.example/",
             "https://notteenydroid.github.io/",
+            "https://tinyterminal.wiki.evil.example/",
+            "https://nottinyterminal.wiki/",
+            "https://tinyterminal.wiki@evil.example/",
             "https://evil.example/github.com/tiny-terminal",
             "https://teeny.enamakel.com.evil.example/",
             "https://evilteeny.enamakel.com.example/",
