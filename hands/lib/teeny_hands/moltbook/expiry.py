@@ -1,29 +1,31 @@
-"""Challenges nobody answered: marked `expired`, and the beat told the write
-never went out (docs/hands.md, "moltbook").
+"""Challenges nobody answered: marked `expired`, and the beat told
+(docs/hands.md, "moltbook").
 
-A write Moltbook sets a challenge on stays hidden until the challenge is
-answered, within 5 minutes. When this hand cannot read one with confidence it
+Moltbook sets a challenge on a write, to be answered within 5 minutes. When
+this hand cannot read one with confidence it
 guesses nothing, keeps it in `moltbook_pending` as `needs_verification` for
 the operator (`hands/moltbook verify`), and refuses (rule `verification`).
 Until 2026-12-02 nothing came after that: on the box 60 such rows sat past
 their `expires_at`, still `needs_verification`, and the beat that wrote them
-had been told only that the operator might answer. It never learned that
-the comment or post did not go out.
+had been told only that the operator might answer. It never learned how
+it ended.
 
 `sweep` runs before each `inbox` scan (every beat, bin/tick) and with
 `pending`. Every `needs_verification` row past its expiry (its `expires_at`,
 or 5 minutes after it was recorded when Moltbook gave none) becomes
 `expired`. For each that expired in the last TELL_HOURS the beat's inbox gets
 one `hand / outcome` stimulus, as bin/lib/tick.py writes for an intent it
-carried out: what was written, where, that nobody saw it, and that it may be
-written again or let go. An older one is marked and not told: news days old
+carried out: what was written, where, and that it stands. An older one is
+marked and not told: news days old
 is not something to answer. The failure count is not touched: the hand
 counted the challenge when it left it pending (actions._settle).
 
-A comment that expired this way is no longer an answer to anything
-(rules.unseen_comments), so `once_per_post` and `once_per_parent` let its
-rewrite through, as the retell rule lets a post whose challenge failed go
-out again. It still counts against the day's caps: Moltbook created it.
+An unanswered challenge does not hide the write. From 2026-11-15 to 12-02,
+39 of the 78 comments whose challenge failed or expired drew replies, about
+as often as verified ones (425 of 832), most of them well after the 5
+minutes; 6 of 34 such posts drew comments. So an expired comment is still
+Teeny's answer: `once_per_post` and `once_per_parent` count it, and the beat
+is told not to write it again. It counts against the day's caps too.
 
 Under DRY_RUN nothing is marked or told: no challenge was recorded.
 """
@@ -90,28 +92,25 @@ def _clip(text: Any) -> str | None:
 
 
 def tell(pending_id: int, kind: str, content_id: str | None, expired_at: float, row: Json) -> bool:
-    """One `hand / outcome` stimulus for the beat: this write never went
-    out. False when it was told already."""
+    """One `hand / outcome` stimulus for the beat: this write's challenge
+    expired, and the write stands. False when it was told already."""
     words = _clip(row.get("body"))
     when_text = _iso(expired_at)
     if kind == "post":
         where = f' "{row["title"]}" in m/{row["submolt"]}' if row.get("title") and row.get("submolt") else ""
-        text = (f"post_moltbook{where}: never went out. Moltbook set a verification challenge on it that this hand"
-                f" could not read with confidence, nobody answered it, and it expired at {when_text}; the post stays"
-                " hidden, so nobody saw it. If it still matters, post it again (post_moltbook, it may go out again"
-                " as it is); otherwise let it go.")
+        text = (f"post_moltbook{where}: Moltbook set a verification challenge on it that this hand could not read"
+                f" with confidence, nobody answered it, and it expired at {when_text}. The post may still show (6 of"
+                " 34 such posts drew comments) or may not; the same post again could say it twice, so if it still"
+                " matters, say something new.")
         payload: Json = {"do": "post_moltbook", "status": "expired", "pending_id": pending_id}
         if content_id:
             payload["post_id"] = content_id
     else:
         post_id, parent_id = row.get("post_id"), row.get("parent_id")
         where = (f" under comment {parent_id} on post {post_id}" if parent_id else f" on post {post_id}") if post_id else ""
-        again = (f' (comment_moltbook with "post_id": "{post_id}"'
-                 + (f', "parent_id": "{parent_id}"' if parent_id else "") + ")") if post_id else " (comment_moltbook)"
-        text = (f"comment_moltbook{where}: never went out. Moltbook set a verification challenge on it that this hand"
-                f" could not read with confidence, nobody answered it, and it expired at {when_text}; the comment"
-                f" stays hidden, so nobody saw it and what it answered is still unanswered. If it still matters,"
-                f" write it again{again}; otherwise let it go.")
+        text = (f"comment_moltbook{where}: Moltbook set a verification challenge on it that this hand could not read"
+                f" with confidence, nobody answered it, and it expired at {when_text}. The comment still shows (half"
+                " of such comments drew replies), so it stands as Teeny's answer there: do not write it again.")
         payload = {"do": "comment_moltbook", "status": "expired", "pending_id": pending_id}
         if content_id:
             payload["comment_id"] = content_id

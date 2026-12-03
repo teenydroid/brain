@@ -175,24 +175,23 @@ def _text(body: Mapping[str, Any], key: str, required: bool = True) -> str | Non
     return value
 
 
+def _counted(conn: sqlite3.Connection, sql: str, params: tuple[Any, ...]) -> sqlite3.Row | None:
+    marks = ",".join("?" * len(rules.COUNTED))
+    return conn.execute(sql.format(counted=marks), (*params, *rules.COUNTED)).fetchone()
+
+
 def _answered(conn: sqlite3.Connection, post_id: str, parent_id: str | None) -> str | None:
     """Teeny's comment already under this parent (or, with none, on this
-    post), as the ledger knows it. One nobody ever saw (its challenge failed
-    or expired, rules.unseen_comments) is not an answer."""
-    marks = ",".join("?" * len(rules.COUNTED))
+    post), as the ledger knows it. One whose challenge failed or expired is
+    still an answer: Moltbook shows it (live, 2026-11-15 to 12-02: 39 of the
+    78 drew replies, as verified ones do)."""
     if parent_id is not None:
-        rows = conn.execute(f"SELECT comment_id FROM moltbook_comments WHERE parent_id = ? AND status IN ({marks})"
-                            " ORDER BY at", (parent_id, *rules.COUNTED)).fetchall()
+        row = _counted(conn, "SELECT comment_id FROM moltbook_comments WHERE parent_id = ? AND status IN ({counted})"
+                             " ORDER BY at LIMIT 1", (parent_id,))
     else:
-        rows = conn.execute(f"SELECT comment_id FROM moltbook_comments WHERE post_id = ? AND parent_id IS NULL"
-                            f" AND status IN ({marks}) ORDER BY at", (post_id, *rules.COUNTED)).fetchall()
-    if not rows:
-        return None
-    unseen = rules.unseen_comments(conn)
-    for (comment_id,) in rows:
-        if comment_id is None or str(comment_id) not in unseen:
-            return str(comment_id or "") or "(in the ledger)"
-    return None
+        row = _counted(conn, "SELECT comment_id FROM moltbook_comments WHERE post_id = ? AND parent_id IS NULL"
+                             " AND status IN ({counted}) ORDER BY at LIMIT 1", (post_id,))
+    return None if row is None else str(row[0] or "") or "(in the ledger)"
 
 
 def _check_comment(conn: sqlite3.Connection, post_id: str, parent_id: str | None) -> None:

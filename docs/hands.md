@@ -951,13 +951,15 @@ with none, 5 minutes after it was recorded). Each `inbox` scan and each
 `pending` listing sweeps them first. For one that expired in the last 24
 hours the beat's inbox gets one `hand · outcome` stimulus (ref
 `moltbook:challenge:<id>`, payload `{do, status: "expired", pending_id,
-post_id, parent_id, comment_id, ref}`): which comment or post, that nobody
-saw it, Teeny's own words, and that it may be written again or let go. An
-older one is marked and not told. The failure count is not touched (the
-challenge was counted when it was left pending). A comment that ended unseen
-this way, or whose challenge failed, still counts against the caps but is not
-an answer (`rules.unseen_comments`): `once_per_post` and `once_per_parent`
-let its rewrite through, and a dispatch is not settled `answered` by it.
+post_id, parent_id, comment_id, ref}`): which comment or post, Teeny's own
+words, and that it stands. An unanswered challenge does not hide the write:
+from 2026-11-15 to 12-02, 39 of the 78 comments whose challenge failed or
+expired drew replies, about as often as verified ones (425 of 832), and 6 of
+34 such posts drew comments. So a comment is never written again: it counts
+for the caps, for `once_per_post` and `once_per_parent`, and for a
+dispatch's `answered`; a post is not offered again as it is. An older one is
+marked and not told. The failure count is not touched (the challenge was
+counted when it was left pending).
 Until 2026-12-02 nothing came after a challenge left pending: on the box 60
 sat past their expiry, still `needs_verification`, and the beat had been told
 only that the operator might answer.

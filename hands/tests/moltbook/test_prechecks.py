@@ -166,17 +166,26 @@ class BeatCommentTest(Case):
         self.assertEqual(self.guarded.call_count, 1)
         self.assertEqual(len(self.mb.requests("GET", f"/posts/{POST}/comments")), 1)
 
-    def test_a_comment_nobody_saw_does_not_block_writing_it_again(self):
-        # Its challenge expired unanswered (expiry.py): the beat is told to
-        # write it again, and once_per_parent lets that through.
+    def test_a_comment_whose_challenge_expired_still_counts_as_the_answer(self):
+        # Moltbook shows it anyway. Replayed on the live ledger (2026-12-03),
+        # four beat answers from 11-20 to 11-22 under a comment Teeny had
+        # answered with a failed or expired challenge would have gone out a
+        # second time had it not counted; the live hand refused them.
         self.thread([node(PARENT)])
-        ledger(EARLIER, PARENT, status="needs_verification")
-        conn = rules.db()
-        conn.execute("INSERT INTO moltbook_pending (at, kind, content_id, verification_code, challenge_text, expires_at,"
-                     " status) VALUES (?, 'comment', ?, 'v', 'c', ?, 'expired')", (T0 - HOUR, EARLIER, iso(T0 - HOUR)))
-        conn.close()
-        self.created("comment", MINE, path=f"/posts/{POST}/comments")
-        self.assertEqual(actions.comment({"post_id": POST, "parent_id": PARENT, "body": "again, seen"})["commented"], MINE)
+        for status, pending in (("needs_verification", "expired"), ("verification_failed", "failed")):
+            with self.subTest(pending=pending):
+                conn = rules.db()
+                conn.execute("DELETE FROM moltbook_comments")
+                conn.execute("DELETE FROM moltbook_pending")
+                conn.close()
+                ledger(EARLIER, PARENT, status=status)
+                conn = rules.db()
+                conn.execute("INSERT INTO moltbook_pending (at, kind, content_id, verification_code, challenge_text,"
+                             " expires_at, status) VALUES (?, 'comment', ?, 'v', 'c', ?, ?)",
+                             (T0 - HOUR, EARLIER, iso(T0 - HOUR), pending))
+                conn.close()
+                self.refused(actions.comment, {"post_id": POST, "parent_id": PARENT, "body": "again"}, "once_per_parent")
+                self.guarded.assert_not_called()
 
     def test_a_comment_still_waiting_on_its_challenge_still_counts_as_the_answer(self):
         self.thread([node(PARENT)])
