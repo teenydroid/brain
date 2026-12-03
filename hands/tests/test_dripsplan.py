@@ -100,6 +100,55 @@ class DripsplanTest(unittest.TestCase):
         self.assertEqual(strip("note: well-'known # x"), "note: well-'known")
         self.assertEqual(strip('"note": x # gone'), '"note": x')
 
+    def test_a_quoted_hash_inside_a_flow_mapping_survives(self):
+        # A '#' inside quotes is text wherever the quoted scalar starts:
+        # after '{', after '?' and after ':' with no space. The reader
+        # used to cut the line at that '#' and silently shorten the note.
+        strip = config._strip_comment
+        self.assertEqual(strip('{"a #b": "v"} # gone'), '{"a #b": "v"}')
+        self.assertEqual(strip('note:"a #b" # gone'), 'note:"a #b"')
+        self.assertEqual(strip('? "a #b": 1 # gone'), '? "a #b": 1')
+        got = config.validate(config.read_text(
+            'note: {"a #b": 1} # real comment\n'
+            "entries: [a/b]\nweights: [100]\n"))
+        self.assertEqual(got["note"], '{"a #b": 1}')
+
+    def test_plain_text_with_brace_question_or_colon_keeps_its_comment(self):
+        # '?', '{' and a spaceless ':' open a quote only where a scalar
+        # starts. In plain text the quote is an apostrophe, and the comment
+        # after it is still a comment.
+        strip = config._strip_comment
+        for line in ("note: really? 'tis fine", "note: a:'b",
+                     "note: x{'y", "recipient: x?'y", "note: a ? 'b",
+                     "note: http:'x", "note: foo {'y"):
+            self.assertEqual(strip(line + " # gone"), line, line)
+        self.assertEqual(strip('{"a":"b #c"} # gone'), '{"a":"b #c"}')
+        self.assertEqual(strip("note: {'a #b': 1} # gone"),
+                         "note: {'a #b': 1}")
+
+    def test_a_quoted_scalar_right_after_the_colon_keeps_its_hash(self):
+        # Thanks to #860 for these: the key's own colon may be followed
+        # directly by a quote. A single quote opens only if it closes on
+        # the line, so an apostrophe stays text.
+        strip = config._strip_comment
+        self.assertEqual(strip("note:'x # y' # gone"), "note:'x # y'")
+        self.assertEqual(strip('note:"x # y" # gone'), 'note:"x # y"')
+        self.assertEqual(strip("note:don't stop # gone"), "note:don't stop")
+        self.assertEqual(strip("note:'tis don't # gone"), "note:'tis don't")
+        self.assertEqual(strip("note:'a b # gone"), "note:'a b")
+        got = config.validate(config.read_text(
+            "note:'x # y' # gone\nentries: [a/b]\nweights: [100]\n"))
+        self.assertEqual(got["note"], "x # y")
+
+    def test_a_long_line_of_quotes_is_read_in_linear_time(self):
+        import time
+        strip = config._strip_comment
+        for line in ("x:'a " * 20000, "k: " + "a:'b " * 20000,
+                     "k:'a'" * 20000, "{'" * 20000):
+            start = time.monotonic()
+            strip(line)
+            self.assertLess(time.monotonic() - start, 1.0)
+
     def test_json_config_reads_and_validates(self):
         path = self.write("good.json", GOOD_JSON)
         got = config.validate(config.read(path), path)

@@ -70,10 +70,12 @@ def _text(text):
     return _value(text)
 
 
-def _opens_quote(out):
+def _opens_quote(out, ch, text, i, colons):
     """A quote opens a quoted scalar only where a scalar starts: at the
-    line's start, after "key: ", after "- ", or inside [ ] after "[" or ",".
-    An apostrophe inside a word ("don't", "O'Brien") is text."""
+    line's start, after "key:" (with or without a space), after "- ", or
+    inside a flow collection after "{", "[" or ",". An apostrophe inside a
+    word ("don't", "O'Brien") is text. `text[i:]` is the line after the quote
+    and `colons` how many colons came before it outside quotes."""
     spaced = bool(out) and out[-1] in " \t"
     j = len(out)
     while j and out[j - 1] in " \t":
@@ -83,7 +85,27 @@ def _opens_quote(out):
     last = out[j - 1]
     if last in "[,":
         return True
-    return spaced and (last == ":" or (last == "-" and j == 1))
+    k = j - 1  # the character before `last`, past any spaces
+    while k and out[k - 1] in " \t":
+        k -= 1
+    prev = out[k - 1] if k else ""
+    if last == "{":  # a flow mapping starts a scalar, "x{'y" is text
+        return not prev or prev in ":[,{-"
+    if last == "?":  # an explicit key, only at the start of an entry
+        return spaced and (not prev or (prev == "-" and k == 1))
+    if last == ":":
+        if spaced:
+            return True
+        if prev in "\"'":  # JSON's {"k":"v"}: a quoted key, then its value
+            return True
+        # "key:'v # w'" (the key's own colon, never "a:'b" in plain text);
+        # a single quote must close later, so "key:'tis" stays text.
+        if colons != 1:
+            return False
+        return ch == '"' or any(
+            text[n] == "'" and (n + 1 == len(text) or text[n + 1] in " \t")
+            for n in range(i, len(text)))
+    return spaced and last == "-" and j == 1
 
 
 def _strip_comment(text):
@@ -92,6 +114,7 @@ def _strip_comment(text):
     # apostrophe in "don't" must not swallow the comment after it, and
     # "issue#1" is text, not a comment.
     out, quote = [], None
+    colons = 0
     i = 0
     while i < len(text):
         ch = text[i]
@@ -107,11 +130,14 @@ def _strip_comment(text):
                     i += 1
                 else:
                     quote = None
-        elif ch in "\"'" and _opens_quote(out):
+        elif ch in "\"'" and _opens_quote(out, ch, text, i, colons):
             quote = ch
             out.append(ch)
         elif ch == "#" and (not out or out[-1] in " \t"):
             break
+        elif ch == ":":
+            colons += 1
+            out.append(ch)
         else:
             out.append(ch)
     return "".join(out).rstrip()
