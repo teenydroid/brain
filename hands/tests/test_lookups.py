@@ -205,25 +205,28 @@ class LookupTest(Scratch):
         found = json.loads(out["found"])
         self.assertEqual(found["job"], "moltbook-owed")
         self.assertEqual(found["runs"][0]["status"], "ok")
-        self.assertNotIn("abcdefghijklmnop", found["runs"][0]["last_line"])
+        self.assertEqual(sorted(found["runs"][0]), ["secs", "started", "status"])
         self.assertEqual(code, 2)
         self.assertIn("no cron job named nope", missing["refused"])
 
-    def test_job_runs_never_shows_what_a_private_job_printed_and_cuts_the_rest(self):
+    def test_job_runs_never_shows_what_any_job_printed(self):
         import cron_store
 
-        jobs = [{"id": "j1", "name": "teeny.dms-inbound", "expression": "*/5 * * * *", "enabled": True},
-                {"id": "j2", "name": "teeny.mind.wake-1", "expression": "0 * * * *", "enabled": True},
-                {"id": "j3", "name": "teeny.tick", "expression": "*/5 * * * *", "enabled": True}]
-        runs = [{"job_id": "j1", "seq": 1, "status": "ok", "output": "dm from a friend: my address is 1 Elm St"},
-                {"job_id": "j2", "seq": 1, "status": "ok", "output": "I told them my plan"},
-                {"job_id": "j3", "seq": 1, "status": "ok", "output": "line of words " * 400}]
+        secret = "a stranger's DM: my address is 1 Elm St"
+        names = ("dms-inbound", "mind.wake-1", "tick", "brand-new-job-nobody-audited")
+        jobs = [{"id": f"j{n}", "name": f"teeny.{name}", "expression": "*/5 * * * *", "enabled": True}
+                for n, name in enumerate(names)]
+        runs = [{"job_id": f"j{n}", "seq": 1, "status": "ok", "started_ms": T0 * 1000, "duration_ms": 2000,
+                 "output": f"first\n{secret}\n"} for n in range(len(names))]
         with mock.patch.object(cron_store, "jobs", return_value=jobs), mock.patch.object(cron_store, "runs", return_value=runs):
-            lines = {name: json.loads(self.look("job_runs", job=name)[1]["found"])["runs"][0]["last_line"]
-                     for name in ("dms-inbound", "mind.wake-1", "tick")}
-        for name in ("dms-inbound", "mind.wake-1"):
-            self.assertEqual(lines[name], "(not shown: this job handles private words)")
-        self.assertEqual(len(lines["tick"]), lookups.LAST_LINE_CHARS)
+            for name in names:
+                with self.subTest(job=name):
+                    code, out = self.look("job_runs", job=name)
+                    self.assertEqual(code, 0, out)
+                    self.assertNotIn("Elm", out["found"])
+                    self.assertNotIn("first", out["found"])
+                    run = json.loads(out["found"])["runs"][0]
+                    self.assertEqual((run["status"], run["secs"]), ("ok", 2.0))
 
     def test_the_hand_runs_with_dry_run_forced(self):
         calls = []
