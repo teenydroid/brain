@@ -23,7 +23,7 @@ Run it from the repository root with your shell (exec) tool: `hands/tasks <verb>
 
 - Acting (side effects in the world, each goes through the guard and the caps): add [--source S]; next; done
 - Job (writes state or calls the core): desk
-- Operator only (never call): none
+- Operator only (never call): resolve ID --by-person --note TEXT [--failed]
 - Read only: list [--status S] [--limit N]; accounts
 
 ## Verbs
@@ -33,14 +33,15 @@ Run it from the repository root with your shell (exec) tool: `hands/tasks <verb>
 | `add [--source S]` | A | `{goal, start_url, done_when, kind?, text?}`. |
 | `next` | A | The operator's open claim if it has one, else the oldest `pending` task, claimed. |
 | `done` | A | `{task_id, outcome: ok\|failed\|needs_human\|needs_code, notes, code_from?, screenshots?, account?, reddit?}`. |
+| `resolve ID --by-person --note TEXT [--failed]` | O | A `needs_human` task a person settled by hand: `ok` (or `failed` with `--failed`: they could not do it either), `resolved_by` `person`, their note added to the task's notes. |
 | `desk` | J | The operator's desk, as `build desk`: settles `task-done.json` through `done` (a report naming no `task_id` while `task.json` offered no task is discarded, not refused), then writes `next` to `task.json`. |
 | `list [--status S] [--limit N]` | R | The tasks, newest first. |
 | `accounts` | R | The accounts ledger: every account a signup task recorded (site, handle, why, task, when), newest first. |
 
 Kinds: R = read: no side effect beyond its read cache; A = acting: posts, sends, pays or opens something in the world; O = operator-only: the operator runs it, never you; J = job: writes state or calls the core, says nothing to anyone; scheduled jobs run it, you do not.
 
-Verbs named in the hand's source: `accounts`, `add`, `desk`, `done`, `list`, `next`.
+Verbs named in the hand's source: `accounts`, `add`, `desk`, `done`, `list`, `next`, `resolve`.
 
-Flags named in the hand's source: `--limit`, `--source`, `--status`.
+Flags named in the hand's source: `--by-person`, `--failed`, `--limit`, `--note`, `--source`, `--status`.
 
 For one verb's exact flags, run `hands/tasks <verb> --help` (never put a VAR= in front of a command: the shell refuses it, and DRY_RUN is not yours to set). The full account is in docs/hands.md.

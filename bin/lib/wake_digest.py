@@ -25,6 +25,9 @@ bin/lib/reply_pass.py puts the answer in front of each mind turn:
   the mind never goes on believing a pull request shipped that was closed;
 - the ask notes it moved to done/ with no outcome, which reply_pass moved
   back (`reopened`);
+- its own notes for the operator in `notes/outbox/` still unanswered two
+  days on, by id (bin/lib/outbox.py). These never make a wake non-quiet:
+  only the operator can answer them, so a wake has nothing to do about one;
 - pull requests a person merged or closed (the babysitter's sweep records
   them as `person_merge` and `person_close`, teeny_hands.babysit.ended), and
   the babysitter's own merges, closes and deploy reverts;
@@ -115,6 +118,8 @@ PR_VERBS = ("merge", "self_merge", "person_merge", "person_close", "sitter_close
 #: With no earlier wake on record, look back this far for pull request activity.
 FIRST_LOOKBACK = 3600.0
 HOME = ("home", "notes")
+#: The line naming outbox notes with no answer (bin/lib/outbox.py).
+OUTBOX_LABEL = "your notes/outbox/ notes with no operator answer after 2 days (waiting on them, not you)"
 EVERY = re.compile(r"(?:every\s+)?(\d+(?:\.\d+)?)\s*(m|min|mins|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\b", re.I)
 WORDS = {"hourly": 3600.0, "daily": 86400.0, "weekly": 7 * 86400.0}
 UNIT = {"m": 60.0, "h": 3600.0, "d": 86400.0, "w": 7 * 86400.0}
@@ -135,6 +140,7 @@ class Digest:
     stale_asks: list[str] = field(default_factory=list)
     settled_asks: list[str] = field(default_factory=list)
     reopened: list[str] = field(default_factory=list)
+    outbox: list[str] = field(default_factory=list)
     own_wake: str | None = None
     wakes_due: list[str] = field(default_factory=list)
     cron_failed: list[str] = field(default_factory=list)
@@ -483,6 +489,15 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
         print(f"wake-digest: asks: {exc}", file=sys.stderr)
         stale, settled = [], []
     reopened = list(reopened or [])
+    try:
+        if str(Path(__file__).resolve().parent) not in sys.path:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import outbox as outbox_lib  # noqa: PLC0415
+
+        unanswered = [f"{o['id']} {_short(o['name'], 40)} {o['age_days']:g}d" for o in outbox_lib.unanswered()]
+    except Exception as exc:  # noqa: BLE001
+        print(f"wake-digest: outbox: {exc}", file=sys.stderr)
+        unanswered = []
     window = since if since is not None else now - FIRST_LOOKBACK
     mine = own_wake(job)
     # Each of these fails on its own, like the asks: one that cannot be read
@@ -514,6 +529,7 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
     digest = Digest(kind=kind, since=since, quiet_streak=streak, new_notes=new_notes, due_checks=due,
                     unblocked=unblocked, soonest_until=soonest, pr_activity=activity, owed=owed,
                     unreadable=unreadable, stale_asks=stale, settled_asks=settled, reopened=reopened,
+                    outbox=unanswered,
                     own_wake=mine, wakes_due=wakes_due, cron_failed=cron_failed, goals=goals, memory=held)
     # The wake told to start a project starts the count again, or every quiet
     # wake after the third would be a project wake too.
@@ -613,6 +629,8 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
                      "no pull request activity, no cron failure, no wake of yours due.")
         if d.soonest_until:
             lines.append(f"Soonest blocked until: {d.soonest_until}.")
+        if d.outbox:
+            lines.append(_listed(OUTBOX_LABEL, d.outbox, shown))
         if d.goals:
             lines.append(_listed("goal deadlines (no change since your last wake)", d.goals, shown))
         if d.quiet_streak >= PROJECT_EVERY:
@@ -650,6 +668,8 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
             lines.append(_listed("goal deadlines (bin/teeny goals)", d.goals, shown))
         if d.unreadable:
             lines.append(_listed("there but not readable by code, look yourself", d.unreadable, shown))
+        if d.outbox:
+            lines.append(_listed(OUTBOX_LABEL, d.outbox, shown))
         if d.soonest_until:
             lines.append(f"Soonest still blocked until: {d.soonest_until}. Read only what is listed here.")
         else:

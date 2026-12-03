@@ -383,8 +383,30 @@ The pinned `tick` job (`bin/tick`, every 5 minutes) takes a batch and sends
 it to the tool-less `teeny` agent on a `teeny:mind` thread that starts fresh
 every 4 hours (`teeny:mind:2026-11-29T04`; `TEENY_MIND_THREAD_HOURS`, 0 for
 one thread forever). What carries over is memory recall, the follow-ups, the
-journal and the scoreboard, never the transcript: on 2026-11-28 one thread ran
-13 hours, overflowed 5 times and was folded 49 times. The full answer shape
+beat's own open asks, the journal and the scoreboard, never the transcript: on
+2026-11-28 one thread ran 13 hours, overflowed 5 times and was folded 49 times.
+Every beat's header lists its "Asks waiting" beside its "Follow-ups waiting":
+each `hand_to_mind`, `propose_change`, `queue_task` and `pitch_x` it sent that
+has not ended, with its age and where its own ledger says it stands
+(`teeny_hands.beat_asks`, below). The first beat of a new block also gets a
+carry-over of at most 800 characters (`tick.carry_over`): how many asks are
+still open, and the answers the last block had refused or failed and never
+sent.
+
+**The beat's own asks** (`beat_asks` in `hands.db`). Before them, a block that
+ended took its asks with it: from 2026-11-25 to 12-02 the beat sent 51
+`hand_to_mind` and set a follow-up for 10, and about ten of the mind's inbox
+notes were a hand-over filed again after it had "gone silent". Code now keeps
+one row per ask when it lands, by the ref its own ledger knows it by (an ask
+id in `build_requests` from #792, a browser task's id, a pitch's ref). At the
+start of every beat `beat_asks.refresh` reads each open one's ledger and closes
+the ones that ended. The beat hears how each ended exactly once: an ask's
+outcome already comes back as a `hand · outcome` and a task's as the
+operator's report, so those close quietly; a pitch has no ledger that ends it,
+so after its 24 hours on the studio's desk it closes with a `hand · outcome` of
+its own, saying how many studio runs saw it (never that it was used: nothing
+records which idea a post came from). An open `tick` or `self` ask with no row
+(filed before the table) is adopted. The full answer shape
 (about 11k characters) goes out on a thread's first beat, when it changes, and
 every sixth beat; the beats between end with a short reminder of it
 (`tick.answer_shape`). The agent answers with a `thought` and JSON intents (`reply_x`,
