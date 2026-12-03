@@ -730,9 +730,7 @@ class PromptsTest(unittest.TestCase):
         # 80 bytes, and moved some 26 KB of one-off blocks out of a playbook
         # its model re-read every run.
         # 9,100 until 2026-11-27: the wake's inbox pass takes about 300 bytes.
-        # 9,400 until 2026-12-02: a workaround names the hand fix it stands in
-        # for (teeny_hands.workarounds), about 150 bytes.
-        self.assertLess(len(text), 9_600)
+        self.assertLess(len(text), 9_400)
         self.assertIn("library/INDEX.md", text)
         # No Moltbook rules: Moltbook is the scripts' (the broker refuses the
         # mind's writes there) and its code is the operator's (2026-11-25, "too

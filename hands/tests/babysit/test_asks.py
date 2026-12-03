@@ -168,7 +168,7 @@ class WorkaroundTest(AsksCase):
         # It is no longer watched: the next sweep reads no pull request for it.
         api = FakePulls({})
         self.assertIsNone(asks.settle(api))
-        self.assertEqual(api.asked, [("teenydroid", "brain", "merged")])
+        self.assertEqual(api.asked, [("tiny-terminal", "brain", "merged")])
 
     def test_the_draft_itself_merging_closes_it(self):
         rid = self.stand_in()

@@ -664,6 +664,9 @@ and nothing restarts: a skill written in one wake is there in the next.
 
 ### A workaround names the fix it stands in for (since 2026-12-02)
 
+The rule is in the `self-change` skill the mind reads, not in its prompt,
+which has no bytes to spare.
+
 The mind cannot change a frozen hand, so when a hand refuses it wrongly it
 builds a workaround in its home instead. Until 2026-12-02 that was where it
 stopped: `id-gate` and `dispatch-block` guarded the mind's own Moltbook
@@ -693,6 +696,11 @@ times). The guard's link bug sat 14 days the same way. Now
   carries: keep it when you land the draft from a branch of your own) and
   changes that hand (`hands/<hand>` or `hands/lib/teeny_hands/<hand>`). One
   that closes, or merges without touching the hand, leaves it waiting again;
+- the mind writes those lines, so code files at most `MIND_WORKAROUNDS_PER_DAY`
+  new ones a UTC day (default 2, at most 6, 0 holds them all; the two seeds
+  below are code's own and never count). A held one is filed by the first
+  scan after the day turns, and one note a day in the inbox
+  (`workaround-held-<date>.md`) says which were held and why;
 - the wake digest lists every one still open after 7 days, on every wake;
 - `id-gate` and `dispatch-block` were filed this way from the start (both
   `moltbook dispatch`), while they are in the home. The real fix for both is

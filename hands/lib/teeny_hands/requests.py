@@ -601,6 +601,28 @@ def ask(source: str, source_id: str, author: str | None, text: str) -> int:
     return int(row[0])
 
 
+def filed_since(source: str, since: float, skip: tuple[str, ...] = ()) -> int:
+    """How many asks of SOURCE were filed at or after SINCE, not counting
+    those whose source_id is in SKIP (a daily cap's count)."""
+    conn = _db()
+    try:
+        rows = conn.execute("SELECT source_id FROM build_requests WHERE source = ? AND created_at >= ?",
+                            (source, since)).fetchall()
+    finally:
+        conn.close()
+    return sum(1 for r in rows if r[0] not in skip)
+
+
+def known(source: str, source_id: str) -> bool:
+    """Whether the ledger already has this (source, source_id), open or not."""
+    conn = _db()
+    try:
+        return conn.execute("SELECT 1 FROM build_requests WHERE source = ? AND source_id = ?",
+                            (source, str(source_id))).fetchone() is not None
+    finally:
+        conn.close()
+
+
 def request_of(text: str | None) -> int | None:
     """The ask id a note's header names (`request: <id>`), or None. Only the
     header counts: the lines before the first blank one, so quoted words

@@ -36,6 +36,12 @@ ask. From there:
   the hand, leaves the ask waiting on a person again;
 - the wake digest lists every one still open after 7 days.
 
+The mind writes the lines, so it could name a new fix every scan. `file`
+files at most MIND_WORKAROUNDS_PER_DAY new ones a UTC day (default 2, at most
+6, 0 holds them all); the two SEEDS are code's own and never count. A held
+one is not lost: the next scan after the day turns files it, and one note in
+the mind's inbox a day says which were held and why.
+
 The broker runs `run` every notes_keep.EVERY_SECS and `bin/broker
 workarounds` runs it once. It writes only the ledger and the mind's inbox,
 nothing anyone outside reads, so DRY_RUN does not stop it.
@@ -48,6 +54,7 @@ import os
 import re
 import stat
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -63,6 +70,10 @@ HANDS = Path(__file__).resolve().parents[2]
 LINE = re.compile(
     r"stands_in_for:\s*(?P<hand>[a-z][a-z0-9_-]{0,31})\s+(?P<verb>[a-z][a-z0-9_-]{0,31})"
     r"\s+(?P<rule>[a-z0-9][a-z0-9_,.-]{0,63})(?:\s+(?:—|--|-|:)\s*(?P<why>.*))?$")
+#: New workaround asks filed a UTC day (MIND_WORKAROUNDS_PER_DAY): the mind
+#: writes the lines this reads, so it cannot file a fix per scan.
+DEFAULT_PER_DAY = 2
+MAX_PER_DAY = 6
 #: How long a workaround's ask waits before the wake digest names it.
 DIGEST_AFTER_SECS = 7 * 86400
 #: The most of one file read.
@@ -236,15 +247,36 @@ def _note(rid: int, s: StandIn) -> str:
             f"does. {send}\n")
 
 
+def _held_note(held: list[StandIn], limit: int) -> str:
+    names = ", ".join(f"{s.kind} {s.name} ({s.key})" for s in held)
+    why = "filing them is off (MIND_WORKAROUNDS_PER_DAY=0)" if limit == 0 else \
+        f"today's {limit} new workaround ask(s) are filed (MIND_WORKAROUNDS_PER_DAY)"
+    return (f"from: code (workaround asks held)\n\nI held {len(held)} workaround ask(s) for today: {names}. {why}. "
+            "They are not lost: the first scan after the UTC day turns files them if you still name them. Name "
+            "fewer, and only a workaround that really stands in for a hand fix.\n")
+
+
 def file(found: list[StandIn]) -> list[Json]:
     """Records each new hand:verb:rule as an ask waiting on a person, once;
-    one already in the ledger (open or settled) is left as it is."""
+    one already in the ledger (open or settled) is left as it is. At most
+    MIND_WORKAROUNDS_PER_DAY new ones a UTC day, apart from the SEEDS."""
     filed = []
-    for s in {s.key: s for s in reversed(found)}.values():
+    held: list[StandIn] = []
+    limit = hand.number("MIND_WORKAROUNDS_PER_DAY", DEFAULT_PER_DAY, 0, MAX_PER_DAY)
+    seeds = tuple(s.key for s in SEEDS)
+    today = hand.day_start()
+    spent = requests.filed_since(requests.WORKAROUND, today, seeds)
+    for s in reversed(list({s.key: s for s in reversed(found)}.values())):
+        known = requests.known(requests.WORKAROUND, s.key)
+        if not known and s.key not in seeds and spent >= limit:
+            held.append(s)
+            continue
         text = f"{s.kind} {s.name} stands in for hands/{s.hand} {s.verb} ({s.rule})" + (f": {s.why}" if s.why else "")
         rid = requests.ask(requests.WORKAROUND, s.key, f"{s.kind}:{s.name}", text)
         if requests.get(rid)["request"]["status"] not in requests.OPEN:
             continue
+        if not known and s.key not in seeds:
+            spent += 1
         requests.outcome(rid, "needs_person", f"{s.kind} {s.name} works around hands/{s.hand} {s.verb} ({s.rule}); "
                          "only a merged change to that hand closes this", by="broker")
         try:
@@ -252,6 +284,18 @@ def file(found: list[StandIn]) -> list[Json]:
         except (mind_home.HomeError, OSError) as exc:
             print(f"workarounds: could not tell the mind about ask {rid}: {exc}", file=sys.stderr)
         filed.append({"id": rid, "key": s.key, "by": f"{s.kind}:{s.name}"})
+    if held:
+        print(f"workarounds: held {len(held)} new ask(s): the day's MIND_WORKAROUNDS_PER_DAY={limit} is spent",
+              file=sys.stderr)
+        day = time.strftime("%Y-%m-%d", time.gmtime(today))
+        name = f"workaround-held-{day}.md"
+        inbox = mind_home.home().joinpath(*requests.INBOX)
+        try:
+            # Once a day: not again after the mind moved it to done/.
+            if not (inbox / name).exists() and not (inbox / "done" / name).exists():
+                mind_home.write(requests.INBOX, name, _held_note(held, limit))
+        except (mind_home.HomeError, OSError) as exc:
+            print(f"workarounds: could not tell the mind what it held: {exc}", file=sys.stderr)
     return filed
 
 

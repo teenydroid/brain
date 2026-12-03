@@ -59,6 +59,10 @@ class Scratch(unittest.TestCase):
         folder.mkdir(parents=True)
         (folder / "config.json").write_text(json.dumps(config))
 
+    def cap(self, value):
+        (self.root / "secrets" / "teeny.env").write_text(f"MIND_WORKAROUNDS_PER_DAY={value}\n")
+        hand._ENV_CACHE = None
+
     def found(self):
         return sorted((s.kind, s.name, s.key) for s in workarounds.scan())
 
@@ -142,6 +146,42 @@ class FileTest(Scratch):
         self.skill("id-gate-2", front="stands_in_for: moltbook dispatch ids\n")
         self.assertEqual(workarounds.run()["filed"], [])
         self.assertEqual(len(requests.workarounds()), 1)
+
+    def test_the_minds_own_lines_file_at_most_a_few_new_asks_a_day(self):
+        # The mind writes the lines, so it could name a new hand fix every scan.
+        self.cap("2")
+        for n in range(4):
+            self.skill(f"wrap-{n}", front=f"stands_in_for: moltbook dispatch rule{n}\n")
+        first = workarounds.run()["filed"]
+        self.assertEqual([f["key"] for f in first], ["moltbook:dispatch:rule0", "moltbook:dispatch:rule1"])
+        self.assertEqual(workarounds.run()["filed"], [], "held ones stay held the rest of the day")
+        self.assertEqual(len(requests.workarounds()), 2)
+        inbox = self.home / "notes" / "inbox"
+        (held,) = inbox.glob("workaround-held-*.md")
+        self.assertIn("MIND_WORKAROUNDS_PER_DAY", held.read_text())
+        self.assertIn("wrap-2", held.read_text())
+        (inbox / "done").mkdir()
+        held.rename(inbox / "done" / held.name)  # the mind dealt with it: no second note that day
+        workarounds.run()
+        self.assertEqual(list(inbox.glob("workaround-held-*.md")), [])
+        # Not lost: the next UTC day files the next ones.
+        self.at(T0 + DAY)
+        self.assertEqual([f["key"] for f in workarounds.run()["filed"]],
+                         ["moltbook:dispatch:rule2", "moltbook:dispatch:rule3"])
+
+    def test_the_seeds_never_count_against_the_cap_and_zero_holds_the_rest(self):
+        self.cap("0")
+        self.skill("id-gate")
+        self.skill("dispatch-block")
+        self.skill("other", front="stands_in_for: moltbook dispatch other\n")
+        self.assertEqual(sorted(f["key"] for f in workarounds.run()["filed"]),
+                         ["moltbook:dispatch:ids", "moltbook:dispatch:pre-check"])
+
+    def test_a_typo_in_the_cap_does_not_lift_it(self):
+        self.cap("lots")
+        for n in range(5):
+            self.skill(f"w{n}", front=f"stands_in_for: moltbook dispatch r{n}\n")
+        self.assertEqual(len(workarounds.run()["filed"]), workarounds.DEFAULT_PER_DAY)
 
     def test_a_hand_the_mind_may_patch_says_how_to_send_the_fix(self):
         self.skill("link-dodge", front="stands_in_for: guard check links — code spans read as links\n")
