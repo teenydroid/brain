@@ -82,10 +82,17 @@ def _opens_quote(out):
     if not j:
         return True
     last = out[j - 1]
-    if last in "[,{?":
+    if last in "[,":
         return True
+    before = "".join(out[:j - 1]).rstrip(" \t")
+    if last == "{":  # a flow mapping starts a scalar, "x{'y" is text
+        return not before or before[-1] in ":[,{-"
+    if last == "?":  # an explicit key, only at the start of an entry
+        return spaced and before in ("", "-")
     if last == ":":
-        return True
+        # "key:'v'" (the first colon) and JSON's {"k":"v"} (a quoted key);
+        # not the colon inside plain text such as "a:'b".
+        return spaced or ":" not in before or before[-1] in "\"'"
     return spaced and last == "-" and j == 1
 
 

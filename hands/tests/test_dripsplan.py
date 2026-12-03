@@ -113,6 +113,19 @@ class DripsplanTest(unittest.TestCase):
             "entries: [a/b]\nweights: [100]\n"))
         self.assertEqual(got["note"], '{"a #b": 1}')
 
+    def test_plain_text_with_brace_question_or_colon_keeps_its_comment(self):
+        # '?', '{' and a spaceless ':' open a quote only where a scalar
+        # starts. In plain text the quote is an apostrophe, and the comment
+        # after it is still a comment.
+        strip = config._strip_comment
+        for line in ("note: really? 'tis fine", "note: a:'b",
+                     "note: x{'y", "recipient: x?'y", "note: a ? 'b",
+                     "note: http:'x", "note: foo {'y"):
+            self.assertEqual(strip(line + " # gone"), line, line)
+        self.assertEqual(strip('{"a":"b #c"} # gone'), '{"a":"b #c"}')
+        self.assertEqual(strip("note: {'a #b': 1} # gone"),
+                         "note: {'a #b': 1}")
+
     def test_json_config_reads_and_validates(self):
         path = self.write("good.json", GOOD_JSON)
         got = config.validate(config.read(path), path)
