@@ -53,6 +53,20 @@ class PlainTextTest(Scratch):
             "connect to [host] now")
         self.assertEqual(reads.plain("loopback ::1 here"),
                          "loopback [host] here")
+        # An IPv6 literal with an embedded dotted quad: scrub eats the
+        # quad first, so the six hex groups leaked through plain().
+        self.assertEqual(
+            reads.plain("server 2001:db8:85a3:0:0:8a2e:192.0.2.1 ok"),
+            "server [host] ok")
+        self.assertEqual(
+            reads.plain("host 2001:db8:0:0:0:0:192.0.2.1 down"),
+            "host [host] down")
+        # A compressed embedded form already goes: the quad and the prefix
+        # are taken out separately, so the marker doubles.
+        self.assertEqual(reads.plain("host ::ffff:192.0.2.1 here"),
+                         "host [host]:[host] here")
+        self.assertEqual(reads.plain("host 2001:db8::192.0.2.1 here"),
+                         "host [host][host] here")
         # A clock time is not an address and must survive.
         self.assertEqual(reads.plain("meet at 12:34:56 today"),
                          "meet at 12:34:56 today")
