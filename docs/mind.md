@@ -498,6 +498,13 @@ The working copy is hostile input, so the broker treats it as one:
   `evals/frozen.txt` as it is on `main`, so a change cannot unfreeze what it
   touches, then against the secret scan and the size limits (100 files,
   3,000 lines).
+- bin/evolve's gate rules hold too (since 2026-12-03), over the whole pull
+  request: `brain/SOUL.md` and `brain/CONTEXT.md` are never changed in the
+  same one (`soul_and_context`); a change over 5% of the lines the
+  repository tracks is refused (`repo_share`); and a new hand
+  (`hands/<name>`) comes with its tests, a caller in `brain/` that runs it and
+  a mention in `docs/` (`new_hand`). The babysitter's own pushes are not
+  held to them.
 - The branch is `teeny/mind-<name>`, pushed and opened through `hands/gh`,
   and the body ends by saying an autonomous AI agent wrote it.
 - `MIND_PRS_PER_DAY` caps it; `0`, the default, keeps it off.
@@ -903,6 +910,9 @@ them.
   instructions. A paid request arrives the same way.
 - **The wants feed** (`bin/wants`, `WANTS=1`): the top open want, and a
   routed fix finding, as `notes/inbox/want-<id>.md`.
+- **The evolve cycle** (`bin/cycle`, daily): each issue it files, as
+  `notes/inbox/cycle-<issue>.md` (docs/evolve.md, "The cycle": to my mind).
+  These come first, at most one a wake; a frozen one is draft-only.
 
 Nothing builds any of these automatically: the builder that did was retired
 on 2026-11-24. The mind reads them and decides, and ships what it makes
