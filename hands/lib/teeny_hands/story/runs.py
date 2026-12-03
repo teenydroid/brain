@@ -157,7 +157,7 @@ def runs(limit: int = LIMIT_DEFAULT, full: bool = False) -> Json:
 # may be out on X without being in x_posts: the next claim marks it
 # `in_doubt` and says so, and nothing ever retries it.
 
-SLOT_STATUSES = ("claimed", "posting", "posted", "empty", "skipped", "failed", "in_doubt")
+SLOT_STATUSES = ("claimed", "posting", "posted", "empty", "skipped", "failed", "in_doubt", "paused")
 
 
 def _slot_row(row) -> Json:
@@ -179,7 +179,8 @@ def _slot_body(body: Any, *required: str) -> Json:
 
 def claim_slot(body: Any) -> Json:
     """`{slot_id, run_id, force?}`: the slot's one run. {claimed: true} for
-    the first run (or `force`, the operator's --force-slot), else {claimed:
+    the first run (or `force`, the operator's --force-slot, or the run after one
+    that X's credit pause stopped: nothing went out in it), else {claimed:
     false, slot: <the row>}. Either way, every other slot left `posting` is
     marked `in_doubt` and listed (`in_doubt`). Under DRY_RUN too: bin/studio
     claims only for a run that may post."""
@@ -193,7 +194,7 @@ def claim_slot(body: Any) -> Json:
             conn.execute("UPDATE studio_slots SET status = 'in_doubt', updated_at = ? WHERE status = 'posting'"
                          " AND slot_id != ?", (now, body["slot_id"]))
             row = conn.execute("SELECT * FROM studio_slots WHERE slot_id = ?", (body["slot_id"],)).fetchone()
-            if row is not None and not body.get("force"):
+            if row is not None and row["status"] != "paused" and not body.get("force"):
                 out: Json = {"claimed": False, "slot": _slot_row(row)}
             else:
                 conn.execute("INSERT OR REPLACE INTO studio_slots (slot_id, run_id, status, at, updated_at)"

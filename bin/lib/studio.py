@@ -617,6 +617,8 @@ def read_ranking(answer: Any, labels: list[str]) -> tuple[list[str], dict[str, s
 
 #: hands/x refusals that shut the slot for every post, not just this one.
 SLOT_RULES = ("gap", "daily_cap")
+#: hands/x's refusal while X's API credits are out (teeny_hands/x/credit.py).
+X_PAUSED = "x_paused"
 
 
 def picture(room: Room, post: Json, attempt: Json) -> list[str] | None:
@@ -889,6 +891,10 @@ def try_post(room: Room, label: str, post: Json, attempt: Json) -> str:
         return "stop"
     if code == 2:
         room.mark_slot("claimed")
+        if rule == X_PAUSED:
+            # Nothing went out and nothing else can: the slot is for a later run (`run`).
+            attempt["result"] = f"X is paused: {refused}"[:400]
+            return "stop"
         if rule in SLOT_RULES:
             attempt["result"] = f"hands/x turned it away ({rule}): the slot is shut"
             return "stop"
@@ -977,7 +983,7 @@ def read_slot_and_desk(room: Room, args: argparse.Namespace) -> tuple[Json, Json
     post; the desk is optional (its events are at most two optional cards)."""
     slot: Json = {}
     if not args.no_slot:
-        ok, got = room.hand(["x", "slot"])
+        ok, got = room.hand(["x", "slot"], dry=room.dry)  # a live run reads it live: a rehearsal is never paused, a real run is
         slot = got if isinstance(got, dict) else {"error": str(got)[:300]}
         shut = not ok or not (isinstance(got, dict) and got.get("open") is True)
         if shut and not (args.dry_run or args.force_slot):
@@ -1061,7 +1067,8 @@ def run(args: argparse.Namespace, environ: dict[str, str], ask: Callable[..., tu
     except BlockingIOError:
         return 0, {"ok": True, "skipped": "the studio is already running"}
     if room.slot_id and room.slot_status not in ("posting", "posted"):
-        room.mark_slot(SLOT_END.get(record.get("outcome"), "failed"))
+        # A run X's credit pause stopped used nothing up: its slot may be claimed again.
+        room.mark_slot("paused" if x_paused(record) else SLOT_END.get(record.get("outcome"), "failed"))
     record["calls"] = {"total": len(room.calls), "writer": sum(c["agent"] == "writer" for c in room.calls),
                        "editor": sum(c["agent"] == "editor" and c.get("role") != "feed" for c in room.calls),
                        "feed": sum(c.get("role") == "feed" for c in room.calls), "turns": room.calls}
@@ -1125,6 +1132,17 @@ def slot_id_of(slot: str, environ: dict[str, str]) -> str:
     tz = ZoneInfo(environ.get("STUDIO_TZ") or SLOT_TZ)
     now = float(environ["TEENY_NOW"]) if environ.get("TEENY_NOW") else time.time()
     return f"{datetime.fromtimestamp(now, tz):%Y-%m-%d}:{slot}"
+
+
+def x_paused(record: Json) -> bool:
+    """Whether X's credit pause shut this run out: its slot read said so, a
+    post was refused for it, or X is paused now (a picture that could not be
+    uploaded). Nothing went out, as the caller knows."""
+    from teeny_hands.x import credit
+
+    refusals = [record.get("slot_read"), record.get("slot"),
+                *(a.get("x") for a in (record.get("publish") or {}).get("attempts") or [])]
+    return any(isinstance(r, dict) and r.get("rule") == X_PAUSED for r in refusals) or credit.writes_paused() is not None
 
 
 def claim(room: Room, args: argparse.Namespace, record: Json) -> None:
