@@ -49,6 +49,7 @@ never anyone's words."""
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import os
@@ -312,15 +313,32 @@ def _find(obj: Any, key: str, depth: int = 0) -> Any:
     return None
 
 
-def use_host_ledgers() -> None:
+#: evolve's readers the host reads for itself.
+HOST_READERS = {"_cron_failure_runs": cron_failure_runs, "_cron_start": cron_start, "_cron_runs": cron_runs,
+                "_hold_times": hold_times}
+
+
+def use_host_ledgers() -> dict[str, Any]:
     """Points evolve's readers of the cron store and the guard's holds at the
-    host's own files, where `hands/guard` and the core's RPC are not run."""
-    if os.environ.get("CYCLE_CHECK_LEDGERS", "host") != "host":
-        return
-    evolve._cron_failure_runs = cron_failure_runs
-    evolve._cron_start = cron_start
-    evolve._cron_runs = cron_runs
-    evolve._hold_times = hold_times
+    host's own files, where `hands/guard` and the core's RPC are not run.
+    Answers what they were, for `host_ledgers` to put back."""
+    saved = {name: getattr(evolve, name) for name in HOST_READERS}
+    if os.environ.get("CYCLE_CHECK_LEDGERS", "host") == "host":
+        for name, reader in HOST_READERS.items():
+            setattr(evolve, name, reader)
+    return saved
+
+
+@contextlib.contextmanager
+def host_ledgers(on: bool = True):
+    """use_host_ledgers for one run, and evolve's own readers back after it:
+    a process that runs more than this (the tests) never keeps the host's."""
+    saved = use_host_ledgers() if on else {}
+    try:
+        yield
+    finally:
+        for name, reader in saved.items():
+            setattr(evolve, name, reader)
 
 
 # --- my merges ----------------------------------------------------------------------------------------
@@ -942,7 +960,7 @@ def load_state() -> Json:
 def check(gh: Gh = cycle_file.gh_cli, dry: bool = False, publisher: Any = None, merges: list[Json] | None = None,
           state: Json | None = None, cfg: Settings | None = None, ecfg: evolve.Config | None = None) -> Json:
     """One hourly check (module doc). MERGES and STATE are the replay's
-    (bin/cycle check --replay); live, they are read from GitHub and
+    (a dry-run replay over past hours); live, they are read from GitHub and
     state/cycles/check/state.json."""
     cfg = cfg or Settings()
     now = evolve.now()
@@ -962,8 +980,12 @@ def check(gh: Gh = cycle_file.gh_cli, dry: bool = False, publisher: Any = None, 
             heartbeat(False, out)
         return out
     ecfg = ecfg or evolve.load_config()
-    if not dry and merges is None:
-        use_host_ledgers()
+    with host_ledgers(merges is None):
+        return _check(gh, dry, publisher, merges, state, cfg, ecfg, now)
+
+
+def _check(gh: Gh, dry: bool, publisher: Any, merges: list[Json] | None, state: Json | None, cfg: Settings,
+           ecfg: evolve.Config, now: float) -> Json:
     live_state = state is None
     state = load_state() if state is None else state
     if merges is None:
@@ -1141,12 +1163,16 @@ def grade(gh: Gh = cycle_file.gh_cli, dry: bool = False, publisher: Any = None, 
     dry = dry or evolve.dry_run()
     if dry:
         os.environ["DRY_RUN"] = "1"
+    with host_ledgers(merges is None):
+        return _grade(gh, dry, publisher, merges, cfg, ecfg, state, now)
+
+
+def _grade(gh: Gh, dry: bool, publisher: Any, merges: list[Json] | None, cfg: Settings, ecfg: evolve.Config,
+           state: Json | None, now: float) -> Json:
     live_state = state is None
     state = load_state() if state is None else state
     kept = read_json(check_dir() / "grades.json", {}) or {}
     if merges is None:
-        if not dry:
-            use_host_ledgers()
         merges = fetch_merges(gh, now - cfg.grade_days * DAY, now)
     filed, findings = filed_issues(), Findings(ecfg)
     publisher = publisher if publisher is not None or dry else publisher_for()

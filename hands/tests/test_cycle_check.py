@@ -302,12 +302,13 @@ class PauseAndDryRun(CheckCase):
         self.spike()
         sha = self.landed("brain/CONTEXT.md")
         self.filed(700, {"name": "n", "how": "h", "baseline": "b", "target": "t", "check": DUPLICATES})
-        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        # calls.log is the fake hands' own record of being asked (a read here).
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file() and p.name != "calls.log"}
         out = self.check([pr(801, self.M, body="Closes #700", sha=sha)], publisher=Refusing(), dry=True)
         (undo,) = [a for a in out["groups"][0]["acted"] if a.get("undo")]
         self.assertEqual(undo["would_open_pr"], {"branch": "teeny/revert-pr-801", "title": "Revert #801",
                                                  "draft": True, "labels": ["needs-operator"]})
-        after = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        after = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file() and p.name != "calls.log"}
         self.assertEqual(sorted(map(str, after)), sorted(map(str, before)))
         self.assertEqual(after, before)
 
@@ -354,6 +355,7 @@ class Grades(CheckCase):
         self.assertEqual(self.grade([pr(801, self.M, body="Closes #5")])["grades"], [])
 
     def test_the_stage_runs_before_the_audit_and_writes_where_the_audit_reads(self):
+        self.readers = {name: getattr(evolve, name) for name in cycle_check.HOST_READERS}
         self.assertLess(cycle.STAGES.index("grade"), cycle.STAGES.index("audit"))
         self.assertEqual(cycle.OUTPUT["grade"], "facts/grades.json")
         saved = cycle.CYCLES
@@ -365,6 +367,10 @@ class Grades(CheckCase):
         self.assertTrue(out["ok"], out)
         got = json.loads((cycle.CYCLES / "2026-11-11" / "facts" / "grades.json").read_text())
         self.assertEqual(got["grades"][0]["grade"], "too-early")
+        # The host's cron and hold readers were evolve's for that run only: a
+        # later test in the same process read None from them (CI, hands (4)).
+        self.assertIs(evolve._cron_failure_runs, self.readers["_cron_failure_runs"])
+        self.assertIs(evolve._hold_times, self.readers["_hold_times"])
 
 
 class Heartbeats(CheckCase):
