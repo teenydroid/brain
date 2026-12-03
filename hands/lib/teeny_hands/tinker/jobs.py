@@ -426,7 +426,7 @@ def export(body: Any) -> Json:
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True)
         try:
-            child("export", {"state": row["state_path"], "out": str(out)}, run_secs())
+            child("export", {"state": row["state_path"], "out": str(out), "base": row["base"]}, run_secs())
             weights, config = out / bundle.ADAPTER, out / bundle.ADAPTER_CONFIG
             if not weights.is_file() or not config.is_file():
                 raise hand.HandError("Tinker's export is not an adapter: " + ", ".join(sorted(p.name for p in out.iterdir()))[:200])

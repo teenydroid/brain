@@ -261,6 +261,7 @@ class ExportTest(Scratch):
         code, out = self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(self.child.calls[-1]["input"])["state"], "tinker://run-1/weights/final")
+        self.assertEqual(json.loads(self.child.calls[-1]["input"])["base"].split(":")[0], "thinkingmachines/Inkling-2-Mini")
         folder = self.home / "work" / "models" / "embryo-v2"
         self.assertEqual(bundle.adapter_digest(folder), out["sha256"])
         self.assertEqual(json.loads((folder / "adapter_config.json").read_text())["base_model_name_or_path"],
