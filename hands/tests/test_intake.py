@@ -99,8 +99,9 @@ class IntakeTest(unittest.TestCase):
         """2026-11-27, the operator: "just one cron post on X which is the gm
         post where it combines its context (its history of actions), the news
         and a gm style message". Every enabled job, mine or pinned, that puts
-        an original post on X is the gm, the evening or show-made (#739, a
-        skip when nothing new shipped), or one of the first two's catch-ups; replies are not posts."""
+        an original post on X is the gm or its catch-up, which skips once the gm is out (2026-12-03:
+        the evening, its catch-up and show-made had made it three); replies are
+        not posts."""
         jobs = tomllib.loads((BRAIN / "cron.toml").read_text())["jobs"]
         pinned = tomllib.loads((REPO / "evals" / "cron.pinned.toml").read_text())["jobs"]
         on_x = []
@@ -116,7 +117,7 @@ class IntakeTest(unittest.TestCase):
                 surface = book.get("surface") or "x"
                 if surface == "x" and (output == "post" or output.startswith(("hand:x", "hand:brief", "hand:firsts"))):
                     on_x.append(name)
-        self.assertEqual(on_x, ["gm", "evening", "show-made", "evening-catchup", "gm-catchup"])
+        self.assertEqual(on_x, ["gm", "gm-catchup"])
 
         self.assertEqual((jobs["gm"]["schedule"], jobs["gm"].get("tz"), jobs["gm"]["command"]),
                          ("30 18 * * *", "Asia/Kolkata", "bin/act gm"))
@@ -129,6 +130,10 @@ class IntakeTest(unittest.TestCase):
         text = (BRAIN / "playbooks" / "gm.md").read_text()
         self.assertIn('"format": "gm"', text)
         self.assertNotIn("receipt", text.lower())
+        # show-made is off, so the gm must not wait for it before using the link.
+        self.assertNotIn("show-made", text)
+        mind = (BRAIN / "agents" / "mind.md").read_text()
+        self.assertIn("never post an original yourself or set a wake to", mind)
         # Issue #759: the 2026-11-30 evening run died in preflight compaction,
         # and the material input was the bloat, so the gm reads no Moltbook
         # material either.
@@ -144,7 +149,7 @@ class IntakeTest(unittest.TestCase):
         evening = jobs["evening"]
         self.assertEqual((evening["schedule"], evening.get("tz"), evening["command"]),
                          ("0 1 * * *", "Asia/Kolkata", "bin/act evening"))
-        self.assertTrue(evening.get("enabled", True))
+        self.assertIs(evening["enabled"], False)  # 2026-12-03: one post a day
         self.assertEqual(len(cron_policy.fire_minutes(evening["schedule"], "evening")), 1)
         # 01:00 IST is 19:30Z; the gm is 18:30 IST, 13:00Z.
         self.assertEqual((1 * 60 - 330) % 1440, 19 * 60 + 30)
@@ -211,7 +216,7 @@ class IntakeTest(unittest.TestCase):
         catch = jobs["evening-catchup"]
         self.assertEqual((catch["schedule"], catch.get("tz"), catch["command"]),
                          ("30 2 * * *", "Asia/Kolkata", "bin/act evening-catchup"))
-        self.assertTrue(catch.get("enabled", True))
+        self.assertIs(catch["enabled"], False)  # 2026-12-03: one post a day
         self.assertNotIn("catch_up", catch)  # a playbook that posts is never replayed by the restart catch-up
         evening, again = load("evening"), load("evening-catchup")
         self.assertEqual((again["output"], again["surface"], again["max_per_day"]), ("post", "x", 1))
@@ -351,8 +356,6 @@ class IntakeTest(unittest.TestCase):
             ]},
             # `links`: today's one link post is still free.
             "links": {"left": 1},
-            # `show-made` (#764): today's own `show` posts, at most one row.
-            "show-made": {"posts": [{"format": "show", "text": "T" * 270}]},
         }
         # The fixture covers every declared input, so adding one fails here
         # until its sample is added.

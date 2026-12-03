@@ -983,15 +983,13 @@ class OneVoiceTest(unittest.TestCase):
         self.assertIn("## what you said lately", Path(prompts.__file__).read_text(encoding="utf-8"))
 
 
-class MindPostsItsOwnProgressTest(unittest.TestCase):
-    """2026-12-01: my mind quoted trending news (a quantum-crypto story, a lab
-    CEO) as growth moves, running hands/x itself. Its prompt says what it
-    posts: its own progress, quotes only for its community, through the broker."""
+class MindLeavesTheDaysPostToTheGmTest(unittest.TestCase):
+    """2026-12-03: X gets one post a day, the gm. My mind's own posts took the
+    whole day's cap on 12-02 and 12-03, before the gm ran."""
 
-    def test_the_mind_posts_its_progress_and_quotes_only_its_community(self):
+    def test_the_mind_posts_no_originals_and_no_quotes(self):
         text = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
-        self.assertIn("You post your own progress, never the general news", text)
-        self.assertIn("quote only your community", text)
-        self.assertIn("`rule: community`", text)
-        self.assertIn("anyone talking to you or about $TINY", text)
-        self.assertIn("via `bin/teeny do`", text)
+        # 2026-12-03: one post on X a day, the gm, and no quotes.
+        self.assertIn("X gets one post a day and the gm job makes it", text)
+        self.assertIn("never post an original yourself or set a wake to", text)
+        self.assertIn("No quotes either", text)
