@@ -72,8 +72,9 @@ def _text(text):
 
 def _opens_quote(out):
     """A quote opens a quoted scalar only where a scalar starts: at the
-    line's start, after "key: ", after "- ", or inside [ ] after "[" or ",".
-    An apostrophe inside a word ("don't", "O'Brien") is text."""
+    line's start, after "key:" (with or without a space), after "- ", or
+    inside a flow collection after "{", "[" or ",". An apostrophe inside a
+    word ("don't", "O'Brien") is text."""
     spaced = bool(out) and out[-1] in " \t"
     j = len(out)
     while j and out[j - 1] in " \t":
@@ -81,9 +82,11 @@ def _opens_quote(out):
     if not j:
         return True
     last = out[j - 1]
-    if last in "[,":
+    if last in "[,{?":
         return True
-    return spaced and (last == ":" or (last == "-" and j == 1))
+    if last == ":":
+        return True
+    return spaced and last == "-" and j == 1
 
 
 def _strip_comment(text):

@@ -100,6 +100,19 @@ class DripsplanTest(unittest.TestCase):
         self.assertEqual(strip("note: well-'known # x"), "note: well-'known")
         self.assertEqual(strip('"note": x # gone'), '"note": x')
 
+    def test_a_quoted_hash_inside_a_flow_mapping_survives(self):
+        # A '#' inside quotes is text wherever the quoted scalar starts:
+        # after '{', after '?' and after ':' with no space. The reader
+        # used to cut the line at that '#' and silently shorten the note.
+        strip = config._strip_comment
+        self.assertEqual(strip('{"a #b": "v"} # gone'), '{"a #b": "v"}')
+        self.assertEqual(strip('note:"a #b" # gone'), 'note:"a #b"')
+        self.assertEqual(strip('? "a #b": 1 # gone'), '? "a #b": 1')
+        got = config.validate(config.read_text(
+            'note: {"a #b": 1} # real comment\n'
+            "entries: [a/b]\nweights: [100]\n"))
+        self.assertEqual(got["note"], '{"a #b": 1}')
+
     def test_json_config_reads_and_validates(self):
         path = self.write("good.json", GOOD_JSON)
         got = config.validate(config.read(path), path)
