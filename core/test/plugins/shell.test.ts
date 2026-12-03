@@ -38,6 +38,11 @@ describe("the exec command reader", () => {
     expect(refused("{ ls; }")).toMatch(/grouping/);
     expect(refused("ls\nid")).toMatch(/newline/);
     expect(refused("ls\\\nid")).toMatch(/newline/);
+    expect(refused("echo 'a\nb'")).toMatch(/newline/);
+    expect(refused("echo 'a\rb'")).toMatch(/newline/);
+    expect(refused("echo hi > 'a\nb'")).toMatch(/newline/);
+    expect(refused('echo hi > "a\nb"')).toMatch(/newline/);
+    expect(refused("echo hi > out\rfile")).toMatch(/newline/);
     expect(refused("echo hi &> out")).toMatch(/background/);
     expect(refused("ls |& cat")).toMatch(/\|&/);
     expect(refused("ls >| f")).toMatch(/not read/);

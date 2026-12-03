@@ -77,18 +77,21 @@ export function parseCommand(input: string): ParseResult {
     const start = i;
     let text = "";
     let quoted = false;
-    while (i < n && !" \t;&|<>()`$\n{}".includes(input[i] as string)) {
+    while (i < n && !" \t;&|<>()`$\n\r{}".includes(input[i] as string)) {
       const ch = input[i] as string;
       if (ch === "'") {
         const end = input.indexOf("'", i + 1);
         if (end < 0) return "unclosed quote";
-        text += input.slice(i + 1, end);
+        const inner = input.slice(i + 1, end);
+        if (/[\r\n]/.test(inner)) return "a newline would start a second command";
+        text += inner;
         quoted = true;
         i = end + 1;
       } else if (ch === '"') {
         const end = input.indexOf('"', i + 1);
         if (end < 0) return "unclosed quote";
         const inner = input.slice(i + 1, end);
+        if (/[\r\n]/.test(inner)) return "a newline would start a second command";
         if (/[$`\\]/.test(inner)) return "a redirection target must be a plain word";
         text += inner;
         quoted = true;
@@ -116,7 +119,9 @@ export function parseCommand(input: string): ParseResult {
       startWord();
       const end = input.indexOf("'", i + 1);
       if (end < 0) return bad("unclosed single quote");
-      (word as { text: string }).text += input.slice(i + 1, end);
+      const inner = input.slice(i + 1, end);
+      if (/[\r\n]/.test(inner)) return bad("a newline would start a second command");
+      (word as { text: string }).text += inner;
       (word as { quoted: boolean }).quoted = true;
       i = end + 1;
       continue;
