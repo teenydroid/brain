@@ -137,6 +137,8 @@ class Digest:
     quiet_streak: int
     new_notes: list[str] = field(default_factory=list)
     due_checks: list[str] = field(default_factory=list)
+    #: notes/CHECKS.md grown past a list (checks_oversized), or None.
+    checks_big: str | None = None
     unblocked: list[str] = field(default_factory=list)
     soonest_until: str | None = None
     pr_activity: list[str] = field(default_factory=list)
@@ -273,13 +275,37 @@ def due_checks(text: str, now: float) -> list[str]:
         if len(parts) < 3:
             continue
         every = parse_every(parts[1])
+        if every is None:
+            continue
+        # `last never`: a check just added (bin/teeny check), due at once.
+        if " ".join(parts[2].lower().split()) == "last never":
+            due.append(_short(parts[0]))
+            continue
         m = re.search(r"\d{4}-\d{2}-\d{2}T[\d:]+Z?", parts[2])
         last = parse_time(m.group(0)) if m else None
-        if every is None or last is None:
+        if last is None:
             continue
         if last + every <= now:
             due.append(_short(parts[0]))
     return due
+
+
+#: notes/CHECKS.md past these is a log, not a list: on 2026-12-03 it was 66 KB, one line 18,778 characters,
+#: and my mind read it two or three times a wake. The digest says so, so it is cut back before it grows again.
+CHECKS_MAX_BYTES = 8 * 1024
+CHECK_LINE_MAX = 300
+
+
+def checks_oversized(text: str) -> str | None:
+    """Why notes/CHECKS.md has outgrown a list, in a few words, or None."""
+    size = len(text.encode("utf-8", errors="replace"))
+    long = sum(1 for line in text.splitlines() if len(line) > CHECK_LINE_MAX)
+    if size <= CHECKS_MAX_BYTES and not long:
+        return None
+    why = [f"{size // 1024} KB"] if size > CHECKS_MAX_BYTES else []
+    if long:
+        why.append(f"{long} line{'s' if long > 1 else ''} over {CHECK_LINE_MAX} characters")
+    return ", ".join(why)
 
 
 def blocked(text: str, now: float) -> tuple[list[str], str | None]:
@@ -482,6 +508,7 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
             os.close(folder)
     checks_text, blocked_text = texts["CHECKS.md"], texts["blocked.json"]
     due = due_checks(checks_text, now) if checks_text else []
+    checks_big = checks_oversized(checks_text) if checks_text else None
     unblocked, soonest = blocked(blocked_text, now) if blocked_text else ([], None)
     # No fallback: a ledger that cannot be read fails the digest (build), so
     # the window is not moved past actions it never saw. connect() makes the
@@ -532,14 +559,14 @@ def compute(owed: int, now: float | None = None, last: dict[str, Any] | None = N
 
     if owed:
         kind = "owed"
-    elif (new_notes or due or unblocked or activity or unreadable or stale or settled or reopened or mine
-          or wakes_due or cron_failed or goal_crossed):
+    elif (new_notes or due or checks_big or unblocked or activity or unreadable or stale or settled or reopened
+          or mine or wakes_due or cron_failed or goal_crossed):
         kind = "work"
     else:
         kind = "quiet"
     streak = int(last.get("quiet_streak") or 0) + 1 if kind == "quiet" else 0
     digest = Digest(kind=kind, since=since, quiet_streak=streak, new_notes=new_notes, due_checks=due,
-                    unblocked=unblocked, soonest_until=soonest, pr_activity=activity, owed=owed,
+                    checks_big=checks_big, unblocked=unblocked, soonest_until=soonest, pr_activity=activity, owed=owed,
                     unreadable=unreadable, stale_asks=stale, settled_asks=settled, reopened=reopened,
                     workaround_asks=owed_fixes,
                     outbox=unanswered,
@@ -669,6 +696,9 @@ def _lines(d: Digest, now: float, shown: int) -> list[str]:
             lines.append(_listed("new or changed in notes/inbox/", [_short(n) for n in d.new_notes], shown))
         if d.due_checks:
             lines.append(_listed("checks due in notes/CHECKS.md", d.due_checks, shown))
+        if d.checks_big:
+            lines.append(f"- notes/CHECKS.md has grown into a log ({d.checks_big}): keep one short line a check "
+                         "(bin/teeny check), put results in your journal, and cut the rest")
         if d.unblocked:
             lines.append(_listed("unblocked in notes/blocked.json", d.unblocked, shown))
         if d.pr_activity:

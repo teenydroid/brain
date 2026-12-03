@@ -46,6 +46,19 @@ class Parsing(unittest.TestCase):
         ])
         self.assertEqual(wd.due_checks(text, NOW), ["pulse"])
 
+    def test_a_check_added_with_last_never_is_due_at_once(self):
+        # bin/teeny check {"add": ...} writes `last never`; a bare `never` stays unreadable, as above.
+        text = f"- dispatch queue | every 6h | last never\n- pulse | every 6h | last {iso(NOW - 3600)}\n"
+        self.assertEqual(wd.due_checks(text, NOW), ["dispatch queue"])
+
+    def test_a_checks_file_grown_into_a_log_is_named_and_a_list_is_not(self):
+        # 2026-12-03: 66 KB, one line 18,778 characters, read two or three times a wake.
+        short = "".join(f"- c{i} | every 6h | last {iso(NOW)}\n" for i in range(20))
+        self.assertIsNone(wd.checks_oversized(short))
+        self.assertEqual(wd.checks_oversized(short + "- log | every 6h | last x" + "y" * 400 + "\n"),
+                         "1 line over 300 characters")
+        self.assertEqual(wd.checks_oversized("- a | daily | last never\n" * 400), "9 KB")
+
     def test_passed_entries_still_in_the_ledger_are_listed_and_the_soonest_ahead_is_named(self):
         rows = [{"what": "upstream check", "until": iso(NOW - 600)},
                 {"what": "old", "until": iso(NOW - 7200)},
@@ -117,6 +130,14 @@ class Kinds(Scratch):
         self.assertIn("waiting for you: 2", text)
         self.assertNotIn("Nothing new", text)
         self.assertEqual(wd.load_last()["quiet_streak"], 0)
+
+    def test_a_checks_file_grown_into_a_log_makes_the_wake_work_and_says_how_to_cut_it(self):
+        self.wake(at=NOW - 3600)
+        (self.notes / "CHECKS.md").write_text(f"- pulse | every 6h | last {iso(NOW)} then " + "ran fine " * 60 + "\n")
+        text = self.wake()
+        self.assertIn("notes/CHECKS.md has grown into a log (1 line over 300 characters)", text)
+        self.assertIn("bin/teeny check", text)
+        self.assertNotIn("Nothing new", text)
 
     def test_a_new_or_changed_inbox_note_is_work_once(self):
         self.wake(at=NOW - 3600)

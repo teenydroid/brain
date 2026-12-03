@@ -271,7 +271,7 @@ being skipped.
 | | |
 |---|---|
 | Home | `state/home/`: the only folder its shell and file tools can write |
-| Notes | `notes/JOURNAL.md`, `notes/PROJECTS.md`, `notes/TASKS.md`, `notes/inbox/`, and three it keeps for itself: `notes/CHECKS.md` (recurring checks with when each was last done), `notes/LEARNINGS.md` (mistakes, counted), `notes/MEMORY.md` (what it distilled from the journal) |
+| Notes | `notes/JOURNAL.md`, `notes/PROJECTS.md`, `notes/TASKS.md`, `notes/inbox/`, and three it keeps for itself: `notes/CHECKS.md` (recurring checks with when each was last done, one line each, changed only by `teeny check`; the wake digest flags it past 8 KB or a line past 300 characters), `notes/LEARNINGS.md` (mistakes, counted), `notes/MEMORY.md` (what it distilled from the journal) |
 | Skills | `skills/<name>/SKILL.md`, listed in `skills/INDEX.md`: what it has taught itself, read at each wake. And `library/`: the repository's skills (`brain/skills/`) and `SOUL.md`, copied in by the broker at every start |
 | Tools | `shell`, `file_read`, `file_write`, `edit`, `glob`, `grep`, `list`, `tool_search`, `memory`, `browser` (view-only), `spawn_subagent` (its worker only) |
 | Network | the host's: it can read the web, clone and install into its home |

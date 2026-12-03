@@ -123,7 +123,8 @@ Each `teeny <verb>` is a route in `PATHS` (`bin/lib/broker.py`). `teeny help` pr
 | `teeny diary` | A fresh copy of my diary (`tiny-terminal/diary`) at `diary/` |
 | `teeny diary-commit '{"message"}'` | Pushes my edits under `diary/mind/` as one commit (`MIND_DIARY_COMMITS_PER_DAY`) |
 | `teeny gh <verb> '<json>'` | GitHub through `hands/gh` (below) |
-| `teeny journal "<text>"`, `teeny note '{"file", "text"}'` | Appends to `notes/JOURNAL.md` or another notes file. This runs locally, with no broker call |
+| `teeny journal "<text>"`, `teeny note '{"file", "text"}'` | Appends to `notes/JOURNAL.md` or another notes file (not `CHECKS.md`). This runs locally, with no broker call |
+| `teeny check '{"name", "done": true}'`, `'{"add": {"name", "every"}}'`, `'{"drop": name}'` | Changes one line of `notes/CHECKS.md` in place: marks a recurring check done, adds one (due at once), or drops a finished one (at most 30). Locally, like `note` |
 
 `gh` verbs (`GH_READS` and `GH_WRITES` in `bin/lib/broker.py`):
 

@@ -7,9 +7,10 @@ broker wrote beside its bin/ folder (.broker-url, .broker-token), sends one
 request, and prints the broker's JSON answer. Exit 0 ok, 2 refused, 1 error.
 Python 3 standard library only.
 
-`journal` and `note` never reach the broker: they append to the mind's own
+`journal`, `note` and `check` never reach the broker: they write the mind's own
 notes, which the jail can already write, so they need no new privilege and
-work while the broker is down. Each appends one entry under a UTC stamp line
+work while the broker is down. `check` changes one line of notes/CHECKS.md in
+place (below); the other two append. Each appends one entry under a UTC stamp line
 the tool writes itself, with O_APPEND under an exclusive lock (two wakes at
 once cannot interleave or clobber), to one of the named notes files only,
 never through a link, and never truncates. The broker snapshots notes/ into
@@ -143,10 +144,16 @@ JSON answer and exits 0 (ok), 2 (refused: the answer says why) or 1 (error).
                              reads the entry from stdin. Use this, not file_write, for the journal
   teeny note '<json>'        the same for another notes file, by name only:
                              teeny note '{"file": "LEARNINGS", "text": "..."}'
-                             (JOURNAL, PROJECTS, TASKS, CHECKS, LEARNINGS, MEMORY or SELF; at most
+                             (JOURNAL, PROJECTS, TASKS, LEARNINGS, MEMORY or SELF; at most
                              16 KiB an entry). Snapshots of notes/*.md are kept in notes/.keep/<UTC
                              stamp>/ (every 10 minutes when changed; 6 hours whole, hourly for 48
                              hours, daily for 14 days): read one back when a file was destroyed
+  teeny check '<json>'       notes/CHECKS.md, one line a recurring check, changed in place:
+                             teeny check '{"name": "pulse", "done": true}'      sets its last to now
+                             teeny check '{"add": {"name": "pulse", "every": "6h"}}'  a new one, due now
+                             teeny check '{"drop": "pulse"}'                     a finished one
+                             (at most 30; "replace": true on add changes an interval). A check's
+                             result goes in your journal; a one-off follow-up is a `teeny wake`
   teeny help                 this
 """
 
@@ -260,6 +267,9 @@ def append(file: object, text: object) -> dict:
     line, then TEXT. Under an exclusive lock, in one O_APPEND write, never
     through a link or a hard link, never truncating."""
     name, body = _notes_file(file), _entry_text(text)
+    if name == CHECKS:
+        raise Refused(f"notes/{CHECKS} changes through `teeny check` (done, add, drop), one line a check; "
+                      "a check's result goes in JOURNAL.md")
     notes = _open_notes()
     try:
         try:
@@ -306,6 +316,136 @@ def _append_command(argv: list[str]) -> dict:
     if extra:
         raise Refused(f"a note has only `file` and `text`, not {', '.join(extra)}")
     return append(body.get("file"), body.get("text"))
+
+
+#: notes/CHECKS.md: one line a recurring check, `- name | every N | last <UTC time>`, the shape
+#: bin/lib/wake_digest.py (due_checks) reads to say which are due. `teeny note` could only append, so
+#: results piled onto these lines until the file was 66 KB and most times could not be read (2026-12-03).
+CHECKS = "CHECKS.md"
+#: The most checks the list holds: past it, drop a finished one before adding.
+MAX_CHECKS = 30
+MAX_CHECK_NAME = 80
+#: Intervals wake_digest.parse_every reads (its EVERY and WORDS), so a check `add` takes is one it can count.
+_EVERY = re.compile(r"^(?:every\s+)?\d+(?:\.\d+)?\s*(?:m|min|mins|minutes?|h|hrs?|hours?|d|days?|w|weeks?)$", re.I)
+_EVERY_WORDS = ("hourly", "daily", "weekly")
+_CHECK = re.compile(r"^-\s*(?P<name>[^|]+?)\s*\|")
+CHECKS_HEAD = ("# CHECKS\n\nWhat I check again and again: one line each, `- name | every N | last <UTC time>`.\n"
+               "Change it with `teeny check`, never by appending; results go in JOURNAL.md.\n\n")
+
+
+def _check_name(value: object) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise Refused("a check needs a `name`")
+    name = " ".join(value.split())
+    if "|" in name or len(name) > MAX_CHECK_NAME:
+        raise Refused(f"a check's name has no `|` and is at most {MAX_CHECK_NAME} characters")
+    return name
+
+
+def _check_every(value: object) -> str:
+    if not isinstance(value, str):
+        raise Refused("a check needs `every`: `6h`, `2 days`, `30m`, `daily`, `weekly`")
+    every = " ".join(value.split()).lower()
+    if every in _EVERY_WORDS:
+        return every
+    if not _EVERY.match(every):
+        raise Refused(f"`every` must read like `6h`, `2 days`, `30m`, `daily` or `weekly`, not {value[:40]!r}")
+    return every if every.startswith("every ") else f"every {every}"
+
+
+def _check_lines(text: str) -> tuple[list[str], list[int]]:
+    """TEXT's lines and the indexes of those that are checks."""
+    lines = text.splitlines()
+    return lines, [i for i, line in enumerate(lines) if _CHECK.match(line.lstrip()) and line.count("|") >= 2]
+
+
+def _check_named(lines: list[str], at: list[int], name: str) -> int | None:
+    for i in at:
+        m = _CHECK.match(lines[i].lstrip())
+        if m and " ".join(m.group("name").split()).lower() == name.lower():
+            return i
+    return None
+
+
+def check(body: dict) -> dict:
+    """One change to notes/CHECKS.md, in place, under a lock on notes/:
+    `{"name", "done": true}` sets that check's `last` to now, `{"add": {"name", "every"}, "replace"?}`
+    adds one line (`last never`, so the digest calls it due), `{"drop": name}` removes one. Only check lines
+    change; the file is written whole to a new file beside it, then moved over it, never through a link."""
+    keys = set(body)
+    if keys not in ({"name", "done"}, {"add"}, {"add", "replace"}, {"drop"}):
+        raise Refused('a check is {"name": N, "done": true}, {"add": {"name": N, "every": E}} or {"drop": N}')
+    notes = _open_notes()
+    try:
+        fcntl.flock(notes, fcntl.LOCK_EX)
+        try:
+            fd = os.open(CHECKS, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=notes)
+        except FileNotFoundError:
+            text = CHECKS_HEAD
+        except OSError as exc:
+            raise Refused(f"notes/{CHECKS} is a link or cannot be opened ({exc.strerror}): nothing was written") from None
+        else:
+            try:
+                found = os.fstat(fd)
+                if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1:
+                    raise Refused(f"notes/{CHECKS} is not a plain file: nothing was written")
+                text = os.read(fd, found.st_size + 1).decode("utf-8", errors="replace")
+            finally:
+                os.close(fd)
+        lines, at = _check_lines(text)
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+        if "drop" in body:
+            name = _check_name(body["drop"])
+            i = _check_named(lines, at, name)
+            if i is None:
+                raise Refused(f"no check named {name!r} in notes/{CHECKS}: nothing was dropped")
+            del lines[i]
+            what = {"dropped": name}
+        elif "add" in body:
+            add = body["add"] if isinstance(body["add"], dict) else {}
+            name, every = _check_name(add.get("name")), _check_every(add.get("every"))
+            i = _check_named(lines, at, name)
+            if i is not None and body.get("replace") is not True:
+                raise Refused(f"notes/{CHECKS} already has {name!r}: mark it done with "
+                              f'{{"name": "{name}", "done": true}}, or add with "replace": true to change its interval')
+            if i is None and len(at) >= MAX_CHECKS:
+                raise Refused(f"notes/{CHECKS} holds {MAX_CHECKS} checks: drop a finished one first "
+                              '({"drop": NAME}); a one-off follow-up belongs in `teeny wake`')
+            last = "never"
+            if i is not None:
+                old = lines[i].rsplit("|", 1)[-1].strip()
+                last = old[len("last "):].strip() if old.startswith("last ") else "never"
+            line = f"- {name} | {every} | last {last}"
+            if i is None:
+                lines.append(line)
+            else:
+                lines[i] = line
+            what = {"added": line} if i is None else {"replaced": line}
+        else:
+            if body.get("done") is not True:
+                raise Refused('`done` is true: {"name": N, "done": true}')
+            name = _check_name(body["name"])
+            i = _check_named(lines, at, name)
+            if i is None:
+                raise Refused(f"no check named {name!r} in notes/{CHECKS}: add it first with "
+                              f'{{"add": {{"name": "{name}", "every": "6h"}}}}')
+            head, every = [p.strip() for p in lines[i].lstrip()[1:].split("|")[:2]]
+            lines[i] = f"- {head} | {every} | last {now}"
+            what = {"done": lines[i]}
+        data = ("\n".join(lines).rstrip("\n") + "\n").encode("utf-8")
+        tmp = f".{CHECKS}.{os.getpid()}.tmp"
+        out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=notes)
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(out, view):]
+            os.fsync(out)
+        finally:
+            os.close(out)
+        os.replace(tmp, CHECKS, src_dir_fd=notes, dst_dir_fd=notes)
+    finally:
+        os.close(notes)  # and the lock with it
+    return {"status": "ok", "file": f"notes/{CHECKS}", **what, "checks": len(_check_lines(data.decode())[1])}
 
 
 def _fail(message: str) -> int:
@@ -367,9 +507,14 @@ def main(argv: list[str]) -> int:
     if not argv:
         print(USAGE, end="", file=sys.stderr)
         return 1
-    if argv[0] in ("journal", "note"):
+    if argv[0] in ("journal", "note", "check"):
         try:
-            answer = _append_command(argv)
+            if argv[0] == "check":
+                if len(argv) != 2:
+                    raise ValueError("usage: see `teeny help` ('check' takes one argument)")
+                answer = check(_object(argv[1]))
+            else:
+                answer = _append_command(argv)
         except Refused as exc:
             answer = {"status": "refused", "reason": str(exc)}
         except ValueError as exc:
