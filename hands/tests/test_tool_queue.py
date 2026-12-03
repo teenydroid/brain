@@ -112,6 +112,11 @@ class ArgsTest(QueueCase):
         self.tool("free", {"beat": True, "per_day": 5, "args": [{"name": "w", "type": "word"}]})
         with self.assertRaisesRegex(ValueError, "not an id you were shown"):
             self.run_tool("free", args=[STRANGER])
+        # Inside a word too: thread-walk's own form, find=<uuid>,<label>.
+        with self.assertRaisesRegex(ValueError, "not an id you were shown"):
+            self.run_tool("free", args=[f"find={STRANGER},talkback"])
+        self.assertEqual(self.run_tool("free", args=[f"find={POST},talkback"])[0], 0)
+        self.assertEqual(self.run_tool("free", args=["since=1795788903"])[0], 0)
         with self.assertRaisesRegex(ValueError, "plain words"):
             self.run_tool("free", args=["--rm"])
         self.assertEqual(self.run_tool("free", args=["ok"])[0], 0)

@@ -164,6 +164,34 @@ class LookupTest(Scratch):
             with self.subTest(ledger=ledger):
                 self.assert_writes_nothing("ledger_counts", ledger=ledger)
 
+    def test_ledger_counts_bring_back_counts_not_words(self):
+        # Replayed against the live ledgers (2026-12-03): material is ~18K and
+        # dispatch list ~42K, and cut whole they came back as other people's
+        # exchanges and three dispatch bodies, never the counts.
+        said = "a stranger's words " * 40
+        material = {"ok": True, "since": "2026-11-26", "days": 7, "moltbook": ["2026-12-02: 3 comments, 1 challenge failed"],
+                    "guard_holds": {"comment": 2}, "exchanges": [{"said": said, "comment_id": COMMENT}] * 12,
+                    "journal": [said] * 40, "health": [said] * 11, "merged_prs": [], "notes": [said]}
+        rows = [{"id": 90 - n, "kind": "comment", "status": "refused" if n % 2 else "sent", "post_id": POST,
+                 "parent_id": None, "filed_at": "2026-12-02T11:04:09Z", "settled_at": None, "attempts": 1,
+                 "body": said, "why": said, "last": {"refused": "too long", "rule": "length", "verification": {"ok": True}}}
+                for n in range(50)]
+        answers = {"material": material,
+                   "dispatch": {"ok": True, "cap": 10, "pending": 0, "note": said, "dispatches": rows}}
+
+        def count(ledger: str) -> dict:
+            code, out = lookups.look("ledger_counts", {"ledger": ledger},
+                                     lambda hand_name, argv, body: (0, answers[argv[0]]), seen=frozenset())
+            self.assertEqual((code, out["cut"], out["held"]), (0, False, False))
+            self.assertNotIn("stranger", out["found"])
+            return json.loads(out["found"])
+
+        self.assertEqual(count("moltbook"), {k: material[k] for k in ("since", "days", "moltbook", "guard_holds")})
+        counts = count("dispatches")
+        self.assertEqual(counts["by_status"], {"comment:sent": 25, "comment:refused": 25})
+        self.assertEqual([r["id"] for r in counts["latest"]], [90, 89, 88, 87, 86, 85, 84, 83])
+        self.assertEqual(counts["latest"][1]["last"], {"refused": "too long", "rule": "length", "verification": "{'ok': True}"})
+
     def test_job_runs_reads_the_cron_store_and_writes_nothing(self):
         jobs = [{"id": "j1", "name": "teeny.moltbook-owed", "expression": "*/5 * * * *", "enabled": True,
                  "next_run_ms": None}]
