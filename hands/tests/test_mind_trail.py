@@ -60,19 +60,40 @@ class Scratch(unittest.TestCase):
     def test_nothing_left_is_no_section(self):
         self.assertEqual(mt.sections(T0 - 3600), [])
 
-    def test_a_journal_that_is_a_link_is_never_read(self):
+    def test_my_journal_never_reaches_the_dream_even_with_publishing_off(self):
+        # The dream's page is published, and turning MEMORY_PUBLISH on later publishes what it already holds.
         self.notes.mkdir(parents=True)
-        secret = self.root / "secrets" / "x"
-        secret.write_text(f"### {stamp(T0 - 10)}\nthe secret\n")
-        (self.notes / "JOURNAL.md").symlink_to(secret)
-        self.assertEqual(mt.journal(T0 - 3600), [])
+        (self.notes / "JOURNAL.md").write_text(f"### {stamp(T0 - 10)}\nana told me she is moving house\n")
+        (self.notes / "PROJECTS.md").write_text("# projects\n\n- [x] receipts page\n")
+        for flag in ("0", "1"):
+            (self.root / "secrets" / "teeny.env").write_text(f"MEMORY_PUBLISH={flag}\n")
+            hand._ENV_CACHE = None
+            text = "\n".join(mt.sections(T0 - 3600))
+            self.assertIn("receipts page", text)
+            self.assertNotIn("moving house", text)
 
-    def test_a_journal_entry_written_by_hand_with_no_stamp_is_left_out(self):
+    def test_private_words_in_a_title_a_refusal_or_a_reason_stay_out(self):
+        state = self.root / "state"
+        (state / "broker").mkdir(parents=True)
+        rows = [{"ts": stamp(T0 - 10), "path": "/pr", "verb": "fix-a", "status": "refused",
+                 "message": "x" * 300 + " her email says hush", "intent": {"title": "ask @ana about hush"}},
+                {"ts": stamp(T0 - 9), "path": "/pr", "verb": "fix-b", "status": "refused", "message": "too big",
+                 "intent": {"title": "plain title"}}]
+        (state / "broker" / "ledger.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         self.notes.mkdir(parents=True)
-        (self.notes / "JOURNAL.md").write_text(f"no stamp here\n### {stamp(T0 - 10)}\nstamped\n### not a time\nnope\n")
-        [section] = mt.journal(T0 - 3600)
-        self.assertIn("stamped", section)
-        self.assertNotIn("no stamp here", section)
+        (self.notes / "PROJECTS.md").write_text("# projects\n\n- [x] hush, from a DM\n- [x] receipts page\n")
+        act = state / "act" / "reply"
+        act.mkdir(parents=True)
+        (act / "runs.jsonl").write_text(json.dumps({"at": stamp(T0 - 8), "ok": True, "skipped": "@ana said hush"}) + "\n")
+        text = "\n".join(mt.sections(T0 - 3600))
+        self.assertNotIn("hush", text)
+        self.assertNotIn("ana", text.replace("analys", ""))
+        self.assertNotIn("xxxx", text, "judged whole, before the cut")
+        self.assertIn("pull request fix-a: refused", text)
+        self.assertIn('pull request fix-b "plain title": refused: too big', text)
+        self.assertIn("marked done or dropped: (a private one)", text)
+        self.assertIn("marked done or dropped: [x] receipts page", text)
+        self.assertIn("x1: reply skipped", text)
 
     def test_reasons_are_capped_and_the_most_common_come_first(self):
         act = self.root / "state" / "act" / "gm"

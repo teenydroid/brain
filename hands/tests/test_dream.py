@@ -226,7 +226,7 @@ class DreamTest(unittest.TestCase):
             fh.write(json.dumps({"ts": stamp(T0 - 200000), "path": "/pr", "verb": "ancient", "status": "ok"}) + "\n")
             for n in range(calls):
                 fh.write(json.dumps({"ts": stamp(T0 - 3000 + n), "path": "/pr", "verb": f"fix-{n}", "status": "refused",
-                                     "message": f"frozen paths {n} " + "bin/x " * 30, "dry_run": False,
+                                     "message": f"too big {n} " + "bin/x " * 30, "dry_run": False,
                                      "intent": {"branch": f"fix-{n}", "title": f"fix thing {n}"}}) + "\n")
             fh.write(json.dumps({"ts": stamp(T0 - 100), "path": "/do", "verb": "post_x", "status": "ok"}) + "\n")
             fh.write(json.dumps({"ts": stamp(T0 - 90), "path": "/pulse", "verb": "pulse", "status": "ok"}) + "\n")
@@ -260,12 +260,12 @@ class DreamTest(unittest.TestCase):
         self.assertTrue(got["ok"], got)
         message = self.message()
         self.assertIn("## what your mind did since the last dream", message)
-        self.assertIn('pull request fix-2 "fix thing 2": refused: frozen paths 2', message)
+        self.assertIn('pull request fix-2 "fix thing 2": refused: too big 2', message)
         self.assertIn("intent post_x: ok", message)
         self.assertIn("- reads: gh issues, pulse", message)
         self.assertNotIn("ancient", message, "a call from before the last dream")
-        self.assertIn("## your mind's journal since the last dream", message)
-        self.assertIn("entry 1 i shipped", message)
+        self.assertNotIn("journal since the last dream", message, "my journal is private and the page is published")
+        self.assertNotIn("i shipped a thing", message)
         self.assertNotIn("an old entry", message)
         self.assertIn("## your mind's projects", message)
         self.assertIn("- marked done or dropped: [x] receipts page", message)
@@ -312,9 +312,7 @@ class DreamTest(unittest.TestCase):
         self.assertIn("- [m1] ana (x): builds a cli for crabs.", message)
         # the newest of each is kept, and a cut says so
         self.assertIn("fix-399", message)
-        self.assertIn("entry 299 ", message)
-        self.assertNotIn("entry 0 ", message)
-        self.assertRegex(message, r"\d+ older (?:ones are left out|acts not listed|entries not listed)")
+        self.assertRegex(message, r"\d+ older (?:ones are left out|acts not listed)")
 
     def test_a_dream_with_no_mind_home_goes_on(self):
         (self.root / "state" / "home").mkdir(parents=True)
