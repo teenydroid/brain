@@ -35,6 +35,41 @@ describe("the plugin", () => {
     expect(await build({ prompt: "p" }, { agentId: "worker", trigger: "cron" })).toBeUndefined();
   });
 
+  it("gives a run its wake block once: a rebuilt prompt in the same run (a context-overflow retry) gets none", async () => {
+    // 2026-12-03: each mid-turn context overflow rebuilt the mind's prompt, and each rebuild ran bin/reply-queue and put a
+    // fresh "[since your last wake]" block in front of it, so one wake started over every five minutes until it timed out.
+    const f = makeFixture();
+    const queue = join(f.root, "bin", "reply-queue");
+    const ran = join(f.root, "ran");
+    mkdirSync(join(f.root, "bin"), { recursive: true });
+    writeFileSync(queue, `#!/bin/sh\necho x >> '${ran}'\necho '[since your last wake] two checks due'\n`, { mode: 0o755 });
+    const policy = { ...JSON.parse(JSON.stringify(f.policy)), wakeContext: { agents: ["mind"], argv: [queue], cwd: f.root, maxChars: 1500, timeoutMs: 8000 } };
+    const { hooks, logs } = register({ policy });
+    const build = hooks.get("before_prompt_build")!.handler;
+    const end = hooks.get("agent_end")!.handler;
+    const runs = () => (existsSync(ran) ? readFileSync(ran, "utf8").split("\n").filter(Boolean).length : 0);
+    const wake = { agentId: "mind", trigger: "cron", sessionKey: "agent:mind:cron:job:run:s1", runId: "r1" };
+    expect(await build({ prompt: "You are awake." }, wake)).toEqual({ prependContext: "[since your last wake] two checks due" });
+    // the same run builds its prompt again: no block, and the digest is not run a second time
+    expect(await build({ prompt: "You are awake." }, wake)).toBeUndefined();
+    expect(await build({ prompt: "You are awake." }, { ...wake, runId: undefined })).toBeUndefined();
+    expect(runs()).toBe(1);
+    expect(logs.join("\n")).toContain("wake block for mind already given this run");
+    // the next wake is another run in another session: its block, once
+    const next = { agentId: "mind", trigger: "cron", sessionKey: "agent:mind:cron:job:run:s2", runId: "r2" };
+    expect(await build({ prompt: "You are awake." }, next)).toEqual({ prependContext: "[since your last wake] two checks due" });
+    expect(runs()).toBe(2);
+    // a session that persists gets its block again once its run has ended
+    const chat = { agentId: "mind", sessionKey: "agent:mind:main", runId: "c1" };
+    expect(await build({ prompt: "p" }, chat)).toEqual({ prependContext: "[since your last wake] two checks due" });
+    expect(await build({ prompt: "p" }, chat)).toBeUndefined();
+    await end({ runId: "c1", success: true }, chat);
+    expect(await build({ prompt: "p" }, { ...chat, runId: "c2" })).toEqual({ prependContext: "[since your last wake] two checks due" });
+    expect(runs()).toBe(4);
+    // a build with no run or session id is unclear, so it is given the block
+    expect(await build({ prompt: "p" }, { agentId: "mind" })).toEqual({ prependContext: "[since your last wake] two checks due" });
+  });
+
   it("puts my own model's daily page in the system prompt of the agents that wake, beside the inbox pass", async () => {
     const f = makeFixture();
     const file = join(f.root, "state", "tinker", "FEVER.md");

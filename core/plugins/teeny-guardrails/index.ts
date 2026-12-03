@@ -104,10 +104,15 @@ export default definePluginEntry({
 
     api.on("before_prompt_build", async (event, ctx) => {
       const started = Date.now();
-      const queue = await wakeContext(guard?.policy.wakeContext, ctx.agentId, undefined, (line) => api.logger.info(line), event.prompt);
-      if (queue) guard?.blockGiven({ ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) });
+      const ids = { ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) };
+      // The wake block once a run: a later build of the same run (a mid-turn context-overflow retry) gets none, and
+      // bin/reply-queue is not run again, so the digest records one wake and the run keeps the budget it was given.
+      const first = guard ? guard.firstBuild(ids) : true;
+      if (!first) api.logger.info(`teeny-guardrails: wake block for ${ctx.agentId} already given this run, not injected again`);
+      const queue = first ? await wakeContext(guard?.policy.wakeContext, ctx.agentId, undefined, (line) => api.logger.info(line), event.prompt) : undefined;
+      if (queue) guard?.blockGiven(ids);
       // A wake of the mind gets its kind's tool budget (guard.ts, WAKE_TOOL_CALLS): read from the digest just written.
-      guard?.wakeGiven({ ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) }, event.prompt, started);
+      if (first) guard?.wakeGiven(ids, event.prompt, started);
       // An X reply turn: the thread it is in, from the ledgers (bin/x-thread), keyed on the session's conversation.
       const thread = queue ? undefined : await threadContext(guard?.policy.threadContext, ctx.agentId, ctx.sessionKey, undefined, (line) => api.logger.info(line));
       const block = queue ?? thread;

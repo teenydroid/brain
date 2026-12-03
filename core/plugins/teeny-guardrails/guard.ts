@@ -116,6 +116,8 @@ export class Guardrails {
   private readonly replies = new Map<string, { x: number; mail: number }>();
   /** Runs given an inbox-pass block, and how many mentions or mail each marked as not worth an answer. */
   private readonly blocks = new Map<string, number>();
+  /** Runs whose prompt has been built once: the wake block, and the digest that records a wake, belong to that first build. */
+  private readonly woken = new Set<string>();
   /** The acting-hand calls a judged exec call holds, by the params object judge returned for it. */
   private readonly actingIn = new WeakMap<Record<string, unknown>, { calls: number; last: boolean }>();
   readonly browserState: BrowserState = newBrowserState();
@@ -139,6 +141,25 @@ export class Guardrails {
     const n = agent?.exec?.native;
     if (!agent || !n || event.toolName.toLowerCase() !== "exec" || typeof event.params.command !== "string") return;
     this.native.settle(n, this.runKeyOf(agent, ctx, event), event.params.command, exitCodeOf(event.result));
+  }
+
+  /**
+   * before_prompt_build: true the first time a run of a waking agent builds its prompt, false on every later build of
+   * the same run. The core rebuilds a run's prompt when its context overflows mid-turn, and on 2026-12-03 that put a
+   * fresh wake block in front of my mind every five minutes of one wake: the digest recorded a new wake each time,
+   * the tool budget was handed out again, and the mind started its routine over until the 25-minute limit ended it.
+   * A build with neither a run nor a session id counts as first: unclear, so the block is given. agent_end forgets
+   * the run, so the next run of a session that persists (not a cron run's own) gets its block again.
+   */
+  firstBuild(ctx: ToolContext): boolean {
+    const agent = ctx.agentId ? this.policy.agents[ctx.agentId] : undefined;
+    if (!agent || !this.policy.wakeContext?.agents.includes(agent.id)) return true;
+    const keys = [ctx.runId, ctx.sessionKey].filter((id): id is string => Boolean(id)).map((id) => `${agent.id}|${id}`);
+    if (keys.length === 0) return true;
+    const seen = keys.some((key) => this.woken.has(key));
+    for (const key of keys) this.woken.add(key);
+    while (this.woken.size > MAX_RUNS_KEPT) this.woken.delete(this.woken.values().next().value as string);
+    return !seen;
   }
 
   /** before_prompt_build: this run was given the inbox-pass block, so it owes a reply or a mark for it. */
@@ -223,6 +244,7 @@ export class Guardrails {
       this.repeats.delete(`${agent.id}|${id}`);
       this.looped.delete(`${agent.id}|${id}`);
       this.budgets.delete(`${agent.id}|${id}`);
+      this.woken.delete(`${agent.id}|${id}`);
     }
     if (agent.replyCaps) this.recordPass(agent, this.runKeyOf(agent, full), full);
     if (!agent.exec?.native) return;
