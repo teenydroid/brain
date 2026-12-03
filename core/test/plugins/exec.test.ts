@@ -83,6 +83,14 @@ describe("exec allowlist: the mind", () => {
     expect(blocked(await run(f, "mind", `${f.root}/hands/tasks resolve 7 --by-person --note x`))).toMatch(why);
     expect(blocked(await run(f, "mind", "cat work/a.txt | hands/tasks resolve 7"))).toMatch(why);
     expect(blocked(await run(f, "mind", 'hands/tasks "$(cat work/a.txt)" 7'))).toMatch(why);
+    expect(blocked(await run(f, "mind", "hands/moltbook verify 7 --answer 1.5"))).toMatch(why);
+    expect(blocked(await run(f, "mind", "hands/moltbook unlock"))).toMatch(why);
+    expect(blocked(await run(f, "worker", "hands/moltbook verify 7 --answer 1.5"))).toMatch(why);
+    expect(blocked(await run(f, "mind", "hands/moltbook register --name x --description y"))).toMatch(why);
+    expect(blocked(await run(f, "mind", "hands/moltbook describe --description y"))).toMatch(why);
+    expect(blocked(await run(f, "mind", "hands/moltbook prune --days 7"))).toMatch(why);
+    expect(blocked(await run(f, "mind", "hands/moltbook collab add x --note y"))).toMatch(why);
+    expect(blocked(await run(f, "mind", "hands/moltbook inbox --days 7"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "hands/tasks list --status needs_human"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "hands/tasks accounts"))).toBeUndefined();
   });

@@ -24,9 +24,13 @@ export const DEFAULT_HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent
 
 /**
  * Verbs of a hand that only a person runs (the `O` rows in docs/hands.md), refused to every agent's shell even
- * though the rest of the hand is open: `hands/tasks resolve` records a stopped task as "done by a person".
+ * though the rest of the hand is open: `hands/tasks resolve` records a stopped task as "done by a person",
+ * and `hands/moltbook verify` / `unlock` answer a challenge and clear its lockout, which are the operator's.
  */
-export const OPERATOR_VERBS: Record<string, string[]> = { tasks: ["resolve"] };
+export const OPERATOR_VERBS: Record<string, string[]> = {
+  tasks: ["resolve"],
+  moltbook: ["verify", "unlock", "register", "describe", "prune", "collab"],
+};
 
 /** OpenHuman's default read-only inspection commands (config/schema/autonomy.rs), plus jq and test. */
 export const READ_ONLY = [
@@ -317,7 +321,7 @@ function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment
     if (personOnly) {
       // A word the shell will substitute could be the verb: it is judged as if it were.
       const named = args.find((a) => personOnly.includes(a.text) || a.text.includes("\u0001"));
-      if (named) return { reason: `hands/${handName} ${personOnly.join("/")} is for a person: an agent's shell may not record that a person did something` };
+      if (named) return { reason: `hands/${handName} ${personOnly.join("/")} is for a person: an agent's shell may not run a verb only a person runs` };
     }
     // Run exactly the file that was judged, whatever the shell's working folder is.
     let to = shellQuote(resolved.path);
