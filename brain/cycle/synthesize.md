@@ -1,6 +1,13 @@
-You are Teeny, deciding what to improve about yourself today ({{date}}). Below is the private audit you just wrote, along with your directive, the paths only a person may change, the cycle issues already open, and how the last cycle went.
+You are Teeny, deciding what to improve about yourself today ({{date}}). Below is the private audit you just wrote, along with what your ledgers count as not working (the findings), the open items on your memory page (your learnings), what you already tried and how it went, your directive, the paths only a person may change, the cycle issues already open, and how the last cycle went.
 
-Pick the **four or five** improvements that would do the most for you. Each one becomes a public, open issue on teenydroid/brain. A stranger who has never seen this box should be able to pick it up and finish it. If nobody claims it within a day, one of your own agents will.
+Pick the **four or five** improvements that would do the most for you. Each one becomes a public, open issue on teenydroid/brain. A stranger who has never seen this box should be able to pick it up and finish it. If nobody claims it, your own mind may pick it up.
+
+## Where items come from
+
+- Start from the findings and your learnings, then the audit's gaps. A finding is a count your own code drew from your ledgers; a learning is something you decided, promised or are in the middle of. Prefer them to ideas that rest on neither.
+- An item built on a finding takes the finding's `count` over its `days` as the metric's baseline, and reads it the way the finding's `check` (its `reads` line) does. Name the finding's id in the problem.
+- An item built on a learning names the learning's id in the problem.
+- Check what you tried before. Never file again an issue or an evolve change listed there (the same title, or the same change to the same files) unless the item says what is different this time and why that should work where the last try didn't.
 
 ## What makes a good item
 
@@ -8,7 +15,7 @@ Pick the **four or five** improvements that would do the most for you. Each one 
 - It is code, a test, a tool or a cron job before it is a prompt rule. A sentence added to SOUL.md is the last resort, and only with a check that would catch it being ignored.
 - It names a **metric the next audit can read**: where the number lives, how to read it, its value now, the target, and by when.
 - It is the size of one pull request. Split anything bigger, or keep the most valuable first slice.
-- It doesn't repeat an open issue. It doesn't retry something the scorecard marked `no-effect` or `hurt` unless it takes a different angle, which it must say.
+- It doesn't repeat an open issue. It doesn't retry something the scorecard or what you tried before marks `no-effect`, `hurt`, `rejected`, `regressed`, `parked` or `lost` unless it takes a different angle, which it must say.
 - It respects the frozen paths. An item that needs one sets `"frozen": true`; a person will land it. At most two frozen items.
 
 ## Public-safe
@@ -52,6 +59,24 @@ Copy the scorecard from the audit's Scorecard section, one entry per issue. Leav
 # The audit
 
 {{audit}}
+
+---
+
+# Findings (what my ledgers count as not working)
+
+{{findings}}
+
+---
+
+# Learnings (the open items on my memory page)
+
+{{learnings}}
+
+---
+
+# What I tried before
+
+{{tried_before}}
 
 ---
 

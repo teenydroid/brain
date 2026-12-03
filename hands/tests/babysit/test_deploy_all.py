@@ -1,8 +1,8 @@
 """Deploys under BABYSIT_SELF_MERGE_ALL (deploy.py): with every self-change
-merging itself, at most one spine restart per BABYSIT_DEPLOY_MIN_GAP_MINUTES
-(a sooner one waits, never lost), last-good on every deploy, never while the
-mind's beat runs, and nothing while the spine is on last-good. With the
-switch off each of these is as it was (test_deploy.py)."""
+merging itself, last-good on every deploy. And, switch on or off (every merge
+deploys now, BABYSIT_DEPLOY_ALL): at most one spine restart per
+BABYSIT_DEPLOY_MIN_GAP_MINUTES (a sooner one waits, never lost), never while
+the mind's beat runs, and nothing while the spine is on last-good."""
 
 from __future__ import annotations
 
@@ -70,13 +70,18 @@ class GapTest(AllDeployScratch):
         sha = self.merged({"brain/SOUL.md": "two\n"})
         self.assertEqual(deploy.run()["deployed"], sha)
 
-    def test_switch_off_restarts_back_to_back_as_before(self):
+    def test_switch_off_a_second_restart_inside_the_gap_waits_too(self):
+        # The gap holds every restart now, not only under BABYSIT_SELF_MERGE_ALL:
+        # deploys of every merge come as often as self-merges did.
         self.merged({"brain/SOUL.md": "one\n"})
         deploy.run()
+        self.assertTrue(self.spine_termed())
         self.new_spine()
         sha = self.merged({"brain/SOUL.md": "two\n"})
+        self.assertEqual(deploy.run()["waiting"], ["gap"])
+        self.assertFalse(self.spine_termed())
+        self.at(61)
         self.assertEqual(deploy.run()["deployed"], sha)
-        self.assertTrue(self.spine_termed())
 
 
 class LastGoodTest(AllDeployScratch):
@@ -112,10 +117,14 @@ class BusyTest(AllDeployScratch):
         fcntl.flock(fh, fcntl.LOCK_UN)
         self.assertIn("deployed", deploy.run())
 
-    def test_switch_off_does_not_wait_on_the_beat(self):
-        self.merged({"brain/playbooks/morning.md": "x\n"})
-        self.hold("tick")
-        self.assertIn("deployed", deploy.run())
+    def test_switch_off_waits_on_the_beat_too(self):
+        # The manual deploy of 2026-12-03 cut a beat short: every deploy waits.
+        sha = self.merged({"brain/playbooks/morning.md": "x\n"})
+        fh = self.hold("tick")
+        self.assertEqual(deploy.run()["waiting"], ["tick"])
+        self.assertEqual(self.head(), self.start)
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        self.assertEqual(deploy.run()["deployed"], sha)
 
 
 class FallbackTest(AllDeployScratch):
@@ -135,7 +144,8 @@ class FallbackTest(AllDeployScratch):
         (hand.state_dir() / "spine-fallback.json").unlink()  # the operator clears it
         self.assertEqual(deploy.run()["deployed"], sha)
 
-    def test_switch_off_deploys_as_before(self):
+    def test_switch_off_nothing_deploys_on_last_good_either(self):
         self.merged({"brain/playbooks/morning.md": "x\n"})
         self.fell_back()
-        self.assertIn("deployed", deploy.run())
+        self.assertEqual(deploy.run()["waiting"], ["fallback"])
+        self.assertEqual(self.head(), self.start)

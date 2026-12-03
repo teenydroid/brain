@@ -59,6 +59,13 @@ outside brain/, docs/ and home/ (policy.JAILED_PATHS). A hand, a hand's
 tests, the site or anything else there runs outside the mind's jail, as the
 spine's user, with secrets/ in reach; Teeny may write it, a person merges it.
 
+With BABYSIT_EVAL_AFFECTED=1 (default off), such a candidate that touches
+brain/ is measured first (evalgate.py): `eval_regressed` (fail) when the
+targeted eval of its head says regressed, `eval_unmeasured` and
+`eval_inconclusive` (operator) when tasks reach it and no verdict passed,
+`eval_unmeasurable` and `eval_passed` notes otherwise. `eval_affected` in
+the answer carries the counts and the verdict.
+
 The babysitter's agent (the operator's decision of 2026-11-24, "full ability
 to babysit ... and merge or close the PRs if everything is green"; on with
 BABYSIT_SELF_MERGE_ALL, BABYSIT_SITTER=0 off) reads each such candidate, and
@@ -89,7 +96,7 @@ from .. import hand
 from ..gh import reads as gh_reads
 from ..gh import secretscan
 from ..gh.client import GitHubError, user
-from . import injection, ledger, policy, rollback, sitter, threads
+from . import evalgate, injection, ledger, policy, rollback, sitter, threads
 from .api import PullsApi
 
 Json = dict[str, Any]
@@ -165,6 +172,7 @@ class _Audit:
         self.sitter = self.gate == "checks" and policy.sitter_on()
         self.threads: list[Json] = []
         self.eval_state: str | None = None
+        self.eval_affected: Json | None = None
         if pr.get("state") != "open":
             return self._answer(closed=True)
 
@@ -176,6 +184,8 @@ class _Audit:
         self._conversation()
         self._shape()
         self._checks()
+        if self.gate == "checks":
+            self._eval_affected(files)
         if self.sitter:
             self._threads()
         reviews = self.api.reviews(self.owner, self.name, self.number)
@@ -493,6 +503,17 @@ class _Audit:
 
     # --- the verdict -----------------------------------------------------------------------
 
+    def _eval_affected(self, files: list[Json]) -> None:
+        """BABYSIT_EVAL_AFFECTED: the targeted eval of a self-change that
+        touches brain/ (evalgate.py). Its findings are the audit's."""
+        paths = [str(f.get(key)) for f in files for key in ("filename", "previous_filename") if f.get(key)]
+        got = evalgate.judge(str(self.head_sha), paths)
+        if got is None:
+            return
+        for rule, severity, where, detail in got.pop("findings"):
+            self.add(rule, severity, where, detail)
+        self.eval_affected = got
+
     def _reviews(self, reviews: list[Json]) -> tuple[list[str], list[str]]:
         """Who approved this head (trusted people other than the author and
         Teeny), and which trusted people's latest word is changes requested."""
@@ -568,6 +589,7 @@ class _Audit:
             "self_merge": self_merge,
             "gate": self.gate if self_merge else None,
             "eval": self.eval_state,
+            "eval_affected": self.eval_affected,
             "labels": [str(label) for label in self.pr.get("labels") or []],
             "findings": sorted(self.findings, key=lambda f: (SEVERITIES.index(f["severity"]), f["rule"], f["where"])),
             "sitter": self.sitter,

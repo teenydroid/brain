@@ -614,8 +614,7 @@ be on the head and green (`required_check_missing` waits,
 `required_check_not_green` fails). Every other finding stops it as before,
 and `recently_rolled_back` needs the operator too. The day's caps
 become `BABYSIT_MERGES_PER_DAY` and `BABYSIT_SELF_MERGES_PER_DAY` (12 each),
-deploys that restart the spine are at least `BABYSIT_DEPLOY_MIN_GAP_MINUTES`
-apart, and each run starts with the rollback watch (`rollback.py`): a deploy
+and each run starts with the rollback watch (`rollback.py`): a deploy
 followed within an hour by a red `state/doctor.json` or a last-good fallback
 is recorded `deploy_bad`, a "revert #N" issue is opened once, and the paths
 it changed are held for 24 hours. When `origin/main` is still the deployed
@@ -716,29 +715,46 @@ With `BABYSIT_SITTER=0` a self-change merges on green checks with no decision
 of the agent's, as before, every finding above as it was before the agent.
 `outside_the_jail` needs the operator either way.
 
-**Deploy on merge.** A self-merge queues `state/deploy-pending.json`
-(`babysit/deploy.py`); the sweep runs it last, every 10 minutes until done,
-and only while `BABYSIT_SELF_MERGE=1`. It brings the live checkout
-(`TEENY_ROOT`, the one `bin/spine` runs) to the merge in the order
-`bin/lib/live_checkout.py` keeps for it and for `bin/evolve`'s promotion
-restart:
+**Deploy on merge.** Every merge to `main` deploys, whoever made it. A
+self-merge queues `state/deploy-pending.json` (`babysit/deploy.py`). So does
+`follow`, every sweep (`BABYSIT_DEPLOY_ALL`, default on): when `origin/main`
+is ahead of the live checkout because a person, another agent or a
+contributor merged, main is queued the same way (`deploy_queued`, `via`
+main), but only when a merged pull request made that commit and every job
+in `policy.REQUIRED_CHECKS` was green at that pull request's head (`frozen`
+may be skipped: it runs on Teeny's own only). `check.yml` runs on pull
+requests, so main's own commits carry no checks. Anything else (a red,
+missing or running check, a direct push, an answer GitHub would not give)
+is `deploy_held`, once per main commit, and asked again next sweep. The
+sweep runs the pending deploy last, every 10 minutes until done, and only
+while `BABYSIT_SELF_MERGE=1`. It brings the live checkout (`TEENY_ROOT`, the
+one `bin/spine` runs) to the merge in the order `bin/lib/live_checkout.py`
+keeps for it and for `bin/evolve`'s promotion restart:
 
-1. **wait** while `state/locks/evolve.lock`, `evolve-watch.lock` or
-   `eval.lock` is held (a generation, evolve-watch, the targeted eval): a
-   restart ends the container they run in. Nothing moves; `deploy_wait`.
+1. **wait** while `state/locks/evolve.lock`, `evolve-watch.lock`,
+   `eval.lock` or `tick.lock` is held (a generation, evolve-watch, the
+   targeted eval, the mind's beat): a restart ends the container they run
+   in, and cuts a beat short. The beat's lock is then held through the
+   deploy, so a beat that starts after the question skips rather than being
+   cut off. Also while `state/spine-fallback.json` is there (the spine is on
+   last-good). Nothing moves; `deploy_wait`.
 2. **refuse** tracked edits, a failed fetch, or a history that cannot
    fast-forward to the merge (`deploy_refused`, with the reason, also in the
    pending file). Nothing is reset or forced; the deploy stays pending until
    the operator clears the way.
-3. **last-good**: the outgoing commit goes to `state/last-good` when a
-   restart follows, so a boot that fails on the merge falls back.
-4. **fast-forward**: `git merge --ff-only` (`deploy_ff`).
-5. **submodules**: `git submodule update --init --recursive` when the
+3. **gap**: a deploy that restarts the spine waits until
+   `BABYSIT_DEPLOY_MIN_GAP_MINUTES` (60) have passed since the last one; one
+   that restarts nothing is not held.
+4. **last-good**: the outgoing commit goes to `state/last-good` when a
+   restart follows (on every deploy with `BABYSIT_SELF_MERGE_ALL`, or for one
+   `follow` queued), so a boot that fails on the merge falls back.
+5. **fast-forward**: `git merge --ff-only` (`deploy_ff`).
+6. **submodules**: `git submodule update --init --recursive` when the
    merge moved a gitlink (`deploy_submodules`).
-6. **seed-cron**: `bin/seed-cron` when `brain/cron.toml` or
+7. **seed-cron**: `bin/seed-cron` when `brain/cron.toml` or
    `evals/cron.pinned.toml` changed and no restart follows
    (`deploy_seed_cron`; a boot reseeds anyway).
-7. **restart**: TERM to `bin/spine` (`state/spine.pid`) only when the merge
+8. **restart**: TERM to `bin/spine` (`state/spine.pid`) only when the merge
    touched what is read at boot (`deploy_restart`, written before the TERM):
    `brain/SOUL.md`, `CONTEXT.md`, `DRIVE.md`, `CHARTER.md`,
    and `narrative/ARCS.md` (bin/lib/prompts.py),
@@ -757,9 +773,25 @@ the deploy stays pending.
 After the deploy, every sweep also looks for a live checkout that fell
 behind (`lag`, in `out["lag"]`): when `origin/main` has commits the checkout
 lacks and has had them for `BABYSIT_LAG_GRACE_MINUTES` (30), it writes one
-`deploy_behind` row per main commit and says so on stderr. It deploys
-nothing, so a merge a person made, or a deploy that never queued, is not
-left unseen. State is `state/deploy-lag.json`.
+`deploy_behind` row per main commit, with why (`held: ...`, `waiting: ...`,
+`refused: ...`, or nothing queued), and says so on stderr. It deploys
+nothing: it is the alarm for a deploy that stays blocked. State is
+`state/deploy-lag.json`.
+
+**A targeted eval before a self-merge** (`BABYSIT_EVAL_AFFECTED=1`, off by
+default; `babysit/evalgate.py`). A self-change on the required checks that
+touches `brain/` is measured as `bin/evolve` measured its learnings: the
+tasks `bin/eval affected` names for the pull request's files, held-out ones
+included. None reached is `eval_unmeasurable` (a note; it merges as before).
+Reached, the verdict for that exact head (`state/babysit-eval/<head>.json`,
+`bin/eval compare --mode nonregression`'s) decides: `pass` is a note,
+`regressed` fails the audit (`eval_regressed`, labelled
+`babysit:eval-regressed`, `eval_held` once per head), `inconclusive` and no
+verdict yet (`eval_unmeasured`) need the operator. The findings, with counts
+only, never a held-out task's name, are in the audit's row. Nothing in the
+babysitter boots a lab yet: until a detached runner writes that verdict
+(`evalgate.write_verdict`), a reached change waits for the operator's
+approval of its head.
 
 | Verb | | Does |
 |---|---|---|
