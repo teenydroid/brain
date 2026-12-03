@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -430,7 +431,7 @@ class ClaimTest(unittest.TestCase):
         filed = self.issue(labels=[{"name": "evolve:cycle"}, {"name": "cycle:2026-11-27"}],
                            createdAt="2026-11-27T06:40:00Z")
         gh = FakeGh({"issue list": json.dumps([filed])})
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ, {"CYCLE_IMPLEMENT": "1"}):
             ctx = {"gh": gh, "now": self.at("2026-11-28T06:30:00Z"), "date": "2026-11-28", "dry_run": True}
             cycle.stage_implement(Path(tmp), "2026-11-28", ctx)
             self.assertEqual(json.loads((Path(tmp) / "implemented.dry.json").read_text())["would_take"], [9])
@@ -648,8 +649,9 @@ class GatherTest(unittest.TestCase):
 
 class PromptsTest(unittest.TestCase):
     def test_every_placeholder_the_runner_fills_is_in_its_prompt(self):
-        for name, keys in {"audit": ("date", "facts", "root", "repo", "cycles"),
-                           "synthesize": ("date", "audit", "directive", "frozen", "open_issues", "last_cycle"),
+        for name, keys in {"audit": ("date", "facts", "root", "repo", "cycles", "directive", "facts_inline"),
+                           "synthesize": ("date", "audit", "directive", "frozen", "open_issues", "last_cycle",
+                                          "findings", "learnings", "tried_before"),
                            "implement": ("issue", "repo", "branch", "worktree", "title", "body", "comments")}.items():
             text = (REPO / "brain" / "cycle" / f"{name}.md").read_text()
             for key in keys:

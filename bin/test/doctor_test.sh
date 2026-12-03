@@ -405,7 +405,7 @@ for a in teeny act; do
   check "the $a agent says why it runs at max_iterations = 3" \
     bash -c "grep -q '^max_iterations = 3$' '$repo/brain/agents/$a.toml' && grep -q 'cap' '$repo/brain/agents/$a.toml'"
 done
-for a in judge reviewer querier teeny-mentions teeny-mail teeny-dm; do
+for a in judge reviewer querier planner teeny-mentions teeny-mail teeny-dm; do
   check "the $a agent says why it runs at max_iterations = 2" \
     bash -c "grep -q '^max_iterations = 2$' '$repo/brain/agents/$a.toml' && grep -q 'cap' '$repo/brain/agents/$a.toml'"
 done

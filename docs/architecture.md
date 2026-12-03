@@ -65,8 +65,9 @@ So **models draft, and operator-written scripts act.** In practice:
 - The script asks a tool-less agent for a draft over the core's JSON-RPC
   (`openhuman.inference_agent_chat` with an `agent_id`, through `bin/ask`).
   The drafting agents (`act`, `teeny`, `teeny-mentions`, `teeny-mail`,
-  `judge`, bin/studio's `writer` and `editor`, and bin/evolve's `reviewer`
-  and `querier`) have no tools at all. They answer in JSON.
+  `judge`, bin/studio's `writer` and `editor`, bin/evolve's `reviewer`
+  and `querier`, and bin/cycle's `planner`) have no tools at all. They
+  answer in JSON (the planner's audit answers markdown).
 - The script then calls the hands that act. Each acting verb runs the guard
   and its own rules *itself*, in the same invocation, so a script that
   forgets them still cannot post unchecked.
@@ -1449,7 +1450,7 @@ browser as a bot goes to the operator's second browser, `camoufox`
 docs/hands.md, "tasks"). `bin/doctor`
 and `bin/lib/cron_policy.py` refuse a definition that loses the opt-in or
 its named tools, or gives the operator the shell or file writes. The drafting agents (`act`, `judge`,
-`reviewer`, `querier`, `teeny-mentions`, `teeny-mail`) keep no tools and may never opt in.
+`reviewer`, `querier`, `planner`, `teeny-mentions`, `teeny-mail`) keep no tools and may never opt in.
 
 **How it reaches the hands: a desk, not a call.** The core's workspace is
 `brain/` and its action directory is the checkout, so `workspace_only` alone
