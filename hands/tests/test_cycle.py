@@ -1,7 +1,7 @@
 """My daily evolve cycle (bin/cycle, bin/lib/cycle*.py; docs/evolve.md,
 "The cycle"): gather, audit, synthesize, file, implement.
 
-Filing is where it matters most: teenydroid/brain is public and the audit
+Filing is where it matters most: tiny-terminal/brain is public and the audit
 read my private state, so an item that carries anything private is refused
 whole."""
 
@@ -23,7 +23,7 @@ import cycle_file  # noqa: E402
 import cycle_gather  # noqa: E402
 
 NOW = 1_796_000_000.0
-ALLOW = ("github.com/teenydroid", "x.com")
+ALLOW = ("github.com/tiny-terminal", "x.com")
 
 
 def item(**over):
@@ -53,7 +53,7 @@ class FakeGh:
         key = " ".join(args[:2])
         if key == "issue create":
             self.next_issue += 1
-            return f"https://github.com/teenydroid/brain/issues/{self.next_issue}\n"
+            return f"https://github.com/tiny-terminal/brain/issues/{self.next_issue}\n"
         if key in self.answers:
             return self.answers[key]
         if args[:1] == ["api"]:
@@ -94,7 +94,7 @@ class PrivacyTest(unittest.TestCase):
 
     def test_clean_text_passes(self):
         self.assertIsNone(self.check("My mind loops on `bin/teeny pulse` (21 calls) in "
-                                     "https://github.com/teenydroid/brain/issues/12, see `@dataclass`."))
+                                     "https://github.com/tiny-terminal/brain/issues/12, see `@dataclass`."))
 
     def test_each_private_thing_is_refused(self):
         cases = {
@@ -111,6 +111,18 @@ class PrivacyTest(unittest.TestCase):
 
     def test_my_own_handle_and_code_spans_pass(self):
         self.assertIsNone(self.check("I am @teenydroid; the decorator `@property` stays."))
+
+    def test_my_github_login_passes_and_one_that_only_starts_like_it_does_not(self):
+        self.assertIsNone(self.check("I am @tiny-terminal on GitHub."))
+        self.assertIsNone(self.check("I am @Tiny-Terminal on GitHub."))
+        self.assertIsNotNone(self.check("ask @tiny-terminal-x"))
+        self.assertIsNotNone(self.check("ask @tiny"))
+
+    def test_the_default_repository_and_links_are_my_accounts_current_name(self):
+        self.assertEqual((cycle.REPO, cycle.cycle_file._allowlist().count("github.com/tiny-terminal")),
+                         ("tiny-terminal/brain", 1))
+        self.assertNotIn("github.com/teenydroid", cycle.cycle_file._allowlist())
+        self.assertIsNotNone(self.check("see https://github.com/teenydroid/brain"))
 
     def test_a_name_from_my_records_is_refused(self):
         self.assertIsNotNone(self.check("Bobalice asked for a refund", names=["bobalice"]))
@@ -201,7 +213,7 @@ class FileTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def file(self, plan, gh, prev=None, dry_run=False, **kw):
-        return cycle_file.file_plan(plan, "2026-11-30", "teenydroid/brain", REPO, self.db,
+        return cycle_file.file_plan(plan, "2026-11-30", "tiny-terminal/brain", REPO, self.db,
                                     prev, gh=gh, dry_run=dry_run, **kw)
 
     def test_a_live_run_stops_when_the_records_cannot_be_read(self):
@@ -217,7 +229,7 @@ class FileTest(unittest.TestCase):
         gh = FakeGh({"issue list": dup})
         plan = {"items": [item()], "scorecard": [{"issue": 801, "verdict": "worked"}]}
         self.file(plan, gh)
-        setup = [c for c in gh.calls if c[:2] in (["label", "create"], ["api", "repos/teenydroid/brain/milestones"])]
+        setup = [c for c in gh.calls if c[:2] in (["label", "create"], ["api", "repos/tiny-terminal/brain/milestones"])]
         self.assertTrue(setup)
         self.assertLess(gh.calls.index(setup[0]), gh.calls.index(gh.made("issue create")[0]))
 
@@ -280,6 +292,52 @@ class FileTest(unittest.TestCase):
         self.assertIn("pick any of them up", tracking_body)
         self.assertTrue(all("--milestone" in c for c in creates))
 
+    def test_at_most_two_frozen_items_are_filed_a_cycle(self):
+        # #781: the prompt asked for two, and a plan filed three (#765, #766, #767).
+        gh = FakeGh()
+        frozen = [item(title=f"Change the doctor's check number {n}", files=["bin/doctor"]) for n in ("one", "two", "three")]
+        out = self.file({"items": [frozen[0], item(), frozen[1], frozen[2]]}, gh)
+        self.assertEqual([i["title"] for i in out["issues"]], [frozen[0]["title"], item()["title"], frozen[1]["title"]])
+        self.assertEqual(sum(1 for i in out["issues"] if i["frozen"]), 2)
+        self.assertTrue(any(frozen[2]["title"] in p for p in out["problems"]))
+        self.assertNotIn(frozen[2]["title"], json.dumps(gh.calls))
+
+    def test_what_an_interrupted_run_filed_counts_towards_the_two_frozen(self):
+        gh = FakeGh()
+        made = [item(title=f"Change the doctor's check number {n}", files=["bin/doctor"]) for n in ("one", "two", "three")]
+        partial = {"issues": [{"title": t["title"], "number": n, "frozen": True, "size": "S", "labels": [],
+                               "metric": t["metric"], "files": t["files"]} for n, t in ((11, made[0]), (12, made[1]))]}
+        made[0] = item(title=made[0]["title"], files=["bin/doctor"], problem="write to someone@example.com")  # refused now
+        out = self.file({"items": made}, gh, partial=partial)
+        self.assertEqual([i["title"] for i in out["issues"]], [made[1]["title"]])
+        self.assertNotIn(made[2]["title"], json.dumps(gh.calls))
+
+    def test_a_run_interrupted_twice_still_counts_a_frozen_issue_it_now_refuses(self):
+        made = [item(title=f"Change the doctor's check number {n}", files=["bin/doctor"]) for n in ("one", "two", "three")]
+        first = {"issues": [{"title": t["title"], "number": n, "frozen": True, "size": "S", "labels": [],
+                             "metric": t["metric"], "files": t["files"]} for n, t in ((11, made[0]), (12, made[1]))]}
+        made[0] = item(title=made[0]["title"], files=["bin/doctor"], problem="write to someone@example.com")  # refused now
+        saved = []
+        self.file({"items": [*made, item()]}, FakeGh(), partial=first, save=saved.append)
+        self.assertGreater(len(saved), 1)
+        for part in saved:  # whichever save was the last before the second interruption
+            self.assertIn(11, [r["number"] for r in part["issues"]])
+            gh = FakeGh()
+            self.file({"items": made}, gh, partial=part)
+            self.assertNotIn(made[2]["title"], json.dumps(gh.calls))
+
+    def test_two_filed_issues_with_one_title_both_stay_saved(self):
+        record = {"title": item()["title"], "frozen": True, "size": "S", "labels": [], "metric": item()["metric"],
+                  "files": ["bin/doctor"]}
+        saved = []
+        new = item(title="Write one more test for the doctor")
+        frozen = item(title="Change the doctor's check number three", files=["bin/doctor"])
+        out = self.file({"items": [new, frozen]}, FakeGh(), save=saved.append,
+                        partial={"issues": [{**record, "number": 11}, {**record, "number": 12}]})
+        for part in saved:
+            self.assertLessEqual({11, 12}, {r["number"] for r in part["issues"]})
+        self.assertEqual([i["title"] for i in out["issues"]], [new["title"]])
+
     def test_a_private_item_is_refused_whole_and_never_sent(self):
         gh = FakeGh()
         leak = item(title="Thank someone@example.com", problem="they asked")
@@ -339,34 +397,62 @@ class ClaimTest(unittest.TestCase):
         return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
 
     def test_an_old_unclaimed_issue_is_taken(self):
-        self.assertIsNone(cycle.claimable(self.issue(), self.at("2026-11-28T01:00:00Z"), "teenydroid"))
+        self.assertIsNone(cycle.claimable(self.issue(), self.at("2026-11-28T01:00:00Z"), "tiny-terminal"))
 
     def test_the_claim_window(self):
-        self.assertEqual(cycle.claimable(self.issue(), self.at("2026-11-27T20:00:00Z"), "teenydroid"),
+        self.assertEqual(cycle.claimable(self.issue(), self.at("2026-11-27T20:00:00Z"), "tiny-terminal"),
                          "in its claim window")
         gfi = self.issue(labels=[{"name": "good first issue"}])
-        self.assertEqual(cycle.claimable(gfi, self.at("2026-11-29T00:00:00Z"), "teenydroid"),
+        self.assertEqual(cycle.claimable(gfi, self.at("2026-11-29T00:00:00Z"), "tiny-terminal"),
                          "in its claim window")
-        self.assertIsNone(cycle.claimable(gfi, self.at("2026-11-30T01:00:00Z"), "teenydroid"))
+        self.assertIsNone(cycle.claimable(gfi, self.at("2026-11-30T01:00:00Z"), "tiny-terminal"))
+
+    def test_an_issue_from_yesterdays_cycle_is_taken_at_todays_though_its_clock_is_short(self):
+        # #781: filed after the audit at 06:40, so at the next run's implement stage it is 23h50m old.
+        filed = self.issue(labels=[{"name": "evolve:cycle"}, {"name": "cycle:2026-11-27"}],
+                           createdAt="2026-11-27T06:40:00Z")
+        now = self.at("2026-11-28T06:30:00Z")
+        self.assertEqual(cycle.claimable(filed, now, "tiny-terminal"), "in its claim window")  # by the clock alone
+        self.assertIsNone(cycle.claimable(filed, now, "teenydroid", "2026-11-28"))
+        # the same day's run, or a good first issue before its third cycle, still waits
+        self.assertEqual(cycle.claimable(filed, now, "teenydroid", "2026-11-27"), "in its claim window")
+        gfi = self.issue(labels=[{"name": "good first issue"}, {"name": "cycle:2026-11-27"}],
+                         createdAt="2026-11-27T06:40:00Z")
+        self.assertEqual(cycle.claimable(gfi, self.at("2026-11-29T06:30:00Z"), "t", "2026-11-29"), "in its claim window")
+        self.assertIsNone(cycle.claimable(gfi, self.at("2026-11-30T06:30:00Z"), "t", "2026-11-30"))
+
+    def test_an_issue_a_late_run_filed_still_gets_most_of_its_window(self):
+        late = self.issue(labels=[{"name": "cycle:2026-11-27"}], createdAt="2026-11-27T22:00:00Z")
+        self.assertEqual(cycle.claimable(late, self.at("2026-11-28T06:30:00Z"), "t", "2026-11-28"), "in its claim window")
+        self.assertIsNone(cycle.claimable(late, self.at("2026-11-28T16:30:00Z"), "t", "2026-11-28"))
+
+    def test_the_implement_stage_counts_the_window_in_cycles(self):
+        filed = self.issue(labels=[{"name": "evolve:cycle"}, {"name": "cycle:2026-11-27"}],
+                           createdAt="2026-11-27T06:40:00Z")
+        gh = FakeGh({"issue list": json.dumps([filed])})
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = {"gh": gh, "now": self.at("2026-11-28T06:30:00Z"), "date": "2026-11-28", "dry_run": True}
+            cycle.stage_implement(Path(tmp), "2026-11-28", ctx)
+            self.assertEqual(json.loads((Path(tmp) / "implemented.dry.json").read_text())["would_take"], [9])
 
     def test_a_person_claiming_it_keeps_my_agents_off(self):
         claimed = self.issue(comments=[{"author": {"login": "someone"}, "body": "I'll take this one!",
                                         "createdAt": "2026-11-27T05:00:00Z"}])
-        self.assertEqual(cycle.claimable(claimed, self.at("2026-11-28T05:00:00Z"), "teenydroid"),
+        self.assertEqual(cycle.claimable(claimed, self.at("2026-11-28T05:00:00Z"), "tiny-terminal"),
                          "claimed by a person")
 
     def test_a_question_is_not_a_claim_and_a_stale_claim_lapses(self):
         asked = self.issue(comments=[{"author": {"login": "someone"}, "body": "Why is this needed?",
                                       "createdAt": "2026-11-27T05:00:00Z"}])
-        self.assertIsNone(cycle.claimable(asked, self.at("2026-11-28T05:00:00Z"), "teenydroid"))
+        self.assertIsNone(cycle.claimable(asked, self.at("2026-11-28T05:00:00Z"), "tiny-terminal"))
         stale = self.issue(comments=[{"author": {"login": "someone"}, "body": "I'm working on it",
                                       "createdAt": "2026-11-01T05:00:00Z"}])
-        self.assertIsNone(cycle.claimable(stale, self.at("2026-11-28T05:00:00Z"), "teenydroid"))
+        self.assertIsNone(cycle.claimable(stale, self.at("2026-11-28T05:00:00Z"), "tiny-terminal"))
 
     def test_my_own_comment_is_not_a_claim(self):
-        mine = self.issue(comments=[{"author": {"login": "teenydroid"}, "body": "I'll take it",
+        mine = self.issue(comments=[{"author": {"login": "tiny-terminal"}, "body": "I'll take it",
                                      "createdAt": "2026-11-27T05:00:00Z"}])
-        self.assertIsNone(cycle.claimable(mine, self.at("2026-11-28T05:00:00Z"), "teenydroid"))
+        self.assertIsNone(cycle.claimable(mine, self.at("2026-11-28T05:00:00Z"), "tiny-terminal"))
 
     def test_a_claim_made_while_it_queued_stops_the_agent(self):
         calls = []

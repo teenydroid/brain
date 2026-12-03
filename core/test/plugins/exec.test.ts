@@ -75,6 +75,18 @@ describe("exec allowlist: the mind", () => {
     expect(blocked(await run(f, "mind", "hands/keychain secret --host x"))).toMatch(/closed to this agent/);
   });
 
+  it("refuses the verbs only a person runs, and leaves the rest of the hand open", async () => {
+    const f = makeFixture();
+    const why = /is for a person/;
+    expect(blocked(await run(f, "mind", 'hands/tasks resolve 7 --by-person --note "did it"'))).toMatch(why);
+    expect(blocked(await run(f, "worker", "hands/tasks resolve 7 --by-person --note x"))).toMatch(why);
+    expect(blocked(await run(f, "mind", `${f.root}/hands/tasks resolve 7 --by-person --note x`))).toMatch(why);
+    expect(blocked(await run(f, "mind", "cat work/a.txt | hands/tasks resolve 7"))).toMatch(why);
+    expect(blocked(await run(f, "mind", 'hands/tasks "$(cat work/a.txt)" 7'))).toMatch(why);
+    expect(blocked(await run(f, "mind", "hands/tasks list --status needs_human"))).toBeUndefined();
+    expect(blocked(await run(f, "mind", "hands/tasks accounts"))).toBeUndefined();
+  });
+
   it("refuses a hand reached through a link that leads elsewhere", async () => {
     const f = makeFixture();
     link(join(f.root, "bin/doctor"), join(f.root, "hands/sneaky"));

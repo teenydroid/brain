@@ -35,7 +35,9 @@ from . import ledger, sources
 Json = dict[str, Any]
 
 #: Teeny's own names: a story or comment saying one is about it.
-ABOUT_ME = ("teenydroid", "openhuman", "tinyhumans")
+#: The names that mean me. tiny_terminal is my new name (#793); teenydroid
+#: stays so a story that still uses the old name is heard too.
+ABOUT_ME = ("tiny_terminal", "tinyterminal", "teenydroid", "openhuman", "tinyhumans")
 #: The standing topics, each one Algolia query; a playbook may name its own.
 TOPICS = ("AI agents", "autonomous agents", "agent memory", "MCP server", "x402", "Solana agent", "local-first AI")
 MAX_TOPICS = 10

@@ -52,5 +52,13 @@ a rule where only the turns that need it read it:
 | Which X mentions you answer, and how a reply is written | `brain/playbooks/mentions.md` (the body after its front matter): every beat that holds an X mention carries it, up to 4,000 characters |
 | A rule a script can enforce | the code: a hand's check, a playbook's input, a tool of yours. A rule the code enforces needs no prose in any prompt; the refusal says it |
 
+## A workaround names the fix it stands in for
+
+A skill of yours (in `skills/`) or a tool (in `home/tools/`) that guards or wraps a hand's call because the hand refuses wrongly is a workaround, and it never counts as the fix. Name the hand fix it stands in for, in the skill's front matter, on its `skills/INDEX.md` line, or as `"stands_in_for"` in the tool's `config.json`:
+
+    stands_in_for: <hand> <verb> <rule> — why
+
+Code files that fix as an ask for a person, with a note in your inbox, and only the hand change merging closes it. Name one only for a real stand-in: code files at most a few new ones a day (`MIND_WORKAROUNDS_PER_DAY`) and tells you in the inbox which it held.
+
 When you catch a prompt carrying instructions for one job or one service,
 move them into a skill and leave at most one line pointing at it.

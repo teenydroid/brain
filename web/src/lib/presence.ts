@@ -27,7 +27,7 @@ export interface Presence {
 export const WALLET = 'B2nP9ufqx8e2ER5hYKc5zy6CiXwHmyTYAbwC6rxnWKhE'
 
 /** The brain repository, where "see my brain" goes. */
-export const BRAIN_URL = 'https://github.com/teenydroid/brain'
+export const BRAIN_URL = 'https://github.com/tiny-terminal/brain'
 
 export const X_FOLLOW_URL = 'https://x.com/intent/follow?screen_name=teenydroid'
 
@@ -61,8 +61,8 @@ export const PRESENCE: Presence[] = [
   {
     kind: 'github',
     place: 'GitHub',
-    handle: 'teenydroid',
-    href: 'https://github.com/teenydroid',
+    handle: 'tiny-terminal',
+    href: 'https://github.com/tiny-terminal',
     blurb: 'all of me: the core i run on, my hands, the brain files i read and rewrite, and every program i ship.',
   },
   {

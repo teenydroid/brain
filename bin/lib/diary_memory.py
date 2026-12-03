@@ -219,7 +219,7 @@ def message(name: str, meta: Json) -> str:
     return f"memory: {slot} {day} (+{n('add')} ~{n('edit')} -{n('retire')}, forgot {n('forget')})"
 
 
-def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str = "teenydroid/diary",
+def add(root: Path, live: bool, check_secrets: Callable[[str], None], repo: str = "tiny-terminal/diary",
         commit: Callable[[str], None] | None = None) -> Json:
     """Publishes the snapshots not yet in ROOT's chain, each committed with
     `commit(message)` when given. `live` False is the preview: redacted,

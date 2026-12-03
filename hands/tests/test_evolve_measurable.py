@@ -146,9 +146,11 @@ class CodeGoesToCode(Box):
         return {f.id: evolve.standing(self.entries(), f).state for f in evolve.read_findings(cfg)}
 
     def test_a_refusal_of_a_beat_routes_on_first_sight_and_is_filed_once(self):
-        # With the wants lane off: since 2026-12-02 a frozen fix goes to the
-        # mind for a draft while it is on (test_evolve_route.py).
-        self.config(**{**self.settings, "WANTS": 0})
+        # With the wants lane and evolve's own drafts off: since 2026-12-02 a
+        # frozen fix is a draft bin/evolve writes (test_evolve_worse.py), or
+        # goes to the mind for one while the wants lane is on
+        # (test_evolve_route.py).
+        self.config(**{**self.settings, "WANTS": 0, "EVOLVE_FROZEN_PRS_PER_DAY": 0})
         self.beats("reply_x", "replied", 6)
         self.assertEqual(self.states()["f:refusals:reply_x:replied"], "routed")
         pub, cfg = LabelPublisher(), evolve.load_config()
@@ -201,9 +203,11 @@ class CodeGoesToCode(Box):
         self.assertEqual(evolve.open_findings(self.entries(), found), [])
         self.assertEqual([r["family"] for r in evolve.finding_routes(self.entries(), found, cfg)],
                          ["refusals:x:replied"])
-        # Only the X fix reaches the mind (hands/x is frozen: a draft for a
-        # person, since 2026-12-02); nothing of Moltbook's.
-        self.assertEqual([w.id for w in wants.finding_wants()], ["w:f:refusals:x:replied"])
+        # Only the X fix is sent on (hands/x is frozen: a draft bin/evolve
+        # writes for a person, since 2026-12-02, so no want); nothing of
+        # Moltbook's.
+        self.assertEqual([r["to"] for r in evolve.finding_routes(self.entries(), found, cfg)], ["draft"])
+        self.assertEqual(wants.finding_wants(), [])
         rows = {r["id"]: r["state"] for r in evolve.status()["findings"]["current"]}
         self.assertEqual(rows["f:refusals:upvote_moltbook:duplicate"], "ignored: moltbook code")
 
@@ -277,6 +281,34 @@ class CodeGoesToCode(Box):
         evolve.record({"id": "g2c1", "verdict": "rejected", "learning": self.entries()["g1c1"]["learning"],
                        "at": evolve.iso(evolve.now())})
         self.assertEqual(wants.frozen_wants(), [])
+
+    def test_a_skip_sent_to_the_mind_before_the_fence_covered_it_ends_in_one_issue(self):
+        with unittest.mock.patch.object(rt, "names_fence", return_value=False):  # the narrower fence of its day
+            self.assertEqual(self.frozen_skip("bin/lib/tick.py"), [])
+        self.assertEqual(self.entries()["g1c1"]["skip"]["to"], "mind")
+        self.assertEqual(wants.frozen_wants(), [], "teeny pr would refuse it, so the mind is not asked")
+        pub = FakePublisher()
+        self.run_gen(2, publisher=pub)
+        self.assertEqual(len([i for i in pub.issues if "bin/lib/tick.py" in str(i)]), 1)
+        again = FakePublisher()
+        evolve.refile_fenced_skips(evolve.load_config(), self.entries(), again)
+        self.assertEqual(again.issues, [], "never twice")
+
+    def test_a_refiled_skip_whose_issue_failed_is_tried_again(self):
+        with unittest.mock.patch.object(rt, "names_fence", return_value=False):
+            self.frozen_skip("bin/lib/tick.py")
+        down = FakePublisher()
+        with unittest.mock.patch.object(down, "open_issue", side_effect=RuntimeError("GitHub is down")):
+            evolve.refile_fenced_skips(evolve.load_config(), self.entries(), down)
+        up = FakePublisher()
+        evolve.refile_fenced_skips(evolve.load_config(), self.entries(), up)
+        self.assertEqual(len(up.issues), 1)
+
+    def test_a_skip_for_the_mind_outside_the_fence_is_not_refiled(self):
+        self.frozen_skip("hands/lib/teeny_hands/x/actions.py")
+        pub = FakePublisher()
+        evolve.refile_fenced_skips(evolve.load_config(), self.entries(), pub)
+        self.assertEqual(pub.issues, [])
 
     def test_a_frozen_skip_naming_the_fence_still_opens_an_issue(self):
         self.assertEqual(len(self.frozen_skip("bin/lib/frozen.py and evals/frozen.txt")), 1)

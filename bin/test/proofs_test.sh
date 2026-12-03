@@ -91,8 +91,10 @@ for i, age in enumerate((2, 9, 40)):
 
 # GitHub: an issue opened and closed (met), one left open; an upstream PR
 # (progress: merging is read on GitHub); a revert PR.
-for verb, ref in (("open-issue", "7"), ("close-issue", "7"), ("open-issue", "8")):
-    conn.execute("INSERT INTO gh_actions (at, verb, repo, ref) VALUES (?, ?, 'teenydroid/brain', ?)", (T - DAY, verb, ref))
+# Issue 7 was opened before my GitHub account was renamed and closed after it.
+for verb, repo, ref in (("open-issue", "teenydroid/brain", "7"), ("close-issue", "tiny-terminal/brain", "7"),
+                        ("open-issue", "tiny-terminal/brain", "8")):
+    conn.execute("INSERT INTO gh_actions (at, verb, repo, ref) VALUES (?, ?, ?, ?)", (T - DAY, verb, repo, ref))
 conn.execute("INSERT INTO gh_actions (at, verb, repo, external, ref, detail) VALUES (?, 'open-pr', 'tinyhumansai/openhuman', 1, '5', '{}')", (T,))
 conn.execute("INSERT INTO gh_actions (at, verb, repo, ref, detail) VALUES (?, 'open-pr', 'teenydroid/brain', '9', ?)",
              (T, json.dumps({"head": "teeny/revert-gen-3"})))

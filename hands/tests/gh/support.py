@@ -75,7 +75,7 @@ class Scratch(unittest.TestCase):
 
     # --- fake GitHub answers ---------------------------------------------------------------
 
-    def me(self, login: str = "teenydroid") -> None:
+    def me(self, login: str = "tiny-terminal") -> None:
         self.gh.route("GET", "/user", {"login": login, "id": 1, "name": "Teeny", "html_url": f"https://github.com/{login}"})
 
     def file(self, repo: str, path: str, text: str) -> None:

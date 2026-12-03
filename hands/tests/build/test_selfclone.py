@@ -26,12 +26,12 @@ def commit_as_somebody(path: Path, message: str) -> str:
 
 
 class SelfScratch(Scratch):
-    """A fake teenydroid/brain on GitHub: main with the real frozen list, a
+    """A fake tiny-terminal/brain on GitHub: main with the real frozen list, a
     soul, and a frozen bin/ script."""
 
     def setUp(self) -> None:
         super().setUp()
-        self.origin = self.remote("teenydroid/brain")
+        self.origin = self.remote("tiny-terminal/brain")
         git("--git-dir", str(self.origin), "symbolic-ref", "HEAD", "refs/heads/main")
         self.upstream_dir = self.root / "upstream"
         git("init", "-q", "-b", "main", str(self.upstream_dir))
@@ -159,7 +159,7 @@ class CliTest(SelfScratch):
         conn = ledger.db()
         conn.execute("INSERT INTO build_jobs (kind, slug, repo, text, workdir, status, claimed_at, shipped_at, repo_url)"
                      " VALUES ('daily', 'daily-2026-11-20', 'dice-cli', 'x', 'w', 'shipped', 1, 2,"
-                     " 'https://github.com/teenydroid/dice-cli')")
+                     " 'https://github.com/tiny-terminal/dice-cli')")
         conn.close()
         got = self.run_build("jobs", "--status", "shipped", "--limit", "5")
         self.assertEqual(got.returncode, 0, got.stderr)

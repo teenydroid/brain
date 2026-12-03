@@ -27,9 +27,9 @@ from typing import Any, Mapping
 
 from .. import hand, tags
 from . import open_db, twitr
-from . import cache, media, mentions, peers
+from . import cache, credit, media, mentions, peers
 from . import posting_rules as rules
-from .client import XApi, XError
+from .client import XApi, XError, XPaused, check_paused
 from .model import SearchOptions
 
 try:
@@ -124,6 +124,9 @@ def slot(quote: bool = False) -> Json:
     get. A read of the ledger: it writes nothing and calls no one. A post job
     reads it as a required input, so a shut slot skips the run before the
     model turn (bin/act); the outward quote reads `slot --quote`."""
+    at = credit.writes_paused()
+    if at is not None:
+        return {"why": XPaused(at).reason, "rule": credit.RULE}
     conn = _db()
     kind = "quote" if quote else "post"
     try:
@@ -146,6 +149,7 @@ def post(body: Any, x: XApi | None = None, *, approved: bool = False) -> Json:
     text, media_ids, gif_id, quote_of = _draft(body, quote=True)
     anchor = rules.check_anchor(body.get("anchor"), quote_of)
     kind = "quote" if quote_of else "post"
+    check_paused()
     voiced_from = None
     if body.get("voice") and not approved:
         voiced_from, text = text, _voiced(text, kind)
@@ -306,6 +310,7 @@ def thread(body: Any, x: XApi | None = None) -> Json:
     texts, media_ids, gif_id = _thread_draft(body)
     rules.check_thread_size(len(texts))
     anchor = rules.check_anchor(body.get("anchor"), None)
+    check_paused()
     texts = [_guarded(t, "post", context={"anchor": anchor, "thread_index": i}) for i, t in enumerate(texts)]
     for text in texts:
         rules.check_length(text)
@@ -328,6 +333,8 @@ def thread(body: Any, x: XApi | None = None) -> Json:
             try:
                 post_id = x.create_post(text, reply_to=ids[-1] if ids else None, media_ids=media_ids if not ids else ())
             except XError as error:
+                if isinstance(error, XPaused) and not ids:
+                    raise  # nothing went out: the whole thread is for later
                 stopped = XError(
                     f"thread stopped: post {index + 1} of {len(texts)} was not sent ({error}); "
                     f"{len(ids)} went out and stay up, nothing is retried or deleted",
@@ -387,6 +394,7 @@ def reply(to: str, body: Any, x: XApi | None = None, *, approved: bool = False) 
     # paid or cached: a retry after a 403 costs nothing.
     conn = open_db(rules.SCHEMA + mentions.SCHEMA)
     rules.check_not_replied(conn, to)
+    check_paused()
     x = x or twitr.client()
     reads = cache.reads(x)
     target = reads.get_post(to)
@@ -477,7 +485,8 @@ def follow_up(to: str, body: Any, x: XApi | None = None) -> Json:
             f"post {to} is not one of the account's own recorded posts; follow-up only continues those, nothing was published",
             rule="not_own",
         )
-    me = (hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid").lstrip("@")
+    check_paused()
+    me = hand.x_handle()
     text = _guarded(text, "reply", replying_to=me, context={"post_id": to, "thread": True})
     rules.check_length(text)
     live = not hand.dry_run()
@@ -538,6 +547,7 @@ def like(post_id: str, x: XApi | None = None) -> Json:
         )
     if hand.dry_run():
         return {"dry_run": True, "would_like": post_id}
+    check_paused()
     x = x or twitr.client()
     x.like_post(post_id, user_id=cache.reads(x).identity()["id"])
     # The like is out: a ledger that cannot record it is logged, not raised.

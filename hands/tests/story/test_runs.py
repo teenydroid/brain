@@ -97,6 +97,12 @@ class SlotTest(RunsTest):
         self.assertEqual((again["slot"]["run_id"], again["slot"]["status"]), ("r1", "claimed"))
         self.assertTrue(self.claim("2026-11-18:2300", "r3")["claimed"])
 
+    def test_a_slot_the_credit_pause_stopped_may_be_claimed_again(self):
+        self.claim("s", "r1")
+        self.mark("s", "r1", "paused")
+        self.assertTrue(self.claim("s", "r2")["claimed"])
+        self.assertFalse(self.claim("s", "r3")["claimed"])
+
     def test_a_claim_is_kept_under_dry_run_too(self):
         code, got = self.hand("slot-claim", body={"slot_id": "s", "run_id": "r1"}, DRY_RUN="1")
         self.assertTrue(got["claimed"])

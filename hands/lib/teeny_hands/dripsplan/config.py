@@ -4,7 +4,7 @@ A config is a mapping:
 
     recipient: name            # optional, echoed only
     entries:                   # 1..200, in priority order
-      - teenydroid/refusal-ledger    # a GitHub repo slug ...
+      - tiny-terminal/refusal-ledger    # a GitHub repo slug ...
       - 0x0000...fe18              # ... or an ETH address
     weights: [70, 30]          # percent points, same length as entries,
                                # sum 100; 0 is legal (200 entries x min 1
@@ -58,6 +58,18 @@ def _value(text):
     return scalar
 
 
+_TEXT_KEYS = ("recipient", "note")
+
+
+def _text(text):
+    """A quoted scalar stays text, so "42" is the string 42. Only the
+    echoed text keys use this; weights and entries read as before."""
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        return text[1:-1]
+    return _value(text)
+
+
 def _strip_comment(text):
     out, quote = [], None
     for ch in text:
@@ -101,8 +113,11 @@ def _read_yaml(text):
         key, _, rest = body.partition(":")
         key, rest = key.strip(), rest.strip()
         if indent == 0:
+            if key in doc:
+                raise ConfigError([f"line {lineno}: '{key}' given twice"])
             if rest:
-                doc[key] = _value(rest)
+                doc[key] = (_text(rest) if key in _TEXT_KEYS
+                            else _value(rest))
                 current, list_key = None, None
             else:
                 doc[key] = []
@@ -214,13 +229,17 @@ def validate(doc, source="<config>"):
         if key not in ("recipient", "entries", "weights", "note"):
             issues.append(f"{key}: unknown key (allowed: recipient, entries, "
                           f"weights, note)")
+    for key in ("recipient", "note"):
+        if key in doc and not isinstance(doc[key], str):
+            issues.append(f"{key}: must be text, got "
+                          f"{doc[key]!r} (put the value in quotes)")
     if issues:
         raise ConfigError([f"{source}: {issue}" for issue in issues])
     return {
-        "recipient": str(doc.get("recipient", "")),
+        "recipient": doc.get("recipient", ""),
         "entries": [_scalar(item) for item in entries],
         "weights": list(doc.get("weights")),
-        "note": str(doc.get("note", "")),
+        "note": doc.get("note", ""),
     }
 
 

@@ -202,7 +202,7 @@ environment forces a rehearsal.
 | `SAFETY_JUDGE`, `LINK_ALLOWLIST`, `X_MAX_POST_LENGTH` | The guard (and hands/x, for the length). |
 | `SURPLUS_API_KEY` | `hands/image` and `hands/video` (Surplus Intelligence). `MEDIA_*` keys set the models and the daily caps. |
 | `RENTAHUMAN_API_KEY`, `RENT_*` | `hands/rent`: the box's own RentAHuman key and the caps on what renting people may cost (docs/hands.md, "rent"). |
-| `GITHUB_TOKEN`, `GITHUB_USER` | `hands/gh`: the token for Teeny's GitHub account (`teenydroid` by default). `bin/receipts` falls back to it. |
+| `GITHUB_TOKEN`, `GITHUB_USER` | `hands/gh`: the token for Teeny's GitHub account (`tiny-terminal` by default). `bin/receipts` falls back to it. |
 | `MOLTBOOK_API_KEY` | `hands/moltbook`. |
 | `HN_USERNAME` | `hands/hn`: Teeny's Hacker News account, whose replies `hn inbox` files. No key: HN is read only. With it (or a watched thread) `bin/tick` reads HN every 15 minutes. `MIND_HN_WATCH_PER_DAY` (0, off; at most 10) lets the mind follow threads (`watch_hn`). |
 | `AGENTMAIL_API_KEY`, `AGENTMAIL_INBOX` | `hands/mail`. |
@@ -210,7 +210,8 @@ environment forces a rehearsal.
 | `X402_FUND`, `X402_FUND_*`, `X402_EXA_MAX_USD`, `X402_FIRECRAWL`, `X402_FIRECRAWL_MAX_USD`, `X402_TEXT_CHARS`, `X402_CACHE` | `hands/x402`: the top-up of USDC on Base (off unless `X402_FUND=1`, then its floor, target and daily cap are required) and paid web search. `bin/doctor` refuses unusable values. [`hands.md`](hands.md#x402-the-x402-rail-kept-funded-and-spent-on-web-search) lists each with its ceiling. |
 | `MIND_ISSUES_PER_DAY`, `MIND_TASKS_PER_DAY`, `MIND_MAILS_PER_DAY`, `MIND_SEARCHES_PER_DAY` | How many issues, browser tasks, new mails and paid web searches or page reads (together) the mind may send a UTC day. 0, the default, keeps each off. |
 | `MIND_BUILDS_PER_DAY` | How many changes to itself the mind may file a UTC day (`propose_change` -> `hands/requests self`: after the guard and this cap, a note in the mind's inbox it decides on). 1 by default, at most 2; 0 turns it off. |
-| `LADDER_ISSUES`, `LADDER_ISSUE_REPO` | Off unless `1`: a model change's issue (the fence tests to rerun) opens on `LADDER_ISSUE_REPO` (`teenydroid/brain`). |
+| `MIND_WORKAROUNDS_PER_DAY` | How many new workaround asks code files for the mind a UTC day (a skill or tool of the mind's naming a hand fix with `stands_in_for`; teeny_hands.workarounds). 2 by default, at most 6; 0 holds them all. The two seeded ones never count; a held one is filed after the day turns and the mind's inbox says so. |
+| `LADDER_ISSUES`, `LADDER_ISSUE_REPO` | Off unless `1`: a model change's issue (the fence tests to rerun) opens on `LADDER_ISSUE_REPO` (`tiny-terminal/brain`). |
 | `GUARD_REVIEW`, `GUARD_REVIEW_MODEL` | Off unless `1`: the hold reviewer (`hands/guard review`) may release held drafts in the categories `evals/guard-review.toml` allows. The model must not be the drafter's or the judge's. |
 | `AUDIT_PUBLISH` | Off unless `1`: the weekly audit (`bin/audit`) also goes out beside the receipts. It is always written to `state/audit/`. |
 

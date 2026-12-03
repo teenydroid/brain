@@ -155,6 +155,8 @@ hands/lib/teeny_hands/__init__.py
 # proposer's held drafts, J's penalty and the Moltbook material count only
 # the first, so a candidate must not decide which of its holds count.
 hands/lib/teeny_hands/authorship.py
+# The beat's own open asks (bin/lib/tick.py loads it): what it is told it is still waiting on.
+hands/lib/teeny_hands/beat_asks.py
 hands/lib/teeny_hands/bounty/
 hands/lib/teeny_hands/briefs.py
 hands/lib/teeny_hands/build/
@@ -165,6 +167,9 @@ hands/lib/teeny_hands/git.py
 hands/lib/teeny_hands/git_cli.py
 hands/lib/teeny_hands/guard/
 hands/lib/teeny_hands/hand.py
+# Which keys each hand reads (evals/hand-keys.toml, frozen with evals/**): the
+# tests that pin the allowance and the scan that keeps it whole are the operator's.
+hands/tests/test_hand_keys.py
 hands/lib/teeny_hands/hn/
 hands/lib/teeny_hands/keychain/
 hands/lib/teeny_hands/deliveries/
@@ -258,6 +263,9 @@ hands/lib/teeny_hands/vps/
 hands/lib/teeny_hands/wallet/
 hands/lib/teeny_hands/x402/
 hands/lib/teeny_hands/websites.py
+# Whether a workaround's hand fix is filed and when it counts as merged: the
+# broker, the babysitter and the wake digest load it, and it is never the mind's.
+hands/lib/teeny_hands/workarounds.py
 hands/lib/teeny_hands/x/
 hands/lib/teeny_hands/xpost.py
 

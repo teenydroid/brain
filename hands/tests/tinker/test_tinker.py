@@ -18,6 +18,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 
 from teeny_hands import hand  # noqa: E402
+from teeny_hands.hf import bundle  # noqa: E402
 from teeny_hands.tinker import cli, jobs  # noqa: E402
 
 KEY = "tml-FAKEkeyFAKEkeyFAKEkeyFAKEkeyFAKEkey0000"
@@ -46,6 +47,12 @@ class Child:
         verb = argv[-1]
         if verb == "train":
             out = self.train_answer
+        elif verb == "export":
+            ask = json.loads(kw["input"])
+            header = json.dumps({"lora_A": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}}).encode()
+            Path(ask["out"], "adapter_model.safetensors").write_bytes(len(header).to_bytes(8, "little") + header + bytes(8))
+            Path(ask["out"], "adapter_config.json").write_text(json.dumps({"peft_type": "LORA", "r": 32}))
+            out = {"files": []}
         else:
             ask = json.loads(kw["input"])
             out = {"outputs": [{"prompt": p, "texts": [self.said] * ask["n"]} for p in ask["prompts"]]}
@@ -241,6 +248,79 @@ class RunTest(Scratch):
         code, out = self.run_hand(["run"])
         self.assertEqual(code, 1)
         self.assertEqual(self.run_hand(["status"])[1]["runs"][0]["status"], "error")
+
+
+class ExportTest(Scratch):
+    def setUp(self) -> None:
+        super().setUp()
+        self.data()
+        self.train()
+        self.run_hand(["run"])
+
+    def test_exports_the_training_checkpoint_and_records_its_hash(self):
+        code, out = self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(self.child.calls[-1]["input"])["state"], "tinker://run-1/weights/final")
+        folder = self.home / "work" / "models" / "embryo-v2"
+        self.assertEqual(bundle.adapter_digest(folder), out["sha256"])
+        self.assertEqual(json.loads((folder / "adapter_config.json").read_text())["base_model_name_or_path"],
+                         "thinkingmachines/Inkling-2-Mini")
+        self.assertEqual(self.leaked(), [])
+
+    def test_never_writes_over_a_file_or_through_a_link(self):
+        folder = self.home / "work" / "models" / "embryo-v2"
+        folder.mkdir(parents=True)
+        target = self.root / "elsewhere"
+        (folder / "adapter_config.json").symlink_to(target)
+        code, out = self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})
+        self.assertEqual((code, out["rule"]), (2, "path"))
+        self.assertFalse(target.exists())
+
+    def test_a_file_where_the_folder_belongs_is_kept_not_replaced(self):
+        models = self.home / "work" / "models"
+        models.mkdir(parents=True)
+        (models / "embryo-v2").write_text("mine")
+        code, out = self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})
+        self.assertEqual((code, out["rule"]), (2, "path"))
+        self.assertEqual((models / "embryo-v2").read_text(), "mine")
+
+    def test_a_training_checkpoint_that_is_not_the_samplers_save_is_refused(self):
+        conn = jobs._db()
+        conn.execute("UPDATE tinker_runs SET state_path = 'tinker://run-1/weights/000100', "
+                     "sampler_path = 'tinker://run-1/sampler_weights/000200'")
+        conn.close()
+        code, out = self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})
+        self.assertEqual((code, out["rule"]), (2, "job"))
+        self.assertTrue(jobs.same_checkpoint("tinker://r/weights/000250", "tinker://r/sampler_weights/000250"))
+        self.assertFalse(jobs.same_checkpoint("tinker://r/weights/000250", "tinker://q/sampler_weights/000250"))
+
+    def test_a_failed_export_leaves_nothing_so_the_same_dir_can_be_tried_again(self):
+        real = jobs._db
+        calls = {"n": 0}
+
+        def failing():
+            calls["n"] += 1
+            if calls["n"] == 2:  # the one that records the export
+                raise RuntimeError("disk full")
+            return real()
+
+        with mock.patch.object(jobs, "_db", failing), self.assertRaises(RuntimeError):
+            jobs.export({"job": 1, "dir": "embryo-v2"})
+        folder = self.home / "work" / "models" / "embryo-v2"
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertEqual(self.run_hand(["export"], {"job": 1, "dir": "embryo-v2"})[0], 0)
+
+    def test_a_run_whose_training_weights_are_gone_is_refused(self):
+        conn = jobs._db()
+        conn.execute("UPDATE tinker_runs SET state_path = ''")
+        conn.close()
+        self.assertEqual(self.run_hand(["export"], {"job": 1, "dir": "x"})[1]["rule"], "job")
+
+    def test_dry_run_downloads_nothing(self):
+        self.configure(DRY_RUN="1")
+        calls = len(self.child.calls)
+        self.assertEqual(self.run_hand(["export"], {"job": 1, "dir": "x"})[0], 0)
+        self.assertEqual(len(self.child.calls), calls)
 
 
 class SampleTest(Scratch):

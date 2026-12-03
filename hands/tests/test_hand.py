@@ -57,6 +57,37 @@ class SecretsTest(Scratch):
             hand.require("X_BEARER_TOKEN")
 
 
+class XHandleTest(Scratch):
+    """#793: one helper and one default for my own X handle, in place of a
+    "teenydroid" fallback copied into every hand."""
+
+    def test_the_setting_wins_without_its_at(self):
+        self.secrets("X_BOT_USERNAME=@tinyterminal_\n")
+        self.assertEqual(hand.x_handle(), "tinyterminal_")
+
+    def test_unset_or_blank_is_the_one_default(self):
+        self.assertEqual(hand.x_handle(), hand.DEFAULT_X_HANDLE)
+        self.secrets("X_BOT_USERNAME=\n")
+        self.assertEqual(hand.x_handle(), hand.DEFAULT_X_HANDLE)
+        self.assertEqual(hand.x_handle({"X_BOT_USERNAME": " @ "}), hand.DEFAULT_X_HANDLE)
+
+    def test_the_default_waits_for_the_account_to_move(self):
+        # The account is renamed by a person; the default moves with it, not before.
+        self.assertEqual(hand.DEFAULT_X_HANDLE, "teenydroid")
+
+    def test_a_callers_own_settings_are_read_instead_of_the_file(self):
+        self.secrets("X_BOT_USERNAME=from-file\n")
+        self.assertEqual(hand.x_handle({"X_BOT_USERNAME": "@FromEnv"}), "FromEnv")
+        self.assertEqual(hand.x_handle({}), hand.DEFAULT_X_HANDLE)
+
+    def test_no_hand_copies_its_own_fallback_any_more(self):
+        lib = HERE.parent / "lib" / "teeny_hands"
+        for path in [*lib.rglob("*.py"), HERE.parent.parent / "bin" / "lib" / "studio_feed.py"]:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn('"X_BOT_USERNAME", "teenydroid"', text, path)
+            self.assertNotIn('X_BOT_USERNAME") or "teenydroid"', text, path)
+
+
 class ErrorDetailTest(Scratch):
     def test_an_error_carries_its_detail_into_the_json_and_exits_1(self):
         import argparse

@@ -91,6 +91,20 @@ class PullRequestNamesItsAskTest(AskCase):
         self.assertIsNone(self.branch_on_origin("fix-morning-post"))
         self.assertEqual(self.opened(), [])
 
+    def test_a_second_pull_request_cannot_answer_an_ask_already_in_one(self):
+        rid = self.asked()
+        self.start(MIND_PRS_PER_DAY="2")
+        self.edited()
+        code, out = self.pr(request=rid)
+        self.assertEqual((code, out["status"]), (200, "ok"), out)
+        self.edited()
+        code, out = self.pr(slug="fix-second-ask", request=rid)
+        self.assertEqual((code, out["status"]), (403, "refused"))
+        self.assertIn("already in pull request #3", out["reason"])
+        self.assertEqual(self.ask_row(rid)["pr"], 3)
+        self.assertIsNone(self.branch_on_origin("fix-second-ask"))
+        self.assertEqual(len(self.opened()), 1)
+
     def test_a_frozen_path_marks_the_ask_needs_person(self):
         # The frozen route sends it as a draft for a person: the ask waits on one, naming the draft.
         rid = self.asked()
@@ -106,6 +120,22 @@ class PullRequestNamesItsAskTest(AskCase):
         self.assertEqual(self.rows("SELECT payload FROM stimuli WHERE ref LIKE 'request:%'")[0][0],
                          json.dumps({"request": rid, "status": "needs_person", "pr": out["number"],
                                      "source": "x:mentions", "ref": "111", "asker": "fren"}))
+
+    def test_a_second_pull_request_cannot_answer_an_ask_waiting_on_a_frozen_draft(self):
+        rid = self.asked()
+        self.start(MIND_PRS_PER_DAY="2", MIND_FROZEN_PRS_PER_DAY="2")
+        self.edited()
+        (self.tree / "bin" / "doctor").write_text("#!/bin/sh\necho loosened\n")
+        code, out = self.pr(request=rid)
+        self.assertEqual((code, out["status"], out["draft"]), (200, "ok", True), out)
+        draft = out["number"]
+        self.edited()
+        code, out = self.pr(slug="fix-second-ask", request=rid)
+        self.assertEqual((code, out["status"]), (403, "refused"))
+        self.assertIn(f"already in pull request #{draft}", out["reason"])
+        self.assertEqual(self.ask_row(rid)["pr"], draft)
+        self.assertIsNone(self.branch_on_origin("fix-second-ask"))
+        self.assertEqual(len(self.opened()), 1)
 
     def test_the_fence_marks_the_ask_needs_person_and_sends_nothing(self):
         rid = self.asked()
@@ -181,3 +211,63 @@ class ClientRequestTest(tb.BrokerCase):
                          ("/request", {"id": 1, "outcome": "declined", "why": "x"}))
         self.assertIn("teeny request", broker_client.__doc__ + "".join(
             v for v in vars(broker_client).values() if isinstance(v, str)))
+
+
+class WorkaroundAskTest(AskCase):
+    """A workaround's hand fix (teeny_hands.workarounds) through the broker:
+    filed by `bin/broker workarounds`, sent by `teeny pr` as a draft for a
+    person, and never closed by the mind's word."""
+
+    def stand_in(self):
+        (self.home / "skills" / "id-gate").mkdir(parents=True)
+        done = self.broker("workarounds")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        (filed,) = json.loads(done.stdout)["filed"]
+        return filed["id"]
+
+    def test_bin_broker_workarounds_files_each_once(self):
+        rid = self.stand_in()
+        row = self.ask_row(rid)
+        self.assertEqual((row["source"], row["source_id"], row["status"]),
+                         ("workaround", "moltbook:dispatch:ids", "needs_person"))
+        self.assertTrue((self.inbox / f"workaround-{rid}.md").is_file())
+        again = self.broker("workarounds")
+        self.assertEqual(json.loads(again.stdout)["filed"], [])
+
+    def test_a_frozen_fix_named_by_teeny_pr_goes_to_a_person_and_the_ask_names_it(self):
+        rid = self.stand_in()
+        self.start(MIND_PRS_PER_DAY="1")
+        self.edited()
+        (self.tree / "bin" / "doctor").write_text("#!/bin/sh\necho checked first\n")
+        code, out = self.pr(request=rid)
+        self.assertEqual((code, out["status"], out["draft"]), (200, "ok", True), out)
+        (pr,) = [o.json() for o in self.opened()]
+        self.assertIn(f"Ledger ask: {rid} (build_requests)", pr["body"])
+        row = self.ask_row(rid)
+        self.assertEqual((row["status"], row["pr"]), ("needs_person", out["number"]))
+        told = self.rows("SELECT name FROM sqlite_master WHERE name = 'stimuli'") and \
+            self.rows("SELECT ref FROM stimuli WHERE ref LIKE 'request:%'")
+        self.assertFalse(told, "nobody but the mind is told")
+
+    def test_the_serving_broker_files_it_without_being_asked(self):
+        import time
+
+        (self.home / "skills" / "dispatch-block").mkdir(parents=True)
+        self.start()
+        deadline = time.monotonic() + 15
+        while not (self.root / "state" / "hands.db").exists() or not self.rows(
+                "SELECT name FROM sqlite_master WHERE name = 'build_requests'") or not self.rows(
+                "SELECT id FROM build_requests WHERE source = 'workaround' AND status = 'needs_person'"):
+            self.assertLess(time.monotonic(), deadline, "the broker never filed the workaround")
+            time.sleep(0.1)
+        ((key, status),) = self.rows("SELECT source_id, status FROM build_requests WHERE source = 'workaround'")
+        self.assertEqual((key, status), ("moltbook:dispatch:pre-check", "needs_person"))
+
+    def test_the_mind_cannot_close_it_by_its_word(self):
+        rid = self.stand_in()
+        self.start()
+        for outcome in ("declined", "shipped", "failed"):
+            code, out = self.post("/request", {"id": rid, "outcome": outcome, "why": "my skill covers it"})
+            self.assertEqual((code, out["status"]), (403, "refused"), outcome)
+            self.assertIn("closes only when the hand change merges", out["reason"])
+        self.assertEqual(self.ask_row(rid)["status"], "needs_person")

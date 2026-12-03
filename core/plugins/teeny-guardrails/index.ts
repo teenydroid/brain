@@ -16,6 +16,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { keepPagePicture, maskSecrets, PICTURED_ACTIONS, picturePaths, savePicture } from "./browser.js";
+import { feverPage } from "./fever.js";
 import { Guardrails } from "./guard.js";
 import { parsePolicy } from "./policy.js";
 import { threadContext, wakeContext } from "./wake.js";
@@ -101,13 +102,18 @@ export default definePluginEntry({
       { matcher: ["browser", "exec"] },
     );
 
-    api.on("before_prompt_build", async (_event, ctx) => {
-      const queue = await wakeContext(guard?.policy.wakeContext, ctx.agentId, undefined, (line) => api.logger.info(line));
+    api.on("before_prompt_build", async (event, ctx) => {
+      const started = Date.now();
+      const queue = await wakeContext(guard?.policy.wakeContext, ctx.agentId, undefined, (line) => api.logger.info(line), event.prompt);
       if (queue) guard?.blockGiven({ ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) });
+      // A wake of the mind gets its kind's tool budget (guard.ts, WAKE_TOOL_CALLS): read from the digest just written.
+      guard?.wakeGiven({ ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), ...(ctx.runId ? { runId: ctx.runId } : {}) }, event.prompt, started);
       // An X reply turn: the thread it is in, from the ledgers (bin/x-thread), keyed on the session's conversation.
       const thread = queue ? undefined : await threadContext(guard?.policy.threadContext, ctx.agentId, ctx.sessionKey, undefined, (line) => api.logger.info(line));
       const block = queue ?? thread;
-      return block ? { prependContext: block } : undefined;
+      // What my own model says I am today, for the agents that wake (hands/tinker fever).
+      const fever = feverPage(guard?.policy.fever, ctx.agentId, (line) => api.logger.info(line));
+      return block || fever ? { ...(block ? { prependContext: block } : {}), ...(fever ? { appendSystemContext: fever } : {}) } : undefined;
     });
 
     // The run is over: its lock is released and its record written (native.ts).

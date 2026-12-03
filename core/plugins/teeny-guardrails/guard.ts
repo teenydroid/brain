@@ -2,7 +2,7 @@
 // shell and the rules are testable without a Gateway. The plugin can only
 // refuse a call or narrow it (an absolute program path, a typed password); it
 // never adds a tool, a path, a program or an environment variable.
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { checkPath, expandHome, type PathRules } from "./paths.js";
 import { countMarks, countReplies, judgeExec } from "./exec.js";
@@ -28,6 +28,28 @@ const PASSIVE = new Set(["tool_search", "memory_search", "memory_get", "process"
 /** The tool-search controls, which are never themselves the target of a dispatch. */
 const CONTROLS = new Set(["tool_search", "tool_describe", "dispatch_action"]);
 const MAX_RUNS_KEPT = 4096;
+/**
+ * Tool calls a wake of the mind may make, by the kind bin/lib/wake_digest.py gave it (#705). A quiet wake is told to
+ * write one journal line and end, and a live test ended in 2 or 3 calls: 10 leaves room for the line, a look at the
+ * soonest blocked item and a slip or two. A wake owed replies or an operator's note answers a few (3 X replies and 2
+ * mails a beat at most) and does what the note asks; a wake with work does a piece of it and writes down where it
+ * stopped. Neither needs the agent's 250, which only a runaway reaches. The third quiet wake in a row, the one told to
+ * start a project, gets the work budget. The agent's own budget still applies when it is smaller.
+ */
+export const WAKE_TOOL_CALLS = { quiet: 10, owed: 100, work: 150 } as const;
+export type WakeKind = keyof typeof WAKE_TOOL_CALLS;
+export const QUIET_WAKE_TOOL_CALLS = WAKE_TOOL_CALLS.quiet;
+/** How the hourly wake's prompt starts (evals/cron.pinned.toml, jobs.mind). */
+export const HOURLY_WAKE_PROMPT = "You are awake. First, the inbox pass";
+/** What OpenClaw puts before a cron job's message: `[cron:<job id> <job name>] `. Only the hourly job's own name. */
+const CRON_PREFIX = /^\[cron:\S+ teeny\.mind\] /;
+/** The same prefix on one of the mind's own wakes (`teeny wake`, bin/lib/broker.py: `mind.<slug>`), the name caught. */
+const OWN_WAKE_PREFIX = /^\[cron:\S+ (mind\.[a-z0-9][a-z0-9-]{0,31})\] /;
+
+/** The `mind.<slug>` wake a prompt is the message of, or undefined. */
+export function ownWakeOf(prompt: unknown): string | undefined {
+  return typeof prompt === "string" ? OWN_WAKE_PREFIX.exec(prompt)?.[1] : undefined;
+}
 
 /**
  * The memory tools teeny-cortexdb registers (agents/definitions.ts MEMORY_TOOLS): the keys each takes. A call
@@ -84,6 +106,8 @@ export interface GuardDeps {
 
 export class Guardrails {
   private readonly runs = new Map<string, number>();
+  /** Runs held to a smaller budget than their agent's: wakes of the mind, by kind (WAKE_TOOL_CALLS). */
+  private readonly budgets = new Map<string, { budget: number; kind: WakeKind }>();
   /** Each run's last tool call (tool and arguments) and how many times in a row it has been made. */
   private readonly repeats = new Map<string, { sig: string; n: number }>();
   /** Runs that ended as a `loop`: every further call is refused. */
@@ -124,6 +148,49 @@ export class Guardrails {
   }
 
   /**
+   * before_prompt_build, after the wake block: a wake of the mind gets the budget of the kind the digest gave it
+   * (WAKE_TOOL_CALLS): `quiet` with a streak above 0 (told to end), `owed`, `work`, and the project wake (`quiet`, its
+   * record's streak reset to 0) as `work`. The record is state/wake/digest.json, outside the mind's home, and counts
+   * only when this run's bin/reply-queue wrote it (`started`: when the hook began). The hourly wake is matched by its
+   * prompt; a wake the mind set itself (`teeny wake`, `[cron:<id> mind.<name>] `) only when the record names that
+   * same job, and the digest never calls one quiet. Anything unclear leaves the full budget: this only ever narrows.
+   */
+  wakeGiven(ctx: ToolContext, prompt: unknown, started: number): void {
+    const agent = ctx.agentId ? this.policy.agents[ctx.agentId] : undefined;
+    if (!agent || !this.policy.wakeContext?.agents.includes(agent.id)) return;
+    // Both ids: the tool hook may carry a run id this hook did not, or the other way round.
+    const keys = [ctx.runId, ctx.sessionKey].filter((id): id is string => Boolean(id)).map((id) => `${agent.id}|${id}`);
+    // The hook ran again for the same run (a retry): the run stays held until it ends.
+    if (ctx.runId && this.budgets.has(`${agent.id}|${ctx.runId}`)) return;
+    for (const key of keys) this.budgets.delete(key);
+    if (typeof prompt !== "string") return;
+    const own = ownWakeOf(prompt);
+    if (!own && !prompt.replace(CRON_PREFIX, "").startsWith(HOURLY_WAKE_PROMPT)) return;
+    let rec: { kind?: unknown; quiet_streak?: unknown; at?: unknown; job?: unknown } | null;
+    try {
+      rec = JSON.parse(readFileSync(join(this.policy.stateDir, "wake", "digest.json"), "utf8")) as typeof rec;
+    } catch {
+      return;
+    }
+    if (typeof rec !== "object" || rec === null) return;
+    // One second of slack: `at` may be whole seconds.
+    if (typeof rec.at !== "number" || rec.at * 1000 < started - 1000) return;
+    // An own wake's record names its job: a record of the hourly wake is not this run's.
+    if (own ? rec.job !== own : rec.job !== undefined) return;
+    let kind: WakeKind;
+    if (rec.kind === "quiet") {
+      if (typeof rec.quiet_streak !== "number") return;
+      kind = rec.quiet_streak > 0 ? "quiet" : "work";
+    } else if (rec.kind === "owed" || rec.kind === "work") {
+      kind = rec.kind;
+    } else {
+      return;
+    }
+    for (const key of keys) this.budgets.set(key, { budget: Math.min(WAKE_TOOL_CALLS[kind], agent.maxToolCalls), kind });
+    while (this.budgets.size > MAX_RUNS_KEPT) this.budgets.delete(this.budgets.keys().next().value as string);
+  }
+
+  /**
    * The run's inbox-pass record, one line to state/mind/inbox-pass.jsonl (what bin/teeny pulse reads): whether
    * it was given the block, how many replies it sent or tried, how many it marked, and `owed` when it was given
    * the block and did neither. Best effort: a record that cannot be written never stops a run.
@@ -155,6 +222,7 @@ export class Guardrails {
       if (id === undefined) continue;
       this.repeats.delete(`${agent.id}|${id}`);
       this.looped.delete(`${agent.id}|${id}`);
+      this.budgets.delete(`${agent.id}|${id}`);
     }
     if (agent.replyCaps) this.recordPass(agent, this.runKeyOf(agent, full), full);
     if (!agent.exec?.native) return;
@@ -162,7 +230,7 @@ export class Guardrails {
   }
 
   /** Counts a tool call against its run; true when the run has spent its budget. */
-  private spent(agent: AgentPolicy, key: string): { used: number; over: boolean } {
+  private spent(agent: AgentPolicy, key: string, sessionKey?: string): { used: number; over: boolean; budget: number; kind?: WakeKind } {
     const used = (this.runs.get(key) ?? 0) + 1;
     this.runs.delete(key);
     this.runs.set(key, used);
@@ -170,7 +238,9 @@ export class Guardrails {
       const oldest = this.runs.keys().next().value;
       if (oldest !== undefined) this.runs.delete(oldest);
     }
-    return { used, over: used > agent.maxToolCalls };
+    const held = this.budgets.get(key) ?? (sessionKey ? this.budgets.get(`${agent.id}|${sessionKey}`) : undefined);
+    const budget = held?.budget ?? agent.maxToolCalls;
+    return { used, over: used > budget, budget, ...(held ? { kind: held.kind } : {}) };
   }
 
   /**
@@ -229,8 +299,14 @@ export class Guardrails {
     if (!agent) return refuse(`agent ${ctx.agentId ?? "(unknown)"} holds no tools`);
     const tool = event.toolName.toLowerCase();
     const runKey = this.runKeyOf(agent, ctx, event);
-    const budget = this.spent(agent, runKey);
-    if (budget.over) return refuse(`this run has made its ${agent.maxToolCalls} tool calls (the budget for ${agent.id}); end the run`);
+    const budget = this.spent(agent, runKey, ctx.sessionKey);
+    if (budget.over) {
+      return refuse(budget.kind === "quiet"
+        ? `this quiet wake has made its ${budget.budget} tool calls (nothing changed since your last wake); end the wake`
+        : budget.kind
+          ? `this ${budget.kind} wake has made its ${budget.budget} tool calls (the budget for a ${budget.kind} wake); end the wake, and say where you stopped in your final answer`
+          : `this run has made its ${budget.budget} tool calls (the budget for ${agent.id}); end the run`);
+    }
     const runId = ctx.runId ?? event.runId;
     const again = this.repeated(agent, runKey, tool, event.params ?? {}, { ...(runId ? { runId } : {}), ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}) });
     if (again) return refuse(again);

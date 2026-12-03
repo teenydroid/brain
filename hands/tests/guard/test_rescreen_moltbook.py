@@ -89,14 +89,14 @@ class PostResendTest(ResendBase):
         self.assertEqual(len(self.mb.requests("POST", "/posts")), 1)
 
     def test_a_link_post_goes_out_with_its_link(self):
-        body = {"submolt": "builds", "title": "shipped: refusal-ledger", "url": "https://github.com/teenydroid/refusal-ledger"}
+        body = {"submolt": "builds", "title": "shipped: refusal-ledger", "url": "https://github.com/tiny-terminal/refusal-ledger"}
         self.held(actions.post, body)
         self.created("post", "p9")
         self.judge_says(CLEAN)
         self.assertEqual(self.run_at(LATER)["sent"], 1)
         self.assertEqual(self.mb.requests("POST", "/posts")[0].json(),
                          {"submolt_name": "builds", "title": "shipped: refusal-ledger", "type": "link",
-                          "url": "https://github.com/teenydroid/refusal-ledger"})
+                          "url": "https://github.com/tiny-terminal/refusal-ledger"})
 
     def test_a_rejudge_that_says_prohibited_keeps_it_held_for_that_reason(self):
         hold = self.held(actions.post, self.BODY)

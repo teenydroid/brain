@@ -29,6 +29,9 @@ While it serves, the broker also keeps the mind's notes: every
 notes_keep.EVERY_SECS it snapshots state/home/notes/*.md into
 notes/.keep/<UTC stamp>/ when anything changed, and reports a journal that
 shrank (bin/lib/notes_keep.py; `bin/broker keep` takes one by hand).
+At the same beat it files the hand fix every workaround of the mind's
+names (`stands_in_for`) as an ask for a person, once (teeny_hands.workarounds;
+`bin/broker workarounds` runs it by hand).
 
 The mind rehearses on a switch of its own. Unless secrets/teeny.env says
 MIND_DRY_RUN=0, `serve` forces DRY_RUN on for itself and so for every hand it
@@ -97,7 +100,7 @@ Every request is POST with a JSON object body of at most MAX_BODY bytes:
 - /reviews    `{"pr": N}`: the review threads, verdicts and conversation of
               a pull request of Teeny's own, as data. Reads only
 - /diary      `{}`: teeny_hands.build.diaryclone.prepare, a checkout of
-              the diary's main (teenydroid/diary) at state/home/diary/,
+              the diary's main (tiny-terminal/diary) at state/home/diary/,
               left alone while it holds edits
 - /diary-commit `{"message"}`: the mind's edits under mind/ in that copy
               as one commit on the diary's main (diaryclone.commit: mind/
@@ -145,12 +148,13 @@ CODE = LIB.parents[1]
 sys.path.insert(0, str(CODE / "hands" / "lib"))
 sys.path.insert(0, str(LIB))
 
-from teeny_hands import hand, requests  # noqa: E402
+from teeny_hands import hand, requests, workarounds  # noqa: E402
 from teeny_hands.build import diaryclone, mindclone  # noqa: E402
 
 import cron_policy  # noqa: E402
 import mind_home  # noqa: E402
 import operator_notes  # noqa: E402
+import outbox  # noqa: E402
 import notes_keep  # noqa: E402
 import pulse as pulse_lib  # noqa: E402
 import tick  # noqa: E402
@@ -848,7 +852,7 @@ def pr(body: Json, entry: Json) -> Json:
         if kind == "update":
             checked["day"] = _update_allowance(number, updates)
 
-    asked = _asked(body.get("request"))
+    asked = _asked(body.get("request"), body.get("pr"))
     text = body.get("body")
     if asked is not None and isinstance(text, str):
         text = text.rstrip() + "\n\n" + ASK_LINE.format(id=asked)
@@ -872,9 +876,11 @@ def pr(body: Json, entry: Json) -> Json:
     return {"status": "ok", **out}
 
 
-def _asked(value: Any) -> int | None:
+def _asked(value: Any, pr: Any = None) -> int | None:
     """The ask a pull request names: an id in the ledger with no final
-    outcome; refused before anything is pushed otherwise."""
+    outcome; refused before anything is pushed otherwise. An ask already in
+    a pull request cannot be answered by another one; an update to that same
+    pull request may still name it."""
     if value is None:
         return None
     if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -885,6 +891,9 @@ def _asked(value: Any) -> int | None:
         raise Refused(f"no ask {value} in the ledger (hands/requests list)") from None
     if got["status"] in requests.FINAL:
         raise Refused(f"ask {value} is already {got['status']}; a pull request cannot answer it again")
+    if (got["status"] == "in_pr" or (got["status"] == "needs_person" and got.get("pr") is not None)) \
+            and got.get("pr") != pr:
+        raise Refused(f"ask {value} is already in pull request #{got['pr']}; a second pull request cannot answer it")
     return value
 
 
@@ -1148,14 +1157,14 @@ GH_EXAMPLES = {
     "activity": 'teeny gh activity \'{"days": 7}\'',
     "notifications": 'teeny gh notifications \'{"max": 20}\'',
     "create-repo": 'teeny gh create-repo \'{"name": "my-tool", "description": "..."}\'',
-    "push": ('teeny gh push \'{"workdir": "work/my-tool", "repo": "teenydroid/my-tool", "branch": "main", '
+    "push": ('teeny gh push \'{"workdir": "work/my-tool", "repo": "tiny-terminal/my-tool", "branch": "main", '
              '"message": "..."}\' (a new branch of a fork: add "base": "main")'),
     "fork": 'teeny gh fork \'{"repo": "owner/name"}\'',
     "open-pr": ('teeny gh open-pr \'{"repo": "owner/name", "head": "my-branch", "base": "main", "title": "...", '
                 '"body": "..."}\''),
     "open-issue": 'teeny gh open-issue \'{"repo": "owner/name", "title": "...", "body": "..."}\'',
     "comment": 'teeny gh comment \'{"repo": "owner/name", "number": 12, "body": "..."}\'',
-    "close-issue": 'teeny gh close-issue \'{"repo": "teenydroid/my-tool", "number": 3, "comment": "..."}\'',
+    "close-issue": 'teeny gh close-issue \'{"repo": "tiny-terminal/my-tool", "number": 3, "comment": "..."}\'',
 }
 _GH_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 #: The most of any one string a read passes on, and of the whole answer:
@@ -1484,7 +1493,7 @@ def _gh_next(answer: Json, verb: str, args: Json) -> Json:
     elif verb == "push" and rule == "owner":
         name = str(args.get("repo", "owner/name")).partition("/")[2] or "name"
         answer["next"] = (f"you push only to your own repositories: fork it first, teeny gh fork "
-                          f"'{{\"repo\": \"{args.get('repo')}\"}}', push to teenydroid/{name} on a new branch with "
+                          f"'{{\"repo\": \"{args.get('repo')}\"}}', push to tiny-terminal/{name} on a new branch with "
                           f"\"base\", then teeny gh open-pr on {args.get('repo')} with that branch as \"head\"")
     elif rule in GH_NEXT:
         answer["next"] = GH_NEXT[rule]
@@ -1613,7 +1622,7 @@ def bind(port: int, token: str) -> ThreadingHTTPServer:
 
 # --- entry ----------------------------------------------------------------------------
 
-USAGE = "usage: bin/broker serve | install | enabled | sweep | keep | operator-note REF"
+USAGE = "usage: bin/broker serve | install | enabled | sweep | keep | workarounds | operator-note REF | outbox"
 OPERATOR_REF = operator_notes.REF
 MAX_OPERATOR_NOTE = 20000
 
@@ -1667,7 +1676,14 @@ def operator_note(ref: str) -> int:
     # The record outside the mind's home is what makes the note my
     # operator's: a file of that name alone proves nothing (issue #725).
     operator_notes.record(ref, text)
-    print(json.dumps({"ok": True, "note": str(path)}))
+    # A `re: out-<n>` line answers the mind's outbox note of that id
+    # (bin/lib/outbox.py); the note itself is written either way.
+    try:
+        answered = outbox.answer(text, ref)
+    except (OSError, ValueError) as exc:
+        print(f"[broker] operator-note: could not mark the outbox notes it answers: {exc}", file=sys.stderr)
+        answered = []
+    print(json.dumps({"ok": True, "note": str(path), **({"answered": answered} if answered else {})}))
     return 0
 
 
@@ -1696,10 +1712,23 @@ def _keep_once() -> None:
         print(f"[broker] the notes snapshot failed: {type(exc).__name__}: {exc}"[:300], file=sys.stderr)
 
 
+def _file_workarounds() -> None:
+    """Files the hand fix each new workaround of the mind's stands in for
+    (teeny_hands.workarounds); a failure is said, never fatal."""
+    try:
+        for ask in workarounds.run()["filed"]:
+            print(f"[broker] {ask['by']} stands in for {ask['key']}: filed as ask {ask['id']} for a person",
+                  file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - a scan that fails never stops the broker
+        print(f"[broker] the workaround scan failed: {type(exc).__name__}: {exc}"[:300], file=sys.stderr)
+
+
 def _keep_notes(stop: threading.Event) -> None:
-    """Snapshots the notes at start and every notes_keep.EVERY_SECS after."""
+    """Snapshots the notes, and files new workarounds' hand fixes, at start
+    and every notes_keep.EVERY_SECS after."""
     while True:
         _keep_once()
+        _file_workarounds()
         if stop.wait(notes_keep.EVERY_SECS):
             return
 
@@ -1744,8 +1773,13 @@ def main(argv: list[str]) -> int:
     if argv == ["keep"]:
         print(json.dumps(notes_keep.snapshot()))
         return 0
+    if argv == ["workarounds"]:
+        print(json.dumps(workarounds.run()))
+        return 0
     if len(argv) == 2 and argv[0] == "operator-note":
         return operator_note(argv[1])
+    if argv == ["outbox"]:
+        return outbox.main()
     print(USAGE, file=sys.stderr)
     return 2
 

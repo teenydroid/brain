@@ -27,7 +27,7 @@ Every run:
 3. Keeps the count in state/health.json. FAILURES_TO_ALARM failures in a
    row (half an hour at the job's 15 minutes) raise one alarm: a `health ·
    alarm` stimulus for Teeny, and one issue on HEALTH_ISSUE_REPO
-   (teenydroid/brain) through hands/gh, under its DRY_RUN. While the alarm
+   (tiny-terminal/brain) through hands/gh, under its DRY_RUN. While the alarm
    is open nothing more is filed; an issue that could not be opened is
    tried again on the next run. The first answer after that closes both: a
    `health · recovered` stimulus, a last comment, the issue closed.
@@ -180,7 +180,7 @@ PROBE_BUDGET = 90.0
 MIN_PROBE_SECS = 10.0
 #: How far back the holds and cron runs are counted.
 WINDOW_SECS = 3600
-DEFAULT_REPO = "teenydroid/brain"
+DEFAULT_REPO = "tiny-terminal/brain"
 #: The judge's own words when it fails closed (teeny_hands.guard.judge).
 JUDGE_UNREACHABLE = "the judge could not be reached%"
 MAX_ERROR_CHARS = 300

@@ -41,8 +41,10 @@ def open_db() -> sqlite3.Connection:
 def fetch(coin: str, days: int) -> dict[str, Any]:
     """Fetch `days` of OHLC candles for `coin` and replace the stored window.
 
-    Returns `{"coin", "days", "candles"}`. A bad answer (not a list, or a row
-    that is not a five-tuple of numbers) raises HandError and stores nothing.
+    Returns `{"coin", "days", "candles"}`. A bad answer (not a list, an
+    empty list, or a row that is not a five-tuple of numbers, has a
+    non-positive timestamp, or has a negative price) raises
+    HandError and stores nothing.
     """
     url = f"{_api_base()}/coins/{coin}/ohlc?vs_currency=usd&days={int(days)}"
     request = urllib.request.Request(url, headers={"accept": "application/json"})
@@ -53,7 +55,10 @@ def fetch(coin: str, days: int) -> dict[str, Any]:
         raise hand.HandError(f"chart: fetch failed: {type(exc).__name__}: {exc}") from exc
     if not isinstance(payload, list):
         raise hand.HandError(f"chart: expected a list of candles, got {type(payload).__name__}")
+    if not payload:
+        raise hand.HandError("chart: no candles from the endpoint")
     rows: list[tuple] = []
+    seen_ts: set[int] = set()
     for row in payload:
         if (
             not isinstance(row, (list, tuple))
@@ -64,8 +69,15 @@ def fetch(coin: str, days: int) -> dict[str, Any]:
         ts, open_, high, low, close = (float(v) for v in row)
         if not all(math.isfinite(v) for v in (ts, open_, high, low, close)):
             raise hand.HandError("chart: non-finite candle from the endpoint")
+        if ts <= 0:
+            raise hand.HandError("chart: non-positive candle timestamp from the endpoint")
+        if min(open_, high, low, close) < 0:
+            raise hand.HandError("chart: negative candle price from the endpoint")
         if not (low <= high and low <= min(open_, close) <= max(open_, close) <= high):
             raise hand.HandError("chart: bad OHLC range from the endpoint")
+        if int(ts) in seen_ts:
+            raise hand.HandError("chart: duplicate candle timestamp from the endpoint")
+        seen_ts.add(int(ts))
         rows.append((int(ts), open_, high, low, close))
     with hand.db() as conn:
         conn.executescript(SCHEMA)

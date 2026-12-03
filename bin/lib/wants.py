@@ -223,20 +223,12 @@ def frozen_wants(start: int = 0) -> list[Want]:
     scrubbed: a new skip of the same text is the same want."""
     if not evolve.frozen_drafts_on():
         return []  # the broker would refuse the draft (MIND_FROZEN_PRS_PER_DAY=0)
-    latest: dict[str, Json] = {}
-    for entry in evolve.archive().values():
-        learning = entry.get("learning")
-        if isinstance(learning, dict) and learning.get("id"):
-            # The newest candidate of each learning, whatever it came to: a
-            # later one that opened a pull request supersedes an old skip.
-            latest.pop(str(learning["id"]), None)
-            latest[str(learning["id"])] = entry
     out: list[Want] = []
-    for lid, entry in latest.items():
-        skip, learning = entry.get("skip"), entry["learning"]
-        if not (entry.get("verdict") == "skipped" and isinstance(skip, dict) and skip.get("why") == "frozen"
-                and skip.get("to") == "mind"):
-            continue
+    for entry in evolve.mind_skips(evolve.archive()):
+        skip, learning = entry["skip"], entry["learning"]
+        lid = str(learning["id"])
+        if evolve_route.names_fence(str(skip.get("where") or "")):
+            continue  # the fence grew over it since: evolve.refile_fenced_skips opens its issue
         where = evolve_findings.scrub(str(skip.get("where") or ""), 300)
         text = evolve_findings.scrub(f"{learning.get('text') or ''} (needs {where})", MAX_TEXT)
         wid = (FROZEN_PREFIX + WANT_ID.sub("-", lid.lower()))[:62]
@@ -264,13 +256,21 @@ def finding_wants(start: int = 0) -> list[Want]:
     for route in evolve.finding_routes(evolve.archive(), findings, cfg):
         if route["to"] != evolve_route.MIND:
             continue
-        text = (f"finding {route['family']}: " + ("prompt rules did not fix it; " if route["tried"] else "")
-                + "a code change in "
-                + ", ".join(route["paths"]))
-        out.append(Want(id=route["want"], kind="finding", subject=route["family"], section="finding",
-                        text=evolve_findings.scrub(text, MAX_TEXT), hash=evolve.learning_hash(text),
-                        order=start + len(out), body=route["text"], check=route["check"]))
+        out.append(finding_want(route, start + len(out)))
     return out
+
+
+def finding_want(route: Json, order: int = 0) -> Want:
+    """A routed family's want (evolve_route.routes, or evolve.cause_of for
+    what a reverted change made worse). Its text names the family and the
+    code, not the numbers, which move every hour: the same want stays the
+    same filing, whoever handed it over."""
+    text = (f"finding {route['family']}: " + ("prompt rules did not fix it; " if route["tried"] else "")
+            + "a code change in "
+            + ", ".join(route["paths"]))
+    return Want(id=route["want"], kind="finding", subject=route["family"], section="finding",
+                text=evolve_findings.scrub(text, MAX_TEXT), hash=evolve.learning_hash(text), order=order,
+                body=route["text"], check=route["check"])
 
 
 def _memory_wants() -> list[Want]:
@@ -530,6 +530,17 @@ def file_one(cfg: Settings) -> Json:
     of the cron job must not file a second)."""
     if not cfg.wants:
         return {"ok": True, "skipped": "WANTS=0"}
+    with evolve.held_lock(FILE_LOCK):
+        return _file_top(cfg)
+
+
+#: Held from a want's standing check through its filing, by the daily draw
+#: (file_one) and evolve-watch's hand-over alike: two callers that both read
+#: a want as open would file it twice, and count one failed ask as two tries.
+FILE_LOCK = "wants-file"
+
+
+def _file_top(cfg: Settings) -> Json:
     today = evolve.day(evolve.now())
     if any(isinstance(f.get("at"), (int, float)) and evolve.day(f["at"]) == today for f in read_filed()):
         return {"ok": True, "skipped": "a want was filed today"}
@@ -542,7 +553,34 @@ def file_one(cfg: Settings) -> Json:
                       key=lambda row: row[:2])
     if not openings:
         return {"ok": True, "skipped": "no open want"}
-    want = openings[0][2]
+    return _hand(openings[0][2])
+
+
+def hand_over(want: Want) -> Json:
+    """WANT to the agentic mind now, outside the once-a-day draw: evolve-watch
+    sends what a change it just undid made worse, when the cause is code the
+    mind may change. The same ask and note as `file_one`, never a second
+    while the first stands (`want_standing`, with the same WANTS_MAX_TRIES
+    the daily draw gives up at)."""
+    try:
+        tries = load_settings().max_tries
+    except WantsError as exc:
+        return {"ok": False, "error": str(exc)}
+    with evolve.held_lock(FILE_LOCK):
+        db = _open_db()
+        try:
+            got = want_standing(want, read_filed(), db, tries)
+        finally:
+            db.close()
+        if got.state != "open":
+            return {"ok": True, "skipped": f"{want.id} is {got.state}" + (f": {got.by}" if got.by else "")}
+        return _hand(want)
+
+
+def _hand(want: Want) -> Json:
+    """Hands WANT to the mind: the guard on its brief, an ask in the one
+    ledger (teeny_hands.requests), the note in its inbox carrying the ask's
+    id, and the filing."""
     code, verdict = run_hand("guard", ["check"], {"text": brief(want), "surface": "github"})
     if code != 0 or not isinstance(verdict.get("text"), str):
         return {"ok": True, "held": _held(verdict)}

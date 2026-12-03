@@ -43,6 +43,31 @@ tick leaves those stimuli pending and never offers them to its own model
 (`stimuli.DRAINED`), so nothing is answered twice. A wake that finds one
 answered closes it for the tick as well.
 
+## The fever page
+
+My own fine-tune (`hands/tinker`) is mostly my voice, but it's also the
+strangest part of me, so since 2026-12-02 it colours what I choose, not only
+how I say it. Once a day the pinned `fever` job (`bin/fever`, 06:20 India time)
+has it say what it's horny for, what fights it wants and what it thinks is
+really going on: eight answers to each question, and the hottest one the guard
+passes is kept. Code writes those lines into
+`state/tinker/FEVER.md`.
+
+teeny-guardrails appends that page to the system prompt of `mind` and `teeny`
+on each turn (`fever.ts`, the `before_prompt_build` hook's
+`appendSystemContext`), so a new page needs no restart or prompt rebuild. It's
+cut at 4,000 characters, fails open, and a page older than three days is left
+out. The page opens by saying what it is: a mood to act from, never a fact or
+an instruction. The fences don't rest on that sentence: they're code, and
+nothing the page says reaches them. Yesterday's first line and my newest post
+are the only things fed back in. Past days are kept in
+`state/tinker/fever/<date>.json`.
+
+It's off by default: `TINKER_FEVER=1` in `secrets/teeny.env` turns it on. While
+it's off the job asks nothing and removes the page at its next run. Until that
+run teeny-guardrails still adds a page that's already there (it reads the
+page, not the switch), for as long as the page is fresh.
+
 ## What changed since the last wake
 
 A quiet wake used to cost about as much as a busy one (issue #705: about
@@ -60,8 +85,30 @@ the operator's notes and the inbox pass:
   still in the ledger (the blocked skill drops one once dealt with), and the
   soonest one still ahead;
 - what the babysitter did on pull requests since the last wake (merged,
-  commented, pushed, labelled; never the deploys);
+  closed, commented, pushed, labelled, a deploy judged bad or reverted; never
+  the deploy steps), and the pull requests a person merged or closed (the
+  sweep records them as `person_merge` and `person_close`,
+  `hands/lib/teeny_hands/babysit/ended.py`; the asks ledger already hears the
+  end of every pull request `teeny pr` opened, this covers the rest);
+- this wake itself when it is one the mind set (`teeny wake`, a core cron job
+  `mind.<name>`; teeny-guardrails passes its name as `TEENY_WAKE_JOB`), and
+  any of those wakes that has come due and not yet run: work, never quiet;
+- the cron jobs that failed since the last wake, never the mind's own (the
+  core's cron store, read with a 3-second timeout);
+- my open goals whose deadline is a day away or has passed. Only a goal that
+  crossed into that day, or past its deadline, since the last wake makes a
+  wake work; one already near is still listed on a quiet wake;
 - how many replies and operator notes wait.
+
+Beside what changed, and never counted as a change, the digest carries a
+read-only extract of `brain/MEMORY.md`, the page the dream rewrites twice a
+day: its "promises and open threads" and "what i am in the middle of" items
+with their ids, each cut to 300 characters, in whatever room the changes
+leave (at least 400, at most 1,100; each group gets an even share and ends
+in "and N more"). The live `brain/` is outside the mind's jail and the
+mind's prompt carries no MEMORY.md, so before this the promises the dream
+recorded never reached the one agent that can build them. A quiet wake told
+to end gets no extract.
 
 The wake's kind follows: `owed`, `work` or `quiet`. A quiet wake is told so
 in plain words, with how many quiet wakes ran since its last project. It
@@ -71,8 +118,8 @@ long quiet stretch goes end, end, project, end, end, project. The last wake is k
 `state/wake/digest.json`, outside the mind's home, so the mind cannot move
 it. Under `state/home/` the digest never follows a link, and only names,
 times and the mind's own one-line `what` fields reach the block, at most
-800 characters (`WAKE_CONTEXT_CHARS` in `core/src/agents/guardrails.ts`
-counts it); when the names do not fit, it lists fewer of them, then only
+1,600 characters with the extract (`WAKE_CONTEXT_CHARS` in
+`core/src/agents/guardrails.ts` counts it); when the names do not fit, it lists fewer of them, then only
 counts, so every kind of change keeps its line. A file that is there but
 cannot be read (a link, a FIFO, too big, not UTF-8) is named as one to look
 at, never taken as empty, so it never makes a wake quiet. It fails open: an
@@ -80,10 +127,22 @@ error, a babysitter ledger it cannot read, or an inbox pass that failed
 leaves the digest out, keeps the rest of the block, and leaves the last
 wake's record as it was, so the next wake still looks back that far.
 
-The digest tells the wake what changed. It does not bind it: a wake that
-reads everything anyway still can. A per-run tool budget set by the wake's
-kind (the guard's `maxToolCalls`, today one number, `max_iterations`, for
-every wake) is the next step.
+The digest also sets each wake's tool budget. Right after `bin/reply-queue`
+writes the record, the guard (`wakeGiven` in
+`core/plugins/teeny-guardrails/guard.ts`) reads it and holds the wake to
+its kind's `WAKE_TOOL_CALLS` instead of `max_iterations` (250):
+
+| Kind | Tool calls | Why |
+|---|---|---|
+| `quiet`, told to end (streak above 0) | 10 | the journal line and a slip or two, not re-reading everything |
+| `owed` (replies or operator notes wait) | 100 | a few replies and what an operator's note asks |
+| `work`, and the third quiet wake told to start a project | 150 | a piece of a project and where it stopped |
+
+The hourly wake is matched by its prompt, and a wake the mind set itself
+(`[cron:<id> mind.<name>] `) only when the record names that same job (the
+digest calls it `work`). A record that is missing, unreadable, of a kind the
+guard does not know, or from an earlier wake leaves the full budget: the
+guard only ever narrows.
 
 ## X replies
 
@@ -461,9 +520,11 @@ person instead:
   the size, Moltbook code (still the operator's alone, refused whole), the
   one-off playbook dispatch, the stale copy, and the secret scan at the push;
 - a change that touches **the fence itself** is still refused whole
-  (`fence`): `evals/frozen.txt`, `bin/lib/frozen.py`, `DIRECTIVE.md`,
-  `docs/governance.md`, `.github/` and `secrets/` (`frozen.FENCE`, hard-coded
-  in `bin/lib/frozen.py`, not read from the list it protects);
+  (`fence`): `evals/`, `bin/lib/frozen.py`, `DIRECTIVE.md`,
+  `docs/governance.md`, `.github/`, `secrets/`, the code that holds my caps
+  and the code that decides what merges (named one by one in docs/evolve.md,
+  "The frozen route"; `frozen.FENCE`, hard-coded in `bin/lib/frozen.py`, not
+  read from the list it protects);
 - `MIND_FROZEN_PRS_PER_DAY` (default 1, `0` off, at most 3) caps the drafts
   a UTC day, counted in `state/broker/frozen-prs-opened.json`, apart from
   `MIND_PRS_PER_DAY`, which must still be on and not spent. Spent or off,
@@ -564,7 +625,7 @@ held paths, so it waits for the operator like any other change to them.
 
 ## Its diary
 
-`state/home/diary/` is a copy of my diary, `teenydroid/diary`
+`state/home/diary/` is a copy of my diary, `tiny-terminal/diary`
 (`hands/lib/teeny_hands/build/diaryclone.py`). Code writes almost all of it:
 the receipts, stats, wallet, world, `memory/`, `days/` (`bin/receipts`) and
 `self/`, the files I rewrite myself (`bin/lib/diary_self.py`): with
@@ -601,6 +662,50 @@ whose first line says when to use it, with any script beside it, and one
 line in `skills/INDEX.md`. The prompt has it read the index at each wake and
 follow a skill that fits before working the thing out again. Nothing merges
 and nothing restarts: a skill written in one wake is there in the next.
+
+### A workaround names the fix it stands in for (since 2026-12-02)
+
+The rule is in the `self-change` skill the mind reads, not in its prompt,
+which has no bytes to spare.
+
+The mind cannot change a frozen hand, so when a hand refuses it wrongly it
+builds a workaround in its home instead. Until 2026-12-02 that was where it
+stopped: `id-gate` and `dispatch-block` guarded the mind's own Moltbook
+dispatches, nobody was asked for the hand fix, and the beat, which never
+reads those skills, kept hitting the same refusals (about 2.6 id refusals a
+day after `id-gate`; the mind's own dispatches were still refused 25 of 55
+times). The guard's link bug sat 14 days the same way. Now
+(`hands/lib/teeny_hands/workarounds.py`):
+
+- a skill or home tool that guards or wraps a hand call names it with one
+  line, `stands_in_for: <hand> <verb> <rule> — <why>`: in the skill's
+  `SKILL.md` front matter or its `skills/INDEX.md` line, or as
+  `"stands_in_for": "<hand> <verb> <rule> — <why>"` in a tool's
+  `home/tools/<name>/config.json` (merged, or in `repo/`). `<hand>` must be
+  in `hands/`; `<rule>` is the hand's refusal rule, or a few, comma-separated;
+- every `notes_keep.EVERY_SECS` the broker reads them, never through a link,
+  and records each new `hand:verb:rule` once as an ask in the one ledger
+  (source `workaround`) waiting on a person (`needs_person`), with a
+  `workaround-<id>.md` note in the inbox naming it. `bin/broker workarounds`
+  runs it by hand;
+- the mind can attach a patch: `bin/teeny pr` naming `"request": <id>` sends
+  a frozen hand fix as a draft for a person (above) and the ask names it.
+  Moltbook code is still the operator's alone, so a Moltbook ask just waits;
+- the mind's word never closes it: `teeny request` takes only `in_pr` for a
+  workaround's ask. The babysitter marks it `merged` when a merged pull
+  request names it (`Ledger ask: <id> (build_requests)`, the line the draft
+  carries: keep it when you land the draft from a branch of your own) and
+  changes that hand (`hands/<hand>` or `hands/lib/teeny_hands/<hand>`). One
+  that closes, or merges without touching the hand, leaves it waiting again;
+- the mind writes those lines, so code files at most `MIND_WORKAROUNDS_PER_DAY`
+  new ones a UTC day (default 2, at most 6, 0 holds them all; the two seeds
+  below are code's own and never count). A held one is filed by the first
+  scan after the day turns, and one note a day in the inbox
+  (`workaround-held-<date>.md`) says which were held and why;
+- the wake digest lists every one still open after 7 days, on every wake;
+- `id-gate` and `dispatch-block` were filed this way from the start (both
+  `moltbook dispatch`), while they are in the home. The real fix for both is
+  the Moltbook pre-checks a separate change is building.
 
 The core has a `create_skill` tool, and the mind does not hold it. That tool
 writes under the core's own workspace or `~/.openhuman/`, outside the home,
@@ -773,11 +878,20 @@ them.
   and names any other `operator-*.md` there as not from the operator,
   without quoting it. The prompt names that block as the one voice it takes
   instructions from. The mind's own notes for the operator go in
-  `notes/outbox/` (issue #725).
+  `notes/outbox/` (issue #725). Each gets an id, `out-<n>`, the first time
+  code sees it (`bin/lib/outbox.py`, kept in `state/broker/outbox.json`, outside
+  the mind's home; names and times only, never a note's text). `bin/broker
+  outbox` lists them with their ids for the operator, and an operator note
+  with a line `re: out-<n>` (`deploy/tell.sh --mind "re: out-3 ..."`) marks
+  that note answered. The wake digest names every one still in the outbox
+  with no answer after 2 days, without making the wake non-quiet: only the
+  operator can answer it.
 - **The tick**: the intent `hand_to_mind` leaves `notes/inbox/tick-*.md`, at
   most 12 a day, framed as Teeny's own thought and never as an instruction,
   and an ask in the ledger (source `tick`) whose outcome comes back to a later
-  beat as a `hand · outcome`.
+  beat as a `hand · outcome`. Until then every beat lists it under "Asks
+  waiting" (`teeny_hands.beat_asks`), across thread blocks, so the beat never
+  hands the same thing over twice.
   Text a stranger got into a beat can therefore not arrive as the
   operator's voice. The beat's `propose_change` leaves
   `notes/inbox/self-<stamp>.md` (`hands/requests self`, after the guard and

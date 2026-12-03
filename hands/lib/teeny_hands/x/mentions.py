@@ -39,7 +39,7 @@ from typing import Any, Mapping
 from .. import hand
 from . import cache, open_db
 from . import posting_rules as rules
-from .client import XApi, number_setting
+from .client import XApi, XPaused, number_setting
 from .model import Json
 
 #: The source the core is configured to coalesce (`[inbound.sources."x:mentions"]`).
@@ -104,7 +104,7 @@ NOT_REPLYABLE = "not replyable: no tag in text"
 
 
 def _username() -> str:
-    return (hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid").lstrip("@")
+    return hand.x_handle()
 
 
 def replyable(conn: sqlite3.Connection, text: Any, conversation_id: Any = None, post_id: Any = None, post: Any = None) -> bool:
@@ -293,13 +293,21 @@ def ingest(max_results: int | None = None, offer: bool = True, x: XApi | None = 
         counts = {status: 0 for status in STATUSES}
         posts: list[Json] = []
         newest = None
+        paused: XPaused | None = None
         row = conn.execute("SELECT since_id FROM x_cursor WHERE name = 'mentions'").fetchone()
         since_id = row["since_id"] if row else None
         if next_poll is None:
             x = x or XApi.from_settings()
             wanted = max_results if max_results is not None else int(number_setting("X_MENTIONS_MAX_RESULTS", 20, 5, 100))
-            me = cache.reads(x).identity()
-            page = x.mentions_page(me["id"], since_id=since_id, max_results=wanted)
+            try:
+                me = cache.reads(x).identity()
+                page = x.mentions_page(me["id"], since_id=since_id, max_results=wanted)
+            except XPaused as why:
+                # The cursor and the poll's clock stay put, so the timeline is
+                # read from here later; what the webhook queued goes on.
+                paused = why
+                page = {"posts": []}
+                me = {}
             posts = page["posts"]
             cache.remember(posts)
             for post in sorted(posts, key=lambda p: int(p["id"])):
@@ -310,7 +318,8 @@ def ingest(max_results: int | None = None, offer: bool = True, x: XApi | None = 
             if newest:
                 _set_cursor(conn, "mentions", newest, now)
             # Only a read X answered counts: a failed one is tried again next run.
-            _set_cursor(conn, POLL, None, now)
+            if paused is None:
+                _set_cursor(conn, POLL, None, now)
         screened = {status: 0 for status in STATUSES}
         screen_queued(conn, screened)
 
@@ -346,6 +355,8 @@ def ingest(max_results: int | None = None, offer: bool = True, x: XApi | None = 
             result["screened"] = {status: n for status, n in screened.items() if n}
         if next_poll is not None:
             result["poll"] = {"skipped": True, "next_at": rules.iso(next_poll)}
+        if paused is not None:
+            result["poll"] = {"skipped": True, **paused.detail}
         if failed:
             _warn(f"offer failed, left pending: {failed}")
             result["offer_error"] = failed

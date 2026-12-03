@@ -15,7 +15,8 @@ because cron shell jobs run with an allowlisted environment and no TEENY_*
 (docs/architecture.md, "Hands"):
 
   secrets/teeny.env   the hands' keys and switches (KEY=VALUE), read by the hand
-                      itself so the model never sees them
+                      itself so the model never sees them; a hand reads every
+                      switch but only the keys evals/hand-keys.toml grants it
   secrets/core.token  the core's RPC bearer
   state/core.url      where the core answers (written by bin/spine)
   state/hands.db      every rule that spans calls is a transaction here
@@ -31,6 +32,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -103,9 +105,9 @@ def _parse_env_file(text: str) -> dict[str, str]:
     return values
 
 
-def secrets() -> Mapping[str, str]:
-    """secrets/teeny.env, read once per process. Missing is empty, not an error:
-    a hand that needs a key says which one when it looks it up."""
+def _env_file() -> dict[str, str]:
+    """All of secrets/teeny.env, read once per process. Missing is empty, not
+    an error: a hand that needs a key says which one when it looks it up."""
     global _ENV_CACHE
     if _ENV_CACHE is None:
         path = secrets_dir() / "teeny.env"
@@ -116,18 +118,205 @@ def secrets() -> Mapping[str, str]:
     return _ENV_CACHE
 
 
+# --- which keys a hand may read ---------------------------------------------------------
+#
+# secrets/teeny.env holds two kinds of setting. A switch or a cap (DRY_RUN,
+# X_REPLIES, MIND_PRS_PER_DAY) is a rule, and every hand may read every rule.
+# A key (a token, a password, an endpoint that carries a provider's key) is
+# read only by the hands evals/hand-keys.toml grants it to. A process is the
+# hand its entry script names (`hands/<name>`), so library code another hand
+# calls in-process (the guard's gate inside hands/x) reads with the calling
+# hand's keys. Any other entry (bin/, the core, the test runner) is the
+# operator's code and reads them all. A hand the file does not list reads no
+# key at all: a new hand gets its keys from a person, by pull request.
+
+#: The allowlist, in this checkout's evals/ (frozen), never under TEENY_ROOT or
+#: a setting: nothing the box or a caller sets can point a hand at another list.
+HAND_KEYS_FILE = Path(__file__).resolve().parents[3] / "evals" / "hand-keys.toml"
+#: How a key is named. The file's `[keys] names` adds keys named otherwise.
+KEY_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PASSPHRASE", "_PHRASE", "_SEED", "_MNEMONIC", "_RPC_URL")
+KEY_PREFIXES = ("EVM_RPC_URL_",)
+_SETTING_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+_HAND_NAME = re.compile(r"[a-z][a-z0-9_-]*")
+
+
+class HandKeys:
+    """evals/hand-keys.toml, checked. A file that is missing or does not hold
+    its shape grants no hand any key (`problem` says why): a typo there fails
+    closed, never open."""
+
+    def __init__(self, names: frozenset[str], hands: Mapping[str, frozenset[str]], problem: str | None) -> None:
+        self.names = names
+        self.hands = hands
+        self.problem = problem
+
+    def is_key(self, name: str) -> bool:
+        return name.endswith(KEY_SUFFIXES) or name.startswith(KEY_PREFIXES) or name in self.names
+
+    def granted(self, who: str) -> frozenset[str]:
+        return self.hands.get(who, frozenset())
+
+
+def load_hand_keys(path: Path | None = None) -> HandKeys:
+    """Reads and checks the allowlist: `[keys] names` (keys not named like
+    one) and `[hands] <hand> = [keys]`, each granted name a key."""
+    file = path or HAND_KEYS_FILE
+    try:
+        import tomllib
+    except ImportError:  # Python older than 3.11: no hand gets a key, and a hand that needs none still runs
+        return HandKeys(frozenset(), {}, f"{file.name} needs Python 3.11 (tomllib) to be read")
+    try:
+        data = tomllib.loads(file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return HandKeys(frozenset(), {}, f"{file.name} is missing")
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return HandKeys(frozenset(), {}, f"{file.name} does not parse: {exc}")
+    problems: list[str] = []
+    if set(data) - {"keys", "hands"}:
+        problems.append(f"unknown tables {sorted(set(data) - {'keys', 'hands'})}")
+    keys = data.get("keys", {})
+    raw_names = keys.get("names", []) if isinstance(keys, dict) else None
+    if not isinstance(keys, dict) or set(keys) - {"names"} or not isinstance(raw_names, list) or not all(
+        isinstance(n, str) and _SETTING_NAME.fullmatch(n) for n in raw_names
+    ):
+        problems.append("[keys] holds only `names`, a list of setting names")
+        raw_names = []
+    names = frozenset(raw_names)
+    table = HandKeys(names, {}, None)
+    hands: dict[str, frozenset[str]] = {}
+    raw_hands = data.get("hands", {})
+    if not isinstance(raw_hands, dict):
+        problems.append("[hands] is a table of hand = [keys]")
+        raw_hands = {}
+    for who, granted in raw_hands.items():
+        if not _HAND_NAME.fullmatch(who) or not isinstance(granted, list):
+            problems.append(f"[hands] {who!r} is not a hand name with a list of keys")
+            continue
+        not_keys = [g for g in granted if not (isinstance(g, str) and _SETTING_NAME.fullmatch(g) and table.is_key(g))]
+        if not_keys:
+            problems.append(f"[hands] {who} grants {not_keys!r}, which are not keys (switches need no grant)")
+            continue
+        hands[who] = frozenset(granted)
+    if problems:
+        return HandKeys(names, {}, f"{file.name}: " + "; ".join(problems))
+    return HandKeys(names, hands, None)
+
+
+_HAND_KEYS: HandKeys | None = None
+
+
+def hand_keys() -> HandKeys:
+    """The allowlist, read once per process."""
+    global _HAND_KEYS
+    if _HAND_KEYS is None:
+        _HAND_KEYS = load_hand_keys()
+    return _HAND_KEYS
+
+
+def entry_hand(entry: str | os.PathLike[str] | None) -> str | None:
+    """The hand an entry script is: `name` for a file `hands/<name>` beside
+    this library (`hands/lib/teeny_hands/hand.py`), else None."""
+    if not entry:
+        return None
+    try:
+        path = Path(entry).resolve()
+    except (OSError, RuntimeError):
+        return None
+    hands_dir = path.parent
+    if hands_dir.name != "hands" or not path.is_file():
+        return None
+    if not (hands_dir / "lib" / "teeny_hands" / "hand.py").is_file():
+        return None
+    return path.name
+
+
+_UNSET: Any = object()
+#: Which hand this process is (None: the operator's code). Resolved once from
+#: the entry script; a test sets it to act as a hand.
+_CALLER: Any = _UNSET
+
+
+def caller() -> str | None:
+    """The hand this process runs as, from its entry script, or None when the
+    entry is not a hand (bin/, the core, the test runner)."""
+    global _CALLER
+    if _CALLER is _UNSET:
+        main = sys.modules.get("__main__")
+        _CALLER = entry_hand(getattr(main, "__file__", None) or (sys.argv[0] if sys.argv else None))
+    return _CALLER
+
+
+_VIEW: tuple[dict[str, str], str | None, HandKeys, dict[str, str]] | None = None
+
+
+def secrets() -> Mapping[str, str]:
+    """secrets/teeny.env as this process may read it: every switch and cap,
+    and only the keys evals/hand-keys.toml grants this hand (every key, for
+    the operator's code). A key it may not read is simply absent."""
+    global _VIEW
+    env = _env_file()
+    who = caller()
+    if who is None:
+        return env
+    rules = hand_keys()
+    if _VIEW is not None and _VIEW[0] is env and _VIEW[1] == who and _VIEW[2] is rules:
+        return _VIEW[3]
+    granted = rules.granted(who)
+    view = {k: v for k, v in env.items() if k in granted or not rules.is_key(k)}
+    _VIEW = (env, who, rules, view)
+    return view
+
+
+def withheld(name: str) -> str | None:
+    """Why this process may not read key `name`, naming the file a person
+    edits to grant it; None when it may (or `name` is a switch)."""
+    who = caller()
+    rules = hand_keys()
+    if who is None or not rules.is_key(name) or name in rules.granted(who):
+        return None
+    if rules.problem:
+        return f"hands/{who} reads no keys while evals/hand-keys.toml is broken ({rules.problem})"
+    if who not in rules.hands:
+        return (f"hands/{who} is not in evals/hand-keys.toml, so it reads no keys: a person grants "
+                f"{name} under [hands] there, by pull request")
+    return f"hands/{who} may not read {name}: a person grants it under [hands] {who} in evals/hand-keys.toml, by pull request"
+
+
+def configured(name: str) -> bool:
+    """Whether setting `name` is set at all, without its value: for code
+    that only asks whether a channel is wired up (hands/world), so it needs
+    no grant to ask."""
+    return _env_file().get(name) not in (None, "")
+
+
 def setting(name: str, default: str | None = None) -> str | None:
     """A switch or a key from secrets/teeny.env. The process environment does
     not override it: a job's environment is not the operator's to trust, and
-    a model that can set variables must not be able to change a rule."""
+    a model that can set variables must not be able to change a rule. A key
+    this hand is not granted reads as unset (`withheld` says why)."""
     value = secrets().get(name)
     return value if value not in (None, "") else default
+
+
+#: My X handle when X_BOT_USERNAME is unset. It stays teenydroid until the
+#: account itself is renamed to @tinyterminal_ (#793): then this one line
+#: moves, together with X_BOT_USERNAME on the box.
+DEFAULT_X_HANDLE = "teenydroid"
+
+
+def x_handle(settings: Mapping[str, str] | None = None) -> str:
+    """My own X handle, without the @: X_BOT_USERNAME, or DEFAULT_X_HANDLE.
+    Read from secrets/teeny.env, or from `settings` when a caller already
+    holds its own (bin/doctor's, a job's environment). Case is kept: a
+    caller that compares handles lowers it."""
+    value = (settings.get("X_BOT_USERNAME") if settings is not None else setting("X_BOT_USERNAME")) or ""
+    return value.strip().lstrip("@") or DEFAULT_X_HANDLE
 
 
 def require(name: str) -> str:
     value = setting(name)
     if not value:
-        raise HandError(f"{name} is not set in secrets/teeny.env")
+        raise HandError(withheld(name) or f"{name} is not set in secrets/teeny.env")
     return value
 
 

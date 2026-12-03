@@ -105,10 +105,42 @@ class ChartTest(unittest.TestCase):
         with self.assertRaises(hand.HandError):
             candles.fetch("tiny", 7)
         self.assertEqual(candles.rows("tiny", 7), [])
+        self.fake.rows = [
+            [int(T0 * 1000), 1.0, 1.2, 0.9, 1.1],
+            [int(T0 * 1000), 1.0, 1.2, 0.9, 1.1],
+        ]
+        with self.assertRaises(hand.HandError):
+            candles.fetch("tiny", 7)
+        self.assertEqual(candles.rows("tiny", 7), [])
         self.fake.status = 500
         with self.assertRaises(Exception):
             candles.fetch("tiny", 7)
         self.assertEqual(candles.rows("tiny", 7), [])
+
+    def test_an_empty_answer_is_an_error_and_keeps_the_stored_window(self) -> None:
+        # An empty list (or an empty body, read as one) is a bad answer,
+        # not a window of no candles: it must not delete what is stored.
+        candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+        self.fake.rows = []
+        with self.assertRaises(hand.HandError):
+            candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+
+    def test_a_negative_price_or_non_positive_timestamp_is_an_error_and_keeps_the_stored_window(self) -> None:
+        # A price can never be negative and a candle timestamp can never be
+        # at or before the epoch: either is a bad answer, not a window to
+        # store and quote.
+        candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+        self.fake.rows = [[int(T0 * 1000), -5.0, -1.0, -10.0, -2.0]]
+        with self.assertRaises(hand.HandError):
+            candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
+        self.fake.rows = [[0, 1.0, 1.2, 0.9, 1.1]]
+        with self.assertRaises(hand.HandError):
+            candles.fetch("tiny", 7)
+        self.assertEqual(len(candles.rows("tiny", 7)), 8)
 
     def test_render_draws_a_real_png_of_the_stored_candles(self) -> None:
         candles.fetch("tiny", 7)

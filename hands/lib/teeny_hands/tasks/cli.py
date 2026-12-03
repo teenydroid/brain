@@ -9,6 +9,9 @@
                                screenshots?: [paths], account?: {handle}}; images are copied under
                                state/media/tasks/<id>/ for hands/x upload; a signup that ended
                                ok names its account, which lands in `accounts`
+  O  resolve ID --by-person --note TEXT [--failed]
+                               a needs_human task a person settled by hand: ok (or failed),
+                               their note kept; whoever queued it hears, as an operator report
   J  desk                      settle the operator's report (state/workbench/desk/task-done.json)
                                with `done`, then write its next task to state/workbench/desk/task.json
   R  list [--status S] [--limit N]   the tasks, newest first
@@ -46,6 +49,13 @@ def parser() -> argparse.ArgumentParser:
     verb("next", lambda a, _: queue.next_task(), "claim the next task for the operator")
     verb("done", lambda a, body: queue.done(body), "finish the claimed task (JSON on stdin)", body=True)
     verb("desk", lambda a, _: queue.desk(), "settle the operator's report and lay out its next task")
+    resolving = verb("resolve", lambda a, _: queue.resolve(a.id, a.note, failed=a.failed),
+                     "a needs_human task a person settled by hand")
+    resolving.add_argument("id", type=int)
+    resolving.add_argument("--by-person", action="store_true", required=True,
+                           help="a person did it (the only way a needs_human task is settled)")
+    resolving.add_argument("--note", required=True, help="what the person did, in a sentence")
+    resolving.add_argument("--failed", action="store_true", help="they could not do it either")
     verb("accounts", lambda a, _: queue.accounts(), "the accounts signup tasks recorded")
     listing = verb("list", lambda a, _: queue.listing(a.status, a.limit), "the tasks, newest first")
     listing.add_argument("--status", choices=queue.STATUSES, default=None)

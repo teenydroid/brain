@@ -19,6 +19,10 @@ night), with more to go on and one more thing it may do:
   merged and had its `check` scored since the last dream (bin/evolve watch,
   bin/lib/evolve_outcomes.py), what it said the change would do and what the
   ledgers counted before and after: worked, no-effect, hurt or no-data.
+- **What my mind did**: its broker calls with their outcomes,
+  the projects it finished or dropped, and what the playbooks and the
+  studio ran and why they did not act (bin/lib/mind_trail.py). Before this
+  a dream saw only the beat's intents and the ledgers' totals.
 - **The scoreboard and the lab** (bin/lib/scoreboard.py): the board, the
   open experiments scored in code, the lab's lessons and "true right now"
   (balances and followers, read just now). The night dream may also answer
@@ -58,6 +62,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import evolve_outcomes  # noqa: E402
+import mind_trail  # noqa: E402
 import reflect  # noqa: E402
 import rhythm  # noqa: E402
 import scoreboard  # noqa: E402
@@ -334,6 +339,9 @@ def dream(light: bool = False) -> Json:
     held, aliases = learnings(since)
     sections += held
     sections += evolve_outcomes.dream_section(hand.state_dir() / "evolve" / "archive.jsonl", since)
+    # What my mind, my playbooks and my studio did (bin/lib/mind_trail.py):
+    # its broker calls, its projects, their runs; never its journal, which is private.
+    sections += mind_trail.sections(since)
     # The scoreboard, the lab and what is true right now (bin/lib/scoreboard.py);
     # only the night carries out lab operations.
     sections += scoreboard.sections(score=True)
@@ -343,6 +351,10 @@ def dream(light: bool = False) -> Json:
     if not out.get("ok"):
         return out
     out.update(forget(out.pop("forgets", []), slot))
+    try:
+        mind_trail.remember_projects()
+    except OSError as exc:  # the next dream shows the same projects again
+        out["projects_error"] = str(exc)[:300]
     lab_ops = out.pop("lab_ops", [])
     if lab_ops:
         out["lab"] = run_lab(lab_ops)

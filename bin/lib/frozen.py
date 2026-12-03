@@ -36,18 +36,34 @@ from typing import Iterable, NamedTuple
 LIST_PATH = "evals/frozen.txt"
 
 #: The fence itself (docs/governance.md): the list, its checker, the test,
-#: the charter, CI and the keys. A change of Teeny's that touches a frozen
+#: the charter, CI and the keys, then what holds my mind's caps and what
+#: decides what merges. Every entry must be on the frozen list too. A change of Teeny's that touches a frozen
 #: path may still go to a person as a draft pull request (teeny pr's frozen
 #: route, bin/evolve's frozen route); one that touches any of these never
 #: leaves the box. Hard-coded here, not read from the list: the list is
 #: what these protect.
 FENCE = (
-    LIST_PATH,
+    "evals/",  # the list, and what judges me: the rubric, the ladder, the services
     "bin/lib/frozen.py",
     "DIRECTIVE.md",
     "docs/governance.md",
     ".github/",
     "secrets/",
+    # My mind's caps.
+    "bin/lib/broker.py",  # pull requests, updates, drafts, wakes, diary, fetches
+    "bin/lib/tick.py",  # MIND_CAPS, CAP_DEFAULTS, ROUTES
+    "bin/lib/cron_policy.py",  # how often a wake may fire, which the broker's ceiling comes from
+    "hands/lib/teeny_hands/hand.py",  # number() and flag(): every cap and switch is read and clamped here
+    "hands/lib/teeny_hands/build/diaryclone.py",  # the size and place of a diary commit
+    # What decides what is sent and what merges.
+    "hands/lib/teeny_hands/build/mindclone.py",  # teeny pr: its rules, sizes, and where this fence is applied
+    "hands/lib/teeny_hands/build/selfclone.py",  # which frozen.py and which repository those rules use
+    "hands/lib/teeny_hands/build/sitterclone.py",  # what the babysitter's agent may push
+    "hands/babysit",
+    "hands/lib/teeny_hands/babysit/",  # who it trusts, its audit, the merge and its caps
+    "bin/lib/evolve.py",  # the hard gate, and the teeny/eval status a generation merges on
+    "bin/lib/evals.py",  # the verdict behind that status
+    "bin/lib/autonomy.py",  # refuses a merge switch set above its level
 )
 
 #: The frozen things a self change most often reaches for, where each lives,

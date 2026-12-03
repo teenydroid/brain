@@ -51,7 +51,7 @@ class Scratch(unittest.TestCase):
         self.tmp.cleanup()
 
     def add(self, **more):
-        body = {"goal": "find the issue count", "start_url": "https://github.com/teenydroid", "done_when": "you know it",
+        body = {"goal": "find the issue count", "start_url": "https://github.com/tiny-terminal", "done_when": "you know it",
                 **more}
         return queue.add(body, source="operator")
 
@@ -82,7 +82,7 @@ class AddTest(Scratch):
         out = self.add(kind="research")
         self.assertEqual(out["status"], "pending")
         row = queue.listing()["tasks"][0]
-        self.assertEqual((row["kind"], row["source"], row["start_url"]), ("research", "operator", "https://github.com/teenydroid"))
+        self.assertEqual((row["kind"], row["source"], row["start_url"]), ("research", "operator", "https://github.com/tiny-terminal"))
 
     def test_subdomains_of_an_allowed_host_are_allowed(self):
         self.add(start_url="https://gist.github.com/x")
@@ -119,7 +119,7 @@ class AddTest(Scratch):
         stimuli.add("world", "idle", "hn-top:1", "Hacker News is open", payload={"stories": [{"url": link}]})
         self.assertEqual(queue.add(body, source="teeny")["status"], "pending")
         # A reviewed host needs no reputed source, and a person needs none.
-        queue.add({**body, "start_url": "https://github.com/teenydroid"}, source="teeny")
+        queue.add({**body, "start_url": "https://github.com/tiny-terminal"}, source="teeny")
         queue.add({**body, "start_url": "https://elsewhere.example.net/"}, source="operator")
 
     def test_a_reputed_link_counts_for_a_week(self):
@@ -479,6 +479,100 @@ class AccountsTest(Scratch):
     def test_the_report_shape_asks_for_the_account(self):
         self.assertIn('"account"', queue.REPORT_SHAPE)
         self.assertIn("never a password", queue.REPORT_SHAPE)
+
+
+class ResolveTest(Scratch):
+    """A needs_human task a person settled by hand (`hands/tasks resolve`):
+    its outcome is recorded and whoever queued it hears, once. 40 such tasks
+    sat needs_human on 2026-12-02 with no way to say so."""
+
+    def stopped(self, source="teeny", kind=None):
+        body = {"goal": "find the issue count", "start_url": "https://github.com/teenydroid", "done_when": "you know it"}
+        if kind:
+            body["kind"] = kind
+        if source == "reddit":
+            body.update(start_url="https://old.reddit.com/r/AI_Agents/hot/")
+        tid = queue.add(body, source=source)["task_id"] if source in ("operator", "reddit") else self._direct(source)
+        queue.next_task()
+        queue.done({"task_id": tid, "outcome": "needs_human", "notes": "the page asked for a card"})
+        return tid
+
+    def _direct(self, source):
+        conn = queue.db()
+        try:
+            cur = conn.execute("INSERT INTO browser_tasks (kind, goal, start_url, done_when, source, created_at)"
+                               " VALUES ('research', 'g', 'https://github.com/teenydroid', 'd', ?, ?)", (source, T0))
+            return int(cur.lastrowid)
+        finally:
+            conn.close()
+
+    def reports(self):
+        from teeny_hands import stimuli
+
+        conn = stimuli.db()
+        try:
+            rows = conn.execute("SELECT surface, kind, ref, text, payload FROM stimuli").fetchall()
+        finally:
+            conn.close()
+        return [{**dict(r), "payload": json.loads(r["payload"])} for r in rows]
+
+    def test_a_person_finishing_it_records_ok_and_tells_whoever_queued_it(self):
+        tid = self.stopped()
+        out = queue.resolve(tid, "I paid the invoice by hand", failed=False)
+        self.assertEqual(out["status"], "ok")
+        row = queue.listing("ok")["tasks"][0]
+        self.assertEqual((row["id"], row["resolved_by"]), (tid, "person"))
+        self.assertEqual(row["notes"], "the page asked for a card\n\nA person, by hand: I paid the invoice by hand")
+        [told] = self.reports()
+        self.assertEqual((told["surface"], told["kind"], told["ref"]), ("operator", "report", f"task:{tid}:resolved"))
+        self.assertEqual(told["payload"], {"task_id": tid, "status": "ok", "resolved_by": "person", "source": "teeny"})
+        self.assertIn(f"a person settled browser task {tid} (research, queued by teeny)", told["text"])
+
+    def test_a_person_who_could_not_either_records_failed(self):
+        tid = self.stopped()
+        self.assertEqual(queue.resolve(tid, "the site wants an ID", failed=True)["status"], "failed")
+        self.assertEqual(self.reports()[0]["payload"]["status"], "failed")
+
+    def test_only_a_task_that_waits_on_a_person_is_settled_and_only_once(self):
+        tid = self.stopped()
+        queue.resolve(tid, "done")
+        with self.assertRaises(hand.Refused) as caught:
+            queue.resolve(tid, "done again")
+        self.assertEqual(caught.exception.detail["rule"], "not_needs_human")
+        self.assertEqual(len(self.reports()), 1)
+        pending = self.add()["task_id"]
+        with self.assertRaises(hand.Refused):
+            queue.resolve(pending, "done")
+        with self.assertRaises(hand.Refused):
+            queue.resolve(999, "done")
+        with self.assertRaises(hand.HandError):
+            queue.resolve(tid, "   ")
+
+    def test_the_operator_who_queued_it_is_told_nothing(self):
+        tid = self.stopped(source="operator")
+        self.assertNotIn("stimulus", queue.resolve(tid, "signed up myself"))
+        self.assertEqual(self.reports(), [])
+
+    def test_a_reddit_task_closes_its_ledger_row_too(self):
+        calls = []
+        real = queue._reddit_settle
+        queue._reddit_settle = lambda *args: calls.append(args) or {"rows": 1}
+        self.addCleanup(setattr, queue, "_reddit_settle", real)
+        tid = self.stopped(source="reddit", kind="reddit_browse")
+        calls.clear()
+        out = queue.resolve(tid, "read it myself")
+        self.assertEqual(calls, [(tid, "ok", "read it myself", None)])
+        self.assertEqual(out["reddit"], {"rows": 1})
+
+    def test_the_verb_asks_for_by_person_and_a_note(self):
+        tid = self.stopped()
+        run = lambda *argv: subprocess.run([sys.executable, str(TASKS), *argv], capture_output=True, text=True,  # noqa: E731
+                                           input="")
+        self.assertNotEqual(run("resolve", str(tid), "--note", "done").returncode, 0)
+        self.assertNotEqual(run("resolve", str(tid), "--by-person").returncode, 0)
+        done = run("resolve", str(tid), "--by-person", "--note", "I did it")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)["status"], "ok")
 
 
 class CliTest(Scratch):

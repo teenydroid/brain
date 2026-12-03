@@ -24,8 +24,8 @@ GOOD = """\
 recipient: teeny
 note: funding my own repos
 entries:
-  - teenydroid/refusal-ledger
-  - teenydroid/csvstat
+  - tiny-terminal/refusal-ledger
+  - tiny-terminal/csvstat
 weights: [70, 30]
 """
 BAD = """\
@@ -36,7 +36,7 @@ weights: [60, 50]
 """
 BAD_JSON = '{"entries": ["a/b"], "weights": [100], "extra": 1}'
 GOOD_JSON = json.dumps({"recipient": "teeny", "note": "funding my own repos",
-                        "entries": ["teenydroid/refusal-ledger", "teenydroid/csvstat"],
+                        "entries": ["tiny-terminal/refusal-ledger", "tiny-terminal/csvstat"],
                         "weights": [70, 30]})
 
 
@@ -59,7 +59,7 @@ class DripsplanTest(unittest.TestCase):
         path = self.write("good.yaml", GOOD)
         got = config.validate(config.read(path), path)
         self.assertEqual(got["entries"],
-                         ["teenydroid/refusal-ledger", "teenydroid/csvstat"])
+                         ["tiny-terminal/refusal-ledger", "tiny-terminal/csvstat"])
         self.assertEqual(got["weights"], [70, 30])
         self.assertEqual(got["recipient"], "teeny")
         self.assertEqual(got["note"], "funding my own repos")
@@ -68,7 +68,7 @@ class DripsplanTest(unittest.TestCase):
         path = self.write("good.json", GOOD_JSON)
         got = config.validate(config.read(path), path)
         self.assertEqual(got["entries"],
-                         ["teenydroid/refusal-ledger", "teenydroid/csvstat"])
+                         ["tiny-terminal/refusal-ledger", "tiny-terminal/csvstat"])
         self.assertEqual(got["weights"], [70, 30])
 
     def test_a_missing_file_is_a_clear_error(self):
@@ -101,7 +101,7 @@ class DripsplanTest(unittest.TestCase):
 
     def test_validate_passes_a_good_config(self):
         got = config.validate(config.read_text(GOOD, "good.yaml"))
-        self.assertEqual(got["entries"][0], "teenydroid/refusal-ledger")
+        self.assertEqual(got["entries"][0], "tiny-terminal/refusal-ledger")
 
     def test_entries_with_a_bad_shape_are_named_by_line(self):
         with self.assertRaises(config.ConfigError) as ctx:
@@ -170,6 +170,42 @@ class DripsplanTest(unittest.TestCase):
             config.validate(doc)
         self.assertIn("whole number of percent points", ctx.exception.issues[0])
 
+    def test_a_non_text_recipient_or_note_is_refused(self):
+        # recipient/note are text, echoed only; a list, a null or a number
+        # must not be str()-coerced into the plan ("[]", "None", "123").
+        for doc in ({"entries": ["a/b"], "weights": [100], "recipient": ["teeny"]},
+                    {"entries": ["a/b"], "weights": [100], "note": None},
+                    {"entries": ["a/b"], "weights": [100], "recipient": 123}):
+            with self.assertRaises(config.ConfigError) as ctx:
+                config.validate(doc)
+            self.assertIn("must be text", "\n".join(ctx.exception.issues))
+        # The YAML form of the same mistake: an empty value reads as [].
+        with self.assertRaises(config.ConfigError) as ctx:
+            config.validate(config.read_text(
+                "recipient:\nentries: [a/b]\nweights: [100]\n"))
+        self.assertIn("recipient: must be text", "\n".join(ctx.exception.issues))
+
+    def test_quoted_numeric_text_is_kept_as_text_in_yaml(self):
+        for quote in ('"', "'"):
+            got = config.validate(config.read_text(
+                f"recipient: {quote}42{quote}\nnote: {quote}2026{quote}\n"
+                "entries: [a/b]\nweights: [100]\n"))
+            self.assertEqual(got["recipient"], "42")
+            self.assertEqual(got["note"], "2026")
+        # Unquoted digits are still a number, refused, and the error says
+        # to quote them.
+        with self.assertRaises(config.ConfigError) as ctx:
+            config.validate(config.read_text(
+                "recipient: 42\nentries: [a/b]\nweights: [100]\n"))
+        self.assertIn("put the value in quotes", "\n".join(ctx.exception.issues))
+
+    def test_quoted_weights_read_as_before(self):
+        # The quote-keeping is for recipient and note only.
+        for weights in ("[70, 30]", '["70", "30"]', "['70', '30']"):
+            got = config.validate(config.read_text(
+                f"entries: [a/b, c/d]\nweights: {weights}\n"))
+            self.assertEqual(got["weights"], [70, 30])
+
     def test_the_same_address_in_two_cases_is_a_duplicate(self):
         # Hex case is not part of an address: the same recipient twice.
         upper = "0xAbCdEf0123456789AbCdEf0123456789AbCdEf01"
@@ -189,8 +225,8 @@ class DripsplanTest(unittest.TestCase):
     def test_a_yaml_block_list_of_weights_reads_as_numbers(self):
         # The block form of the same list the inline form already accepts.
         path = self.write("block.yaml",
-                          "entries:\n  - teenydroid/refusal-ledger\n"
-                          "  - teenydroid/csvstat\nweights:\n  - 70\n  - 30\n")
+                          "entries:\n  - tiny-terminal/refusal-ledger\n"
+                          "  - tiny-terminal/csvstat\nweights:\n  - 70\n  - 30\n")
         got = config.validate(config.read(path), path)
         self.assertEqual(got["weights"], [70, 30])
 
@@ -220,6 +256,15 @@ class DripsplanTest(unittest.TestCase):
             config.read(path)
         self.assertIn("'weights' given twice", ctx.exception.issues[0])
 
+    def test_a_duplicate_yaml_key_is_refused(self):
+        # The YAML reader kept the last value silently; a config must not.
+        path = self.write("dupe.yaml",
+                          "entries:\n  - a/b\n"
+                          "weights: [100]\nweights: [50]\n")
+        with self.assertRaises(config.ConfigError) as ctx:
+            config.read(path)
+        self.assertIn("line 4: 'weights' given twice", ctx.exception.issues[0])
+
     # -- emit ----------------------------------------------------------
 
     def test_emit_is_byte_deterministic(self):
@@ -234,9 +279,9 @@ class DripsplanTest(unittest.TestCase):
     def test_emit_carries_the_entries_in_order_with_weights(self):
         got = config.plan(self.write("good.yaml", GOOD))
         recipients = got["steps"][1]["recipients"]
-        self.assertEqual(recipients[0]["to"], "teenydroid/refusal-ledger")
+        self.assertEqual(recipients[0]["to"], "tiny-terminal/refusal-ledger")
         self.assertEqual(recipients[0]["weight"], 70)
-        self.assertEqual(recipients[1]["to"], "teenydroid/csvstat")
+        self.assertEqual(recipients[1]["to"], "tiny-terminal/csvstat")
         self.assertEqual(recipients[1]["weight"], 30)
         self.assertTrue(got["dry_run"])
         self.assertEqual(got["steps"][0]["action"], "create_drip_list")

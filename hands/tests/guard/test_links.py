@@ -214,9 +214,9 @@ class OwnWorkAndNewsTest(unittest.TestCase):
 
     def test_allows_teenys_own_code_and_site(self):
         for url in [
-            "https://github.com/teenydroid",
-            "https://github.com/teenydroid/refusal-ledger",
-            "github.com/teenydroid/brain/pull/250",
+            "https://github.com/tiny-terminal",
+            "https://github.com/tiny-terminal/refusal-ledger",
+            "github.com/tiny-terminal/brain/pull/250",
             "https://teeny.enamakel.com",
             "https://teeny.enamakel.com/diary",
             "https://x402.teeny.enamakel.com/stats",
@@ -226,6 +226,13 @@ class OwnWorkAndNewsTest(unittest.TestCase):
             "teenydroid.github.io/rewards",
         ]:
             self.assertIs(verdict(url), ALLOWED, url)
+
+    def test_refuses_the_github_name_i_gave_up(self):
+        # Anyone may claim github.com/teenydroid now, so a link there is a stranger's.
+        for url in ["https://github.com/teenydroid", "https://github.com/teenydroid/brain", "github.com/teenydroid/brain/pull/250",
+                    "https://github.com/tiny-terminal-x/brain"]:
+            with self.subTest(url=url):
+                self.assertIsNot(verdict(url), ALLOWED)
 
     def test_allows_teenys_own_hugging_face_pages_and_nobody_elses(self):
         """2026-11-30: a post about the AI model I trained should link to it on
@@ -290,7 +297,7 @@ class OwnWorkAndNewsTest(unittest.TestCase):
             "https://evil.example/teenydroid.github.io/",
             "https://teenydroid.github.io@evil.example/",
             "https://notteenydroid.github.io/",
-            "https://evil.example/github.com/teenydroid",
+            "https://evil.example/github.com/tiny-terminal",
             "https://teeny.enamakel.com.evil.example/",
             "https://evilteeny.enamakel.com.example/",
             "https://notteeny.enamakel.com/",

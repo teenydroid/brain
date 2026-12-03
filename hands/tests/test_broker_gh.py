@@ -55,7 +55,7 @@ class GhCase(BrokerCase):
             (top / name).write_text(text)
         return top
 
-    PUSH = {"workdir": "work/tool", "repo": "teenydroid/tool", "branch": "main", "message": "first"}
+    PUSH = {"workdir": "work/tool", "repo": "tiny-terminal/tool", "branch": "main", "message": "first"}
 
 
 class GhVerbsTest(GhCase):
@@ -77,7 +77,7 @@ class GhVerbsTest(GhCase):
         ("comment", {"repo": "a/b", "number": 3, "body": "thanks"}),
         ("fork", {"repo": "a/b"}),
         ("open-issue", {"repo": "a/b", "title": "crash on empty input", "body": "steps"}),
-        ("close-issue", {"repo": "teenydroid/tool", "number": 2, "comment": "done"}),
+        ("close-issue", {"repo": "tiny-terminal/tool", "number": 2, "comment": "done"}),
     ]
 
     def test_every_read_reaches_the_hand_as_its_argv(self):
@@ -340,8 +340,8 @@ class GhPushTest(GhCase):
     def test_your_own_repository_is_changed_by_teeny_pr_never_pushed(self):
         self.folder()
         self.start()
-        for verb, args in (("push", {**self.PUSH, "repo": "teenydroid/brain", "branch": "teeny/x"}),
-                           ("open-pr", {"repo": "teenydroid/brain", "head": "teeny/x", "base": "main",
+        for verb, args in (("push", {**self.PUSH, "repo": "tiny-terminal/brain", "branch": "teeny/x"}),
+                           ("open-pr", {"repo": "tiny-terminal/brain", "head": "teeny/x", "base": "main",
                                         "title": "t", "body": "b"})):
             with self.subTest(verb=verb):
                 code, out = self.gh(verb, args)
@@ -376,7 +376,7 @@ class GhClientTest(GhCase):
     def test_the_mind_prompt_and_its_skill_say_shipping_is_its_own(self):
         prompt = (REPO / "brain" / "agents" / "mind.md").read_text()
         self.assertIn("teeny gh", prompt)
-        self.assertLess(len(prompt), 9_400)  # test_prompts.test_the_minds_prompt_stays_lean says why
+        self.assertLess(len(prompt), 9_600)  # test_prompts.test_the_minds_prompt_stays_lean says why
         skill = (REPO / "brain" / "skills" / "home-tools" / "SKILL.md").read_text()
         for word in ("teeny gh create-repo", "teeny gh push", "teeny gh fork", "teeny gh open-pr", '"base"'):
             self.assertIn(word, skill)

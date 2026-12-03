@@ -15,7 +15,7 @@ run = "hands/ladder fences"
 
 [[inputs]]
 name = "open"
-run = "hands/gh issues teenydroid/brain --label fence-proposal --max 10"
+run = "hands/gh issues tiny-terminal/brain --label fence-proposal --max 10"
 +++
 This turns **capability**: you ask for more freedom the only way you can, in the open, with evidence. You never send a change to a frozen path; the operator answers in the issue and lands it, or doesn't.
 

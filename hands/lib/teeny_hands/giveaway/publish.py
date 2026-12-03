@@ -1,4 +1,4 @@
-"""A round in the public diary (teenydroid/diary, `giveaways/`), in the shape
+"""A round in the public diary (tiny-terminal/diary, `giveaways/`), in the shape
 docs/drops-schema.md and web/src/lib/drops.ts fix: `giveaways/drop-<id>.json`
 for each round and `giveaways/index.json` listing them.
 
@@ -40,7 +40,7 @@ def iso(at: float | None) -> str | None:
 
 
 def own_handle() -> str:
-    return (hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid").lstrip("@").lower()
+    return hand.x_handle().lower()
 
 
 def public_status(status: str) -> str:

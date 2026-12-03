@@ -49,7 +49,7 @@ from typing import Any, Mapping, Sequence
 from .. import hand, peerfile
 from . import cache, mentions, open_db
 from . import posting_rules as rules
-from .client import XApi, XError, number_setting
+from .client import XApi, XError, XPaused, check_paused, number_setting
 from .model import Json, SearchOptions
 
 PEERS_FILE = "brain/x-peers.txt"
@@ -292,6 +292,10 @@ def read(max_age_hours: float = 8.0, per_peer: int = 2, skip_quoted: bool = Fals
             found += reads.search_posts(query, options)
         except XError as error:
             errors.append({"peers": chunk, "error": str(error)})
+            if isinstance(error, XPaused):
+                # X was not searched, so `reuse_hours` must not read an empty search back.
+                conn.execute("DELETE FROM x_peer_searches WHERE at = ?", (now,))
+                break
             if error.status == 429:
                 break
     wanted = {n.lower(): n for n in names}
@@ -395,7 +399,7 @@ def trending(max_age_hours: float = TREND_MAX_AGE_HOURS, stories: int = TREND_ST
         out["trend_unavailable"] = board["unavailable"]
     conn = _db()
     since = hand.now() - max_age_hours * 3600.0
-    own = (hand.setting("X_BOT_USERNAME", "teenydroid") or "teenydroid").lstrip("@").lower()
+    own = hand.x_handle().lower()
     _, quoted_handles = _quoted_recently(conn) if skip_quoted else (set(), set())
     found: list[Json] = []
     seen: set[str] = set()
@@ -583,6 +587,7 @@ def suggest(body: Any, x: XApi | None = None) -> Json:
     top_rank = max(range(len(candidates)), key=lambda i: (candidates[i]["relevance"], -i))
     top = candidates[top_rank]
     live = not hand.dry_run()
+    check_paused()  # before anything is kept or judged: the same suggestions may come again later
     conn = _db()
     with hand.lock("x-peer-suggest"):
         bar = (("editor", f"the studio's editor passed on it: {vetoed}; kept, not posted") if vetoed else None) \
@@ -614,7 +619,8 @@ def suggest(body: Any, x: XApi | None = None) -> Json:
             posted = publish.post(draft, x)
         except hand.Refused as refused:
             if live:
-                _settle(conn, ids[top_rank], "refused", refused.detail.get("rule") or "refused", refused.reason)
+                # X's own pause says nothing about the quote: it is only kept.
+                _settle(conn, ids[top_rank], "kept" if isinstance(refused, XPaused) else "refused", refused.detail.get("rule") or "refused", refused.reason)
             raise
         except Exception as exc:
             if live:

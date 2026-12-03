@@ -47,7 +47,7 @@ except ImportError:  # the guard hand is not installed: nothing is published
 
 #: Appended to every pull request Teeny opens on somebody else's project.
 DISCLOSURE = (
-    "—\nopened by Teeny, an AI agent (github.com/teenydroid), operated by @senamakel."
+    "—\nopened by Teeny, an AI agent (github.com/tiny-terminal), operated by @senamakel."
     " close it if it's not useful."
 )
 #: Pull requests and issues a UTC day on other people's projects, each (the
@@ -562,6 +562,26 @@ def close_issue(body: Any, gh: GitHubApi | None = None, *, judge: bool = True) -
     closed = gh.close_issue(owner, name, number)
     _record("close-issue", repo, False, number, url=closed.get("html_url"))
     return {"closed_issue": repo, "number": number, "html_url": closed.get("html_url")}
+
+
+def edit_issue(body: Any, gh: GitHubApi | None = None, *, judge: bool = True) -> Json:
+    """A new title or body (or both) on an issue of an own repository,
+    through the guard. In-process only (bin/lib/operator_digest.py edits its
+    one issue in place each day): no verb edits one. `judge=False` as in
+    `open_issue`."""
+    body = _body(body, ("repo", "number"), ("title", "body"))
+    owner, name, repo = _own_repo(body["repo"], "edits issues")
+    number = _number(body, "number")
+    given = {key: _string(body, key) for key in ("title", "body") if key in body}
+    if not given:
+        raise hand.HandError('an edit sets "title", "body" or both')
+    fields = guarded(given, "issue", {"repo": repo, "number": number}, judge)
+    if hand.dry_run():
+        return {"dry_run": True, "would_edit_issue": repo, "number": number, **fields}
+    gh = gh or GitHubApi.from_settings()
+    edited = gh.edit_issue(owner, name, number, fields)
+    _record("edit-issue", repo, False, number, fields=sorted(fields), url=edited.get("html_url"))
+    return {"edited_issue": repo, "number": number, "html_url": edited.get("html_url")}
 
 
 def edit_pr(body: Any, gh: GitHubApi | None = None) -> Json:

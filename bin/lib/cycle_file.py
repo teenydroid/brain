@@ -1,8 +1,8 @@
 """Stage 3 of my evolve cycle (bin/cycle; docs/evolve.md, "The cycle"): the
-synthesizer's plan becomes open issues on teenydroid/brain that anyone may
+synthesizer's plan becomes open issues on tiny-terminal/brain that anyone may
 pick up.
 
-teenydroid/brain is public, and the audit behind the plan read my private
+tiny-terminal/brain is public, and the audit behind the plan read my private
 state (people's messages, my wallet, my notes). So every item goes through
 `private()` before it is filed, and an item that fails is refused whole, never
 edited: a half-scrubbed issue reads as if it were complete. A refused item is
@@ -29,6 +29,9 @@ sys.path.insert(0, str(HERE.parents[1] / "hands" / "lib"))
 
 SIZES = ("S", "M", "L")
 MIN_ITEMS, MAX_ITEMS = 1, 5
+# Frozen items a cycle may file: only a person lands them, so more than this a day only
+# piles up (#781). brain/cycle/synthesize.md asks for the same; this holds it in code.
+MAX_FROZEN = 2
 LABELS = {
     "evolve:cycle": ("0e8a16", "Filed by my daily evolve cycle"),
     "evolve:frozen": ("b60205", "Needs a frozen path: a person lands it"),
@@ -41,7 +44,8 @@ LABELS = {
 CODE_HANDLES = {"property", "staticmethod", "classmethod", "dataclass", "abstractmethod", "cached_property",
                 "override", "overload", "wraps", "contextmanager", "lru_cache", "cache", "fixture", "mark",
                 "patch", "types", "param", "returns", "return", "see", "since", "deprecated"}
-OWN_HANDLES = {"teenydroid", "teeny", "tinyhumanai", "tinyhumansai", "tinyhumans"}
+# teenydroid is still my X handle, so the word stays; tiny-terminal is my GitHub login.
+OWN_HANDLES = {"teenydroid", "tiny-terminal", "teeny", "tinyhumanai", "tinyhumansai", "tinyhumans"}
 
 
 # --- the plan ------------------------------------------------------------------
@@ -87,7 +91,7 @@ _EVM = re.compile(r"\b0x[0-9a-fA-F]{40}\b")
 _BASE58 = re.compile(r"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b")
 _TOKEN = re.compile(r"\b(?:sk-[\w-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abpr]-[\w-]{10,}|"
                     r"AKIA[0-9A-Z]{16}|eyJ[\w-]{10,}\.[\w-]{10,})")
-_HANDLE = re.compile(r"(?<![\w.@/])@([A-Za-z0-9_]{2,30})\b")
+_HANDLE = re.compile(r"(?<![\w.@/])@((?i:tiny-terminal)(?![\w-])|[A-Za-z0-9_]{2,30})\b")
 _URL = re.compile(r"https?://[^\s)>\]\"'`]+")
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _WORDS = re.compile(r"[a-z0-9']+")
@@ -98,7 +102,7 @@ def _allowlist() -> tuple[str, ...]:
         from teeny_hands.guard.links import DEFAULT_LINK_ALLOWLIST
         return tuple(DEFAULT_LINK_ALLOWLIST)
     except Exception:  # noqa: BLE001 - without the guard, only my own repos
-        return ("github.com/teenydroid",)
+        return ("github.com/tiny-terminal",)
 
 
 def _url_allowed(url: str, allow: Iterable[str]) -> bool:
@@ -259,7 +263,7 @@ def render(item: Json, cycle: str, frozen: bool) -> str:
         "",
         "## Working on it",
         "- `python3 -m unittest discover -s hands/tests -t hands/tests` runs my Python tests; "
-        "`bin/test/<name>_test.sh` the scripts. [AGENTS.md](https://github.com/teenydroid/brain/blob/main/AGENTS.md) "
+        "`bin/test/<name>_test.sh` the scripts. [AGENTS.md](https://github.com/tiny-terminal/brain/blob/main/AGENTS.md) "
         "is the map of the repository.",
         "- Every fix comes with a regression test beside the existing ones.",
     ]
@@ -386,8 +390,19 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
     if not dry_run and (keep or scorecard):
         ensure_labels(gh, repo, [label_cycle])
         ensure_milestone(gh, repo, f"cycle-{cycle}")
+    # What an interrupted run filed is already open, so it keeps its place even
+    # if a check that reads newer records refuses its item now.
+    frozen_kept = sum(1 for r in (partial or {}).get("issues", []) if r.get("number") and r.get("frozen"))
+    # Every save carries every issue filed so far, also one refused now, so a
+    # run interrupted twice still knows what is open.
+    # By number: two issues may share a title.
+    filed = {r["number"]: r for r in (partial or {}).get("issues", []) if r.get("number")}
     for item in keep:
         frozen = bool(item.get("frozen")) or touches_frozen(item["files"], root)
+        if frozen and item["title"] not in adopted and frozen_kept >= MAX_FROZEN:
+            problems.append(f"a frozen item past the first {MAX_FROZEN} was not filed: {item['title']}")
+            continue
+        frozen_kept += int(frozen and item["title"] not in adopted)
         labels = ["evolve:cycle", label_cycle, "help wanted"]
         if frozen:
             labels.append("evolve:frozen")
@@ -402,8 +417,9 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
             record = adopted[item["title"]]
         else:
             record["number"] = create_issue(gh, repo, item["title"], body, labels, f"cycle-{cycle}")
+            filed[record["number"]] = record
             if save:
-                save({"issues": [*out["issues"], record]})
+                save({"issues": list(filed.values())})
         out["issues"].append(record)
     if keep or scorecard:
         body = tracking_body(cycle, [i for i in out["issues"] if i.get("number")] if not dry_run
@@ -417,7 +433,7 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
                 n = create_issue(gh, repo, f"Evolve cycle {cycle}", body, ["evolve:tracking", label_cycle],
                                  f"cycle-{cycle}")
                 if save:
-                    save({"issues": out["issues"], "tracking": n})
+                    save({"issues": list(filed.values()), "tracking": n})
             out["tracking"] = n
             try:
                 gh(["issue", "pin", str(n), "--repo", repo])
