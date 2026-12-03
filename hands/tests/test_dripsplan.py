@@ -204,6 +204,23 @@ class DripsplanTest(unittest.TestCase):
                 config.validate({"entries": [entry], "weights": [100]})
             self.assertIn("not a repo slug", "\n".join(ctx.exception.issues))
 
+    def test_slugs_outside_githubs_ascii_and_length_rules_are_refused(self):
+        too_long_owner = "a" * 40 + "/repo"
+        too_long_repo = "owner/" + "r" * 101
+        for entry in ("owner/répo", "owner/\u0663", "owner/repo.git",
+                      too_long_owner, too_long_repo):
+            with self.assertRaises(config.ConfigError, msg=repr(entry)) as ctx:
+                config.validate({"entries": [entry], "weights": [100]})
+            self.assertIn("not a repo slug", "\n".join(ctx.exception.issues))
+
+    def test_a_trailing_newline_is_not_part_of_a_slug(self):
+        self.assertIsNone(config._SLUG.match("owner/repo\n"))
+
+    def test_real_slugs_still_pass(self):
+        for entry in ("owner/.github", "a/b", "a-b/c.d_e", "A/B", "a--b/c",
+                      "a" * 39 + "/r", "a/" + "r" * 100, "a/x.git.txt"):
+            config.validate({"entries": [entry], "weights": [100]})
+
     def test_entries_over_200_are_refused(self):
         doc = {"entries": [f"o{i}/r{i}" for i in range(201)],
                "weights": [1] * 200}
