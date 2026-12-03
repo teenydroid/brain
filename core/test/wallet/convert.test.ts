@@ -391,3 +391,85 @@ describe("review fixes: what a quote is bound to", () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+describe("a provider's transaction is checked against the confirmed amount before it is signed", () => {
+  const DLN = "0xef4fb24ad0916217251f553c0596f8edc630eb66";
+  const ROUTER = "0x663dc15d3c1ac63ff12e45ab68fea3f0a883c251";
+  const FEE = "200000000000000"; // deBridge's flat fee, in wei, as its answer states it
+
+  async function bridge(h: Harness, answer: Record<string, unknown>, over: Record<string, unknown> = {}): Promise<{ quoteId: string }> {
+    const me = await own(h, "evm");
+    h.net.onHttp((u) => u.includes("dln.debridge.finance"), () => json(answer));
+    return (await h.call("web3_bridge_quote", {
+      srcChainId: "8453",
+      srcChainTokenIn: BASE_USDC,
+      srcChainTokenInAmount: "1000000",
+      dstChainId: "42161",
+      dstChainTokenOut: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+      dstChainTokenOutAmount: "debridge:auto",
+      dstChainTokenOutRecipient: me,
+      srcChainOrderAuthorityAddress: me,
+      dstChainOrderAuthorityAddress: me,
+      ...over,
+    })) as { quoteId: string };
+  }
+
+  it("refuses a token-input swap whose transaction sends native value", async () => {
+    const h = makeHarness();
+    await setupWallet(h);
+    const { sent } = mockEvm(h.net);
+    const me = await own(h, "evm");
+    h.net.onHttp((u) => u.includes("dln.debridge.finance"), () => json({ tx: { to: ROUTER, data: "0x12", value: "1000000000000000" } }));
+    const q = (await h.call("web3_swap_quote", { chainId: "8453", tokenIn: BASE_USDC, tokenInAmount: "1000000", tokenOut: ZERO, tokenOutRecipient: me, senderAddress: me })) as { quoteId: string };
+    await expect(h.call("web3_swap_execute", { quoteId: q.quoteId, confirmed: true })).rejects.toThrow(/more native value than the confirmed amount/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses a native-input bridge whose transaction sends less than the confirmed amount", async () => {
+    const h = makeHarness();
+    await setupWallet(h);
+    const { sent } = mockEvm(h.net);
+    const q = await bridge(h, { tx: { to: DLN, data: "0x12", value: "1" } }, { srcChainTokenIn: ZERO, srcChainTokenInAmount: "5000000000000000" });
+    await expect(h.call("web3_bridge_execute", { quoteId: q.quoteId, confirmed: true })).rejects.toThrow(/less native value than the confirmed amount/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses a transaction to a contract that is neither LI.FI's diamond nor deBridge's", async () => {
+    const h = makeHarness();
+    await setupWallet(h);
+    const { sent } = mockEvm(h.net);
+    const q = await bridge(h, { tx: { to: "0x1111111111111111111111111111111111111111", data: "0x12", value: "0" } });
+    await expect(h.call("web3_bridge_execute", { quoteId: q.quoteId, confirmed: true })).rejects.toThrow(/does not go to a contract/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses a bridge whose native value is more than the flat fee the provider stated", async () => {
+    const h = makeHarness();
+    await setupWallet(h);
+    const { sent } = mockEvm(h.net);
+    const q = await bridge(h, { tx: { to: DLN, data: "0x12", value: "300000000000000" }, fixFee: FEE });
+    await expect(h.call("web3_bridge_execute", { quoteId: q.quoteId, confirmed: true })).rejects.toThrow(/more native value than the confirmed amount/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("signs a token-input bridge that sends exactly the flat fee the provider stated", async () => {
+    const h = makeHarness();
+    await setupWallet(h);
+    const { sent } = mockEvm(h.net);
+    const q = await bridge(h, { tx: { to: DLN, data: "0x12", value: FEE }, fixFee: FEE });
+    await h.call("web3_bridge_execute", { quoteId: q.quoteId, confirmed: true });
+    expect(sent).toHaveLength(1);
+    expect(parseEvm(sent[0]!).value).toBe(BigInt(FEE));
+  });
+
+  it("signs a native-input bridge that sends the confirmed amount plus the stated flat fee", async () => {
+    const h = makeHarness();
+    await setupWallet(h);
+    const { sent } = mockEvm(h.net);
+    const amount = 5_000_000_000_000_000n;
+    const q = await bridge(h, { tx: { to: DLN, data: "0x12", value: (amount + BigInt(FEE)).toString() }, fixFee: FEE }, { srcChainTokenIn: ZERO, srcChainTokenInAmount: amount.toString() });
+    await h.call("web3_bridge_execute", { quoteId: q.quoteId, confirmed: true });
+    expect(sent).toHaveLength(1);
+    expect(parseEvm(sent[0]!).value).toBe(amount + BigInt(FEE));
+  });
+});
