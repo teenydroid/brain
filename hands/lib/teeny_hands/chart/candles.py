@@ -66,11 +66,16 @@ def fetch(coin: str, days: int) -> dict[str, Any]:
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in row)
         ):
             raise hand.HandError("chart: bad candle row from the endpoint")
-        ts, open_, high, low, close = (float(v) for v in row)
+        try:
+            ts, open_, high, low, close = (float(v) for v in row)
+        except OverflowError as exc:
+            raise hand.HandError("chart: a number too large to read from the endpoint") from exc
         if not all(math.isfinite(v) for v in (ts, open_, high, low, close)):
             raise hand.HandError("chart: non-finite candle from the endpoint")
         if ts <= 0:
             raise hand.HandError("chart: non-positive candle timestamp from the endpoint")
+        if ts > 2**63 - 1:
+            raise hand.HandError("chart: candle timestamp too large to store from the endpoint")
         if min(open_, high, low, close) < 0:
             raise hand.HandError("chart: negative candle price from the endpoint")
         if not (low <= high and low <= min(open_, close) <= max(open_, close) <= high):
