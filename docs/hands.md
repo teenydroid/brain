@@ -74,6 +74,15 @@ run with `DRY_RUN=1` forced, fixed flags and `--` before any value:
   is the next beat's `hand · outcome`.
 - Paid reads (X, x402) are not lookups.
 
+`run_tool` (`bin/lib/tool_queue.py`) queues one of my own home tools for
+the pinned `tool-queue` job (`bin/box --queue --detach`, two minutes after
+each beat), which runs it read-only: the broker's read-only token, which may
+only `fetch`, `call` with GET, and read `pulse`, `goals` and `dispatches`.
+Its last 16 KiB come back, screened, as a `tool · result` (to the mind:
+`notes/inbox/tool-<name>-<id>.md`), and its outcome is `done`, `failed` or
+`timeout`. Which tools may be asked for, with what words and how often, is
+each tool's `config.json` ([`home/README.md`](../home/README.md)).
+
 ## `x`: the only holder of the X keys
 
 | Verb | | Does |
@@ -1798,6 +1807,9 @@ Every surface writes what happened here, and `bin/tick` drains it into the
 - `goals check`: `self · goal` when a goal is solved or fails;
 - `bin/tick`: what a hand did with the last answer (`hand · outcome`), and
   Teeny's own follow-ups as they come due;
+- `bin/box --queue` (the pinned `tool-queue` job): what one of Teeny's own
+  tools printed for a `run_tool` the beat asked for (`tool · result`, taken
+  first like `hand`; see "Lookups" at the top);
 - `gh ingest` (`bin/gh-inbound`): `gh · issue`, `pr`, `comment`, `review`,
   `mention` and `star` (see `gh`);
 - `bin/health`: `health · alarm` when the model has failed two checks in a

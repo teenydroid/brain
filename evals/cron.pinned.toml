@@ -79,6 +79,15 @@ command = "bin/x-dms"
 schedule = "2-59/5 * * * *"
 command = "bin/tick --detach"
 
+# The tools my beat or my mind queued with run_tool (bin/lib/tool_queue.py):
+# each runs read-only in the box (bin/box: no key, the broker's read-only
+# token), and what it printed comes back to whoever asked, screened. Two
+# minutes after each beat, so a run asked for in one beat is read in the
+# next. --detach: a run may take 240 s. Quiet while BOX is off.
+[jobs.tool-queue]
+schedule = "4-59/5 * * * *"
+command = "bin/box --queue --detach"
+
 # Teeny's public receipts (bin/receipts): every action a hand recorded as done
 # since the last run, appended to the hash-chained ledger in tiny-terminal/diary
 # as checkable references and salted commitments (no logs, no text). Half an

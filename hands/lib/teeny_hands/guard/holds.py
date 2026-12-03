@@ -85,8 +85,8 @@ SURFACES = (
     # A RentAHuman bounty Teeny posts, a message to the person it hired, and
     # what applicants and workers say back (hands/rent).
     "rentahuman",
-    # What a lookup brought back for its beat or its mind (bin/lib/lookups.py).
-    # Inbound only.
+    # What a lookup or one of Teeny's own tools brought back for its beat or
+    # its mind (bin/lib/lookups.py, bin/lib/tool_queue.py). Inbound only.
     "tool",
 )
 
