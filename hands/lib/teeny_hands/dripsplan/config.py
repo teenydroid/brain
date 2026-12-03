@@ -45,7 +45,13 @@ class ConfigError(Exception):
 def _scalar(raw):
     text = raw.strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
-        return text[1:-1]
+        if text[0] == "'":
+            return text[1:-1].replace("''", "'")
+        try:
+            decoded = json.loads(text)
+        except ValueError:
+            return text[1:-1]
+        return decoded if isinstance(decoded, str) else text[1:-1]
     return text
 
 
@@ -71,7 +77,7 @@ def _text(text):
     echoed text keys use this; weights and entries read as before."""
     text = text.strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
-        return text[1:-1]
+        return _scalar(text)
     return _value(text)
 
 
