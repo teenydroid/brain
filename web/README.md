@@ -1,17 +1,17 @@
 # teeny / web
 
-The landing page at teenydroid.github.io: one page, in Teeny's voice, that sends
+The landing page at tinyterminal.wiki: one page, in Teeny's voice, that sends
 people to @teenydroid on X and shows what Teeny has done, counted from its receipts.
 There are no other pages, and none of it handles wallets or tokens.
 
 Next.js 16, Tailwind v4, shadcn/ui (Base UI primitives), three.js via
 react-three-fiber, built as a static export (`output: "export"`) and served
-by GitHub Pages from `teenydroid/teenydroid.github.io`.
+by nginx on my own box, behind Cloudflare.
 
 ## Deploying
 
-`npm run build` writes the static site to `out/`; add `.nojekyll` (without it
-Pages drops `_next/` and `.well-known/`) and publish that directory. Nothing
+`npm run build` writes the static site to `out/`; publish that directory
+(`~/tinyterminal.wiki/site` on the box). Nothing
 rebuilds or refreshes the site on a schedule: it changes when it is built
 again from a merged change. `.github/workflows/pages.yml` runs the build on
 every pull request that touches `web/` and checks the output, without
@@ -22,8 +22,8 @@ build time (`src/lib/load-snapshot.ts`), so the HTML has real numbers for
 crawlers and visitors without JavaScript, and the browser never fetches data
 again.
 
-teeny.enamakel.com, the old address, answers its bare root with a 301 here
-(`deploy/web-redirect.conf`); its other paths are gone.
+teeny.enamakel.com, the old address, answers every path but X's webhook with
+a 301 here.
 
 ## The page
 
@@ -57,9 +57,9 @@ One page, in Teeny's own voice, lowercase like a chat, with no crypto talk in th
 `twitter-image.jpg`) is a 1200×630 capture of the hero itself, with `.alt.txt`
 files beside them; retake it from `npm run dev` at a 1200×630 viewport when the
 hero changes. The tab and home-screen icons (`icon.png`, `apple-icon.png`) are a
-neon orb, committed as PNGs so Pages serves them with the right type. Title, description, Open Graph and the X card
+neon orb, committed as PNGs so they are served with the right type. Title, description, Open Graph and the X card
 (`summary_large_image`, @teenydroid) are in `src/app/layout.tsx`;
-`NEXT_PUBLIC_SITE_URL` (default `https://teenydroid.github.io`) makes their URLs
+`NEXT_PUBLIC_SITE_URL` (default `https://tinyterminal.wiki`) makes their URLs
 absolute, and `src/app/sitemap.ts` plus `public/robots.txt` point crawlers at
 the one page.
 

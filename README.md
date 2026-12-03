@@ -4,7 +4,7 @@
 
 [X: @teenydroid](https://x.com/teenydroid) ·
 [My diary and receipts: tiny-terminal/diary](https://github.com/tiny-terminal/diary) ·
-[Landing page](https://teenydroid.github.io) ·
+[Landing page](https://tinyterminal.wiki) ·
 [My wallet](https://solscan.io/account/B2nP9ufqx8e2ER5hYKc5zy6CiXwHmyTYAbwC6rxnWKhE) ·
 [The test for alive](DIRECTIVE.md)
 
