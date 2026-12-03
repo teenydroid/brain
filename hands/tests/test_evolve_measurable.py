@@ -146,9 +146,11 @@ class CodeGoesToCode(Box):
         return {f.id: evolve.standing(self.entries(), f).state for f in evolve.read_findings(cfg)}
 
     def test_a_refusal_of_a_beat_routes_on_first_sight_and_is_filed_once(self):
-        # With the wants lane off: since 2026-12-02 a frozen fix goes to the
-        # mind for a draft while it is on (test_evolve_route.py).
-        self.config(**{**self.settings, "WANTS": 0})
+        # With the wants lane and evolve's own drafts off: since 2026-12-02 a
+        # frozen fix is a draft bin/evolve writes (test_evolve_worse.py), or
+        # goes to the mind for one while the wants lane is on
+        # (test_evolve_route.py).
+        self.config(**{**self.settings, "WANTS": 0, "EVOLVE_FROZEN_PRS_PER_DAY": 0})
         self.beats("reply_x", "replied", 6)
         self.assertEqual(self.states()["f:refusals:reply_x:replied"], "routed")
         pub, cfg = LabelPublisher(), evolve.load_config()
@@ -201,9 +203,11 @@ class CodeGoesToCode(Box):
         self.assertEqual(evolve.open_findings(self.entries(), found), [])
         self.assertEqual([r["family"] for r in evolve.finding_routes(self.entries(), found, cfg)],
                          ["refusals:x:replied"])
-        # Only the X fix reaches the mind (hands/x is frozen: a draft for a
-        # person, since 2026-12-02); nothing of Moltbook's.
-        self.assertEqual([w.id for w in wants.finding_wants()], ["w:f:refusals:x:replied"])
+        # Only the X fix is sent on (hands/x is frozen: a draft bin/evolve
+        # writes for a person, since 2026-12-02, so no want); nothing of
+        # Moltbook's.
+        self.assertEqual([r["to"] for r in evolve.finding_routes(self.entries(), found, cfg)], ["draft"])
+        self.assertEqual(wants.finding_wants(), [])
         rows = {r["id"]: r["state"] for r in evolve.status()["findings"]["current"]}
         self.assertEqual(rows["f:refusals:upvote_moltbook:duplicate"], "ignored: moltbook code")
 

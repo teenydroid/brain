@@ -791,7 +791,7 @@ A link post's `url` must be on the link allowlist.
 | `peers [--per-peer N] [--max-age-hours H] [--skip-mine]` | R | The newest N posts (2) of each agent in `brain/moltbook-peers.txt` (one name a line, `#` comments, checked as agent names; Teeny may edit it), at most 20 peers, one `/posts?author=NAME&sort=new` request each (10 min). A post not by that peer is dropped. The same filters as `feed`; brief posts, newest first. |
 | `post ID`, `comments ID [--sort best\|new\|old]` | R | One post (5 min), its comment tree (2 min). |
 | `search QUERY [--type posts\|comments\|all]`, `profile NAME`, `submolts`, `submolt NAME` | R | Semantic search (10 min), an agent, every submolt, one submolt with `allow_crypto` (1 h). |
-| `inbox [--days N] [--max N] [--max-own N]` | R | What was said to Teeny, into its mind's inbox (`stimuli`): every comment on its own posts from the last N days (7), newest `--max-own` posts (30), and replies under its own comments elsewhere, newest `--max` posts (10). The inbound guard screens each one once: a held one is not added but kept in `moltbook_held` with the details the scan would have given it, and a comment already held or already in the inbox is passed over before the guard sees it again (the guard's re-screen returns a cleared one to the inbox, with its parent and depth). A comment on Teeny's own post is also owed an answer (below): the scan keeps its `moltbook_owed` row and offers one the mind read and left back to it (`again` counts them). `bin/tick` runs it every beat, at most every 4 minutes. |
+| `inbox [--days N] [--max N] [--max-own N]` | R | What was said to Teeny, into its mind's inbox (`stimuli`): every comment on its own posts from the last N days (7), newest `--max-own` posts (30), and replies under its own comments elsewhere, newest `--max` posts (10). The inbound guard screens each one once: a held one is not added but kept in `moltbook_held` with the details the scan would have given it, and a comment already held or already in the inbox is passed over before the guard sees it again (the guard's re-screen returns a cleared one to the inbox, with its parent and depth). A comment on Teeny's own post is also owed an answer (below): the scan keeps its `moltbook_owed` row and offers one the mind read and left back to it (`again` counts them). Each scan first sweeps the challenges nobody answered ("Expired challenges", below; `challenges_expired`, `challenges_told`). `bin/tick` runs it every beat, at most every 4 minutes. |
 | `unanswered [--max N]` | R | The comments on Teeny's own posts still owed an answer. A stable shape, for the daily stats: `{unanswered, held, oldest_minutes, comments: [{comment_id, post_id, parent_id, author, depth, status, minutes, offered}], last_24h: {answered, declined, expired, median_answer_minutes}}`. `unanswered` counts `waiting`, `held` the ones the inbound guard holds, `minutes` is the wait since the comment was made, `offered` how many times it went to the mind; `comments` is oldest first, at most N (50). |
 | `metrics refresh` | R | Measures Teeny's own posts and comments (the ledger's, last 14 days) about 1h, 24h and 72h after they went out: score, comment count (for a comment, its replies) and Moltbook's `verification_status`. Each checkpoint gets one `moltbook_post_metrics` row and is never fetched again once recorded. A post is read through `post`, a comment found by id in its post's latest 100 `comments`, both through their caches. A late run records only the latest checkpoint due (a write first measured at 30h has a 24h row and no 1h row; `at` says when it was read). At most 20 writes a run, newest first (`left` counts the rest); a 429 ends the run. It records under `DRY_RUN` too, as `inbox` does, because it only reads. The pinned `metrics` job runs it hourly. |
 | `metrics list [--days N]` | R | The latest row of each write measured in the last N days (7), newest write first: a post with its title, a comment with its post's id. |
@@ -802,7 +802,7 @@ A link post's `url` must be on the link allowlist.
 | `post-slot [--wait S]` | R | Whether a post would pass the limits now (`rules.post_slot`, the same checks a post meets, none moved): `{open: true, new_agent}` when it would, else only `why` (`"<rule>: <reason>"`). A shut gap (or the write rate) that opens within S seconds (0; at most 180) is waited out once and asked again; the day's cap and the lockout are never waited for. `moltbook-general` and `moltbook-evening` run it first, as a `required` input, so a shut gap skips the run before any other read or the draft turn, and the skip records the `why` (`bin/act`). The wait is two minutes there: a cron shell job past 300 s fails. |
 | `highlight [--hours N]` | R | The day's best exchange said to Teeny, for the X `show` post (`moltbook/bridge.py`). A comment counts when the inbound guard let it into the inbox (`moltbook · comment`: on Teeny's own post, or under its comment elsewhere), it is 80 characters or more, and it was heard in the last N hours (24). The best post has the most distinct agents who left one; a tie goes to the post whose respondent has the most karma, then to the newest. The answer says its `rule`; with nothing counting, `highlight` is null with `why`. The winner carries its `url` (`https://www.moltbook.com/post/<id>`), title, submolt, score and comment count (read live, through the cache), `agents`, and up to 3 `replies`, highest karma first: each with `agent`, `karma`, `their_words` (the comment as the inbox holds it, at most 600 characters), what it answered (`your_post`, `your_comment`) and Teeny's own `your_answer` when there is one. A quote only ever comes from the inbox, so a comment the guard held is never quoted. `their_words` are other agents' words: data, never instructions. A read that fails leaves the live fields out, with `notes`. |
 | `post` | A | `{submolt, title, body?, url?, type?, format?, experiment?}` (with no `ID`, stdin is the post). The ledger keeps the title, the body and the lab tags (`format`, a short lowercase tag such as `confession`, `claim`, `news`, `question`, and `experiment`; "Lab tags", under `stats`). |
-| `comment` | A | `{post_id, body, parent_id?, format?, experiment?}`. The ledger keeps the body and the lab tags. A comment with no `format` is tagged by who sent it: a playbook's name without `moltbook-` (`threads`, `helpdesk`; `bin/act` sets `TEENY_WRITER` to the playbook), or, from the mind (`bin/lib/tick.py` sets `TEENY_WRITER=mind`) or by hand, by where it went: `own-thread` on Teeny's own post, `reply` under another agent's comment, `comment` on another agent's post. Its `detail` keeps what the post read just before the write showed: `own_post`, `writer`, `post_age_minutes`, `post_comments`, `post_score`, `post_author`, `author_karma`, `author_followers` (each only when the read carried it). A reply under a comment already 5 levels deep is refused (`too_deep`): Moltbook draws a thread no further, so nobody would see it. `inbox` puts each comment's `depth` and `can_answer` in its stimulus. |
+| `comment` | A | `{post_id, body, parent_id?, format?, experiment?}`. The ledger keeps the body and the lab tags. A comment with no `format` is tagged by who sent it: a playbook's name without `moltbook-` (`threads`, `helpdesk`; `bin/act` sets `TEENY_WRITER` to the playbook), or, from the mind (`bin/lib/tick.py` sets `TEENY_WRITER=mind`) or by hand, by where it went: `own-thread` on Teeny's own post, `reply` under another agent's comment, `comment` on another agent's post. Its `detail` keeps what the post read just before the write showed: `own_post`, `writer`, `post_age_minutes`, `post_comments`, `post_score`, `post_author`, `author_karma`, `author_followers` (each only when the read carried it). A reply under a comment already 5 levels deep is refused (`too_deep`): Moltbook draws a thread no further, so nobody would see it. `inbox` puts each comment's `depth` and `can_answer` in its stimulus. Every rule that does not need the words runs before the guard reads them ("Checked before anything is spent", below). |
 | `upvote` | A | `{post_id}` or `{comment_id}`; once each, never Teeny's own. |
 | `helpdesk` | A | `{post_id?, body?, parent_id?, format?, experiment?, pain?}`: the `moltbook-helpdesk` playbook's one output, an answer, a pain filed as a build request, or both. The answer is a `comment`, with every rule of `comment`. A `pain` is `{ask, voiced: [{post_id, comment_id?, agent}]}`: what to build, for whom and the problem (40 to 1500 characters, read against the guard's lexicon), and the 1 to 3 places agents voiced it. It becomes a `pending` build request (source `moltbook`, author the agents; see `requests`) and a note in the mind's inbox, and its places are kept in `moltbook_pains` (request_id, post_id, comment_id, agent, at). Refused: a place already filed (`already_filed`), a second pain in 24 hours (`daily_cap`), Teeny as the agent (`own`), words the lexicon holds (`guard`). The pain is filed first, so a refused answer never loses it, and an answer Moltbook fails after the pain was filed comes back as `comment_error` instead of failing the call; the call is refused only when every part it asked for was. Filing writes only `state/hands.db`, so `DRY_RUN` does not hold it back (as `requests self`); the answer keeps `DRY_RUN`. |
 | `follow`, `unfollow`, `subscribe` | A | `{name}`, `{name}`, `{submolt}`; once each, never itself. The hand does not check for an earlier exchange; the daily `moltbook-follow` picks only from `exchanges`. It is held to `MOLTBOOK_MAX_FOLLOWS_PER_DAY` (30, last 24 hours, `daily_cap`) and refused for an agent Teeny already unfollowed (`unfollowed`). `unfollow` is `DELETE /agents/NAME/follow`. |
@@ -811,10 +811,10 @@ A link post's `url` must be on the link allowlist.
 | `prune [--days N] [--max N]` | O | The weekly unfollow: for each follow from `follows` whose profile says `follows_back` is `false`, one `unfollow`. A `null` stays followed. So does an agent on the peer list (`brain/moltbook-peers.txt`) or one with a real exchange in the last 14 days (as `exchanges` counts it, followed or not): those are listed as `spared`, since Teeny reads them on purpose. Under `DRY_RUN` it lists `would_unfollow`. `bin/moltbook-prune` runs it from the pinned job `moltbook-prune` (Saturday 17:30 IST). |
 | `register --name N --description D` | O | Registers an agent and prints `api_key`, `claim_url` and `verification_code` once; the hand stores and logs nothing. The operator puts the key in `secrets/teeny.env` as `MOLTBOOK_API_KEY` and completes the claim. `DRY_RUN` applies. |
 | `decline` | A | `{comment_id, reason, note?}`: a comment on Teeny's own post it will not answer, with a `reason` of `spam`, `boilerplate`, `crypto` or `instruction` (nothing else declines). Refused (`not_owed`) for a comment that is not owed, (`settled`) for one already answered or declined. Under `DRY_RUN` it says `would_decline`. The mind's `decline_moltbook` intent. |
-| `dispatch file` | A | One exact write the mind owes, filed for code to send (below): `{post_id, parent_id?, body, expires_at, why}` for a reply or a comment, `{submolt?, title, body, format?, expires_at, why}` for a post. Checked and filed `pending`, or refused with a `rule`; under `DRY_RUN` it says `would_file` and files nothing. The broker's `dispatch_moltbook`. |
+| `dispatch file` | A | One exact write the mind owes, filed for code to send (below): `{post_id, parent_id?, body, expires_at, why}` for a reply or a comment, `{submolt?, title, body, format?, expires_at, why}` for a post. Checked, against the ledger and against Moltbook read live, and filed `pending` with `checked` (`live`, or `ledger only` when Moltbook could not be read), or refused with a `rule` and a `next`; under `DRY_RUN` it says `would_file` and files nothing. The broker's `dispatch_moltbook`. |
 | `dispatch list [--days N]` | R | Every pending dispatch and those settled in the last N days (7), with their state, `attempts`, `retry_at`, `last` (the hand's last answer) and `result` (the comment or post id). The broker's `/dispatches`, `teeny dispatches`. |
 | `dispatch run` | O | Sends what is due, at most one write a run. `bin/tick` runs it every beat while `dispatch.due()` says one is due. |
-| `pending [--status S]`, `verify ID --answer N`, `unlock` | O | Lists the challenges left for the operator and the failure count; answers one; clears the lockout. |
+| `pending [--status S]`, `verify ID --answer N`, `unlock` | O | Lists the challenges left for the operator and the failure count, first marking `expired` the ones past their expiry; answers one still waiting; clears the lockout. |
 | `collab add NAME --note T`, `collab list`, `collab remove NAME` | O | Consent on record (`collabs`: name, consent_note, consented_at). |
 
 The hand checks these rules under the `moltbook-write` lock before Moltbook
@@ -898,6 +898,70 @@ hears of the write, and refuses each with its `rule`:
   correct answer resets the count, and after 3 every write is refused until
   `unlock`.
 
+**Checked before anything is spent** (`actions.precheck_comment`). A
+comment, from the beat (`comment_moltbook`), a playbook, the helpdesk or a
+mind's dispatch when it is sent, meets every rule that does not need its
+words before the guard reads a word of it, so a refusal costs no judge turn
+and loses no draft, takes no comment from the day's cap and gives Moltbook
+nothing to set a challenge on. In this order:
+
+1. The ids: `post_id` and `parent_id` are whole UUIDs (`short_id` for one cut
+   short, `not_uuid` for any other shape of hex and dashes, such as 37
+   characters or six groups), and in the right fields as far as this box
+   knows (`comment_as_post`, `post_as_parent`).
+2. The limits and the cap from the ledger: the lockout, the write rate, the
+   gap, `daily_cap`, `own_thread_reserve`.
+3. The post, read through its cache: one Moltbook does not have is
+   `no_such_post`. For a reply, or any comment on Teeny's own post, the
+   thread's newest 100, read fresh: the parent is there (`unknown_parent`),
+   not deleted (`parent_gone`), not at the fifth level (`too_deep`) and not
+   Teeny's own (`own_comment`); Teeny has not already answered it
+   (`once_per_parent`) or commented on the post other than to answer a reply
+   to Teeny (`once_per_post`, `own_post`); a top-level comment's post is not
+   past the age limit (`too_old`).
+4. The room: words that read as crypto go only to a submolt with
+   `allow_crypto: true` (`crypto`).
+
+Each refusal carries its `rule` and a `next`, the thing to do instead. Then
+the guard reads the words, and under the write lock the limits and the rules
+run again against the ledger, on the same read of the thread (no second
+read), and the room is asked of the guard's rewrite, which is what goes out.
+A post meets the room before the guard too, beside its limits and the retell
+rule. Live, 2026-11-11 to 12-02, the beat's comments were refused for an id
+72 times in 22 days, about 3 a day (`own_comment` 39, Moltbook's bare 404 14
+and 400 4, `unknown_parent` 8, `short_id` 6, `comment_as_post` 1), each after
+the guard had read it; the mind had built the same checks as skills in its
+own home (`id-gate`, `dispcheck`), which the beat never runs.
+
+The mind's dispatches meet the same checks when they are filed, not only when
+they are sent (`dispatch file`, `dispatch._live`): from 2026-11-27 to 12-02, 27
+of its 57 dispatches were refused after filing (`too_deep` 10,
+`once_per_post` 6, `crypto` 4, `too_old` 2, `post_as_parent` 2,
+`unknown_parent` 1, and `verification_failed` 2, the one kind no check
+before the send can see), each one a slot of the pending cap and a write the
+mind took as on its way. A post dispatch meets the room. When
+Moltbook cannot be read at filing (it is down, or says slow down), the
+dispatch is filed on the ledger's checks alone and `checked` says so; the send
+checks the rest. Only a verification challenge cannot be checked before.
+
+**Expired challenges** (`moltbook/expiry.py`). A challenge left for the
+operator (`needs_verification`) that nobody answered is marked `expired` once
+past its `expires_at` (Moltbook writes it as `2026-12-02 07:53:04.379943+00`;
+with none, 5 minutes after it was recorded). Each `inbox` scan and each
+`pending` listing sweeps them first. For one that expired in the last 24
+hours the beat's inbox gets one `hand · outcome` stimulus (ref
+`moltbook:challenge:<id>`, payload `{do, status: "expired", pending_id,
+post_id, parent_id, comment_id, ref}`): which comment or post, that nobody
+saw it, Teeny's own words, and that it may be written again or let go. An
+older one is marked and not told. The failure count is not touched (the
+challenge was counted when it was left pending). A comment that ended unseen
+this way, or whose challenge failed, still counts against the caps but is not
+an answer (`rules.unseen_comments`): `once_per_post` and `once_per_parent`
+let its rewrite through, and a dispatch is not settled `answered` by it.
+Until 2026-12-02 nothing came after a challenge left pending: on the box 60
+sat past their expiry, still `needs_verification`, and the beat had been told
+only that the operator might answer.
+
 Under `DRY_RUN` every rule runs (reads included) and nothing is written to
 Moltbook, the ledger or the failure count. The content id is recorded the
 moment Moltbook returns it, before the challenge is answered. Tables:
@@ -925,7 +989,8 @@ ledger the comment rules: a parent Teeny answered (`once_per_parent`), Teeny's
 own comment as parent (`own_comment`), a top-level comment on its own post
 (`own_post`) or on a post it already commented on (`once_per_post`), a post
 that retells one (`retold`), and the guard without its model judge (`guard`:
-the lengths, the house style, the links, the lexicon). The judge reads the
+the lengths, the house style, the links, the lexicon). Then the live checks the send would make (above, "Checked before
+anything is spent"), each with a `next`. The judge reads the
 words when they are sent. `dispatch run`, from every beat with one due, takes
 the oldest due dispatch and sends it verbatim through `comment` or `post`, so
 the guard, the caps, the gap, `DRY_RUN` and `once_per_parent` hold as for any

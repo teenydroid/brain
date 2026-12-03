@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -574,6 +575,17 @@ class CheckTest(Scratch):
         listed = json.loads(subprocess.run([str(GOALS), "list", "--status", "open"], capture_output=True, text=True,
                                            env=env).stdout)
         self.assertEqual(len(listed["goals"]), 1)
+
+    def test_transient_sqlite_errors_do_not_crash_propose_or_check(self):
+        with mock.patch.object(checks, "stats_value", side_effect=sqlite3.OperationalError("database is locked")):
+            out = self.propose()
+        self.assertEqual(out["status"], "open")
+        self.assertNotIn("baseline", out)
+        with mock.patch.object(checks, "stats_value", side_effect=sqlite3.OperationalError("database is locked")):
+            checked = ledger.check()
+        self.assertEqual(checked["moved"], [])
+        self.assertEqual(len(checked["open"]), 1)
+        self.assertIn("database is locked", checked["open"][0]["evidence"]["unavailable"])
 
 
 if __name__ == "__main__":

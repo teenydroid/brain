@@ -219,6 +219,16 @@ class EligibilityTest(RoundCase):
         self.assertEqual(sorted(out["winners"]), ["k1", "k4"])
         self.assertEqual(self.row()["lookups_used"], 1)
 
+    def test_a_lookup_the_credit_pause_stopped_is_not_spent(self):
+        self.opened(pool_tiny="20000", winners=1, best_reply_tiny="0")
+        self.entrant(1, "u1", follows=None)
+        self.web.route("GET", "/2/users", {"title": "CreditsDepleted"}, status=402)
+        self.at(DEADLINE + 25 * HOUR)
+        with self.assertRaises(hand.Refused) as caught:
+            rounds.draw_round(1)
+        self.assertEqual(caught.exception.detail["rule"], "x_paused")
+        self.assertEqual(self.row()["lookups_used"], 0)
+
     def test_past_the_lookup_cap_a_candidate_is_unverifiable_and_skipped(self):
         self.opened(pool_tiny="20000", winners=1, best_reply_tiny="0")
         a = self.entrant(1, "u1", follows=None)

@@ -41,8 +41,9 @@ def open_db() -> sqlite3.Connection:
 def fetch(coin: str, days: int) -> dict[str, Any]:
     """Fetch `days` of OHLC candles for `coin` and replace the stored window.
 
-    Returns `{"coin", "days", "candles"}`. A bad answer (not a list, or a row
-    that is not a five-tuple of numbers) raises HandError and stores nothing.
+    Returns `{"coin", "days", "candles"}`. A bad answer (not a list, an
+    empty list, or a row that is not a five-tuple of numbers) raises
+    HandError and stores nothing.
     """
     url = f"{_api_base()}/coins/{coin}/ohlc?vs_currency=usd&days={int(days)}"
     request = urllib.request.Request(url, headers={"accept": "application/json"})
@@ -53,6 +54,8 @@ def fetch(coin: str, days: int) -> dict[str, Any]:
         raise hand.HandError(f"chart: fetch failed: {type(exc).__name__}: {exc}") from exc
     if not isinstance(payload, list):
         raise hand.HandError(f"chart: expected a list of candles, got {type(payload).__name__}")
+    if not payload:
+        raise hand.HandError("chart: no candles from the endpoint")
     rows: list[tuple] = []
     seen_ts: set[int] = set()
     for row in payload:
