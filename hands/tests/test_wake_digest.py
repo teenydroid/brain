@@ -370,6 +370,24 @@ class Memory(Scratch):
         self.assertIn("[m5] xxx", one, "a first item too long is shortened, not lost")
         self.assertLessEqual(len(one), wd.PROMISES_CHARS)
 
+    def test_long_live_sized_items_all_show_when_the_changes_are_few(self):
+        # 2026-12-03 replay: the live page held one promise (284 characters) and two middles (541,
+        # 641). A fixed 400 characters showed two ids cut to 140; the mind cannot open the page.
+        page = PAGE.replace("- [m3] told ana i would ship the receipts page by friday\n- [m4] owe nyna a reply on the film",
+                            "- [m3] " + "p" * 284).replace("- [m7] training embryo v2 on the new dystopias",
+                                                         "- [m7] " + "a" * 541 + "\n- [m8] " + "b" * 641)
+        (self.brain / "MEMORY.md").write_text(page)
+        self.wake(at=NOW - 3600)
+        (self.notes / "inbox" / "a.md").write_text("x")
+        text = self.wake()
+        self.assertLessEqual(len(text), wd.MAX_CHARS)
+        for item in ("[m3] ppp", "[m7] aaa", "[m8] bbb"):
+            self.assertIn(item, text)
+        self.assertNotIn(" more", text.split("[brain/MEMORY.md")[1])
+        extract = text[text.index("[brain/MEMORY.md"):]
+        self.assertGreater(len(extract), wd.PROMISES_CHARS)
+        self.assertLessEqual(len(extract), wd.PROMISES_MAX_CHARS)
+
     def test_no_page_or_a_link_is_no_extract(self):
         (self.brain / "MEMORY.md").unlink()
         self.assertEqual(wd.memory(), [])

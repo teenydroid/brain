@@ -41,8 +41,8 @@ bin/lib/reply_pass.py puts the answer in front of each mind turn:
 
 Beside what changed, and never counted as a change, it carries a read-only
 extract of brain/MEMORY.md, the page the dream rewrites twice a day: its
-"promises" and "in the middle of" items with their ids, at most
-PROMISES_CHARS. The live brain/ is outside the mind's jail and its prompt
+"promises" and "in the middle of" items with their ids, in whatever room
+what changed leaves (at least PROMISES_CHARS, at most PROMISES_MAX_CHARS). The live brain/ is outside the mind's jail and its prompt
 carries no MEMORY.md, so without this the promises the dream records never
 reached the one agent that can build them. A quiet wake told to end gets no
 extract: it ends either way.
@@ -84,11 +84,13 @@ from teeny_hands import hand  # noqa: E402
 
 #: The digest never runs past this many characters (core/src/agents/guardrails.ts WAKE_CONTEXT_CHARS counts it):
 #: what changed, then (a newline and) at most PROMISES_CHARS of MEMORY.md's promises.
-MAX_CHARS = 1400
-#: The most of the digest the MEMORY.md extract may take; what changed keeps the rest.
+MAX_CHARS = 1600
+#: The room the MEMORY.md extract always has; it takes whatever more what changed leaves, up to PROMISES_MAX_CHARS.
 PROMISES_CHARS = 400
-#: How long one MEMORY.md item runs in the extract, its id included.
-PROMISE_ITEM_CHARS = 140
+PROMISES_MAX_CHARS = 1100
+#: How long one MEMORY.md item runs in the extract, its id included. The mind cannot open the page itself, so an
+#: item cut too short is a promise it cannot act on: on 2026-12-03 the live items ran 284, 541 and 641 characters.
+PROMISE_ITEM_CHARS = 300
 #: The shortest a group's first item is cut to before the group gives counts only.
 MIN_PROMISE_CHARS = 40
 #: The sections of brain/MEMORY.md the extract reads (reflect.read_page's names, any case), and their labels.
@@ -553,7 +555,7 @@ def told_to_end(d: Digest) -> bool:
 
 #: The extract's first line.
 #: Not the mind's own notes/MEMORY.md; brain/agents/mind.md has no room to say so (test_the_minds_prompt_stays_lean).
-MEMORY_HEAD = "[brain/MEMORY.md, your dream's page (not notes/MEMORY.md), read-only: keep these, by id]"
+MEMORY_HEAD = "[brain/MEMORY.md, your dream's page (not notes/MEMORY.md): keep these, by id]"
 
 
 def render_memory(groups: list[tuple[str, list[str]]], limit: int = PROMISES_CHARS) -> str:
@@ -592,12 +594,16 @@ def render_memory(groups: list[tuple[str, list[str]]], limit: int = PROMISES_CHA
 
 def render(d: Digest, now: float, limit: int = MAX_CHARS) -> str:
     """The block within LIMIT characters: what changed, then MEMORY.md's
-    extract (at most PROMISES_CHARS, none on a quiet wake told to end).
+    extract (at least PROMISES_CHARS, at most PROMISES_MAX_CHARS, none on a
+    quiet wake told to end).
     Names are shortened first (fewer of each kind, then counts only), so
     every kind of change keeps its line; only if even the counts do not fit
     is it cut at a line end."""
-    extract = "" if told_to_end(d) else render_memory(d.memory, min(PROMISES_CHARS, limit // 3))
-    changed = render_changes(d, now, limit - (len(extract) + 1 if extract else 0))
+    if told_to_end(d) or not d.memory:
+        return render_changes(d, now, limit)
+    # What changed keeps all but the extract's floor; the extract takes what it leaves, up to its own most.
+    changed = render_changes(d, now, limit - min(PROMISES_CHARS, limit // 3) - 1)
+    extract = render_memory(d.memory, min(PROMISES_MAX_CHARS, limit - len(changed) - 1))
     return f"{changed}\n{extract}" if extract else changed
 
 

@@ -103,8 +103,9 @@ the operator's notes and the inbox pass:
 Beside what changed, and never counted as a change, the digest carries a
 read-only extract of `brain/MEMORY.md`, the page the dream rewrites twice a
 day: its "promises and open threads" and "what i am in the middle of" items
-with their ids (at most 400 characters; each group gets an even share and
-ends in "and N more"). The live `brain/` is outside the mind's jail and the
+with their ids, each cut to 300 characters, in whatever room the changes
+leave (at least 400, at most 1,100; each group gets an even share and ends
+in "and N more"). The live `brain/` is outside the mind's jail and the
 mind's prompt carries no MEMORY.md, so before this the promises the dream
 recorded never reached the one agent that can build them. A quiet wake told
 to end gets no extract.
@@ -117,7 +118,7 @@ long quiet stretch goes end, end, project, end, end, project. The last wake is k
 `state/wake/digest.json`, outside the mind's home, so the mind cannot move
 it. Under `state/home/` the digest never follows a link, and only names,
 times and the mind's own one-line `what` fields reach the block, at most
-1,400 characters with the extract (`WAKE_CONTEXT_CHARS` in
+1,600 characters with the extract (`WAKE_CONTEXT_CHARS` in
 `core/src/agents/guardrails.ts` counts it); when the names do not fit, it lists fewer of them, then only
 counts, so every kind of change keeps its line. A file that is there but
 cannot be read (a link, a FIFO, too big, not UTF-8) is named as one to look

@@ -13,10 +13,19 @@ Each sweep looks again at the pull requests it audited in the last
 LOOKBACK_DAYS that are no longer open and have no end on record, at most
 MAX_CHECKS of them, newest first, and records how each ended, once:
 
-  person_merge  merged by someone other than Teeny's own account
-  person_close  closed unmerged by someone other than Teeny's own account
-  pr_ended      merged or closed by Teeny's own account, or gone (404):
-                nothing for the digest, recorded so it is not asked again
+  person_merge  merged by someone other than Teeny's own account, within
+                FRESH_SECS of the sweep that saw it
+  person_close  closed unmerged by someone other than Teeny's own account,
+                within FRESH_SECS
+  pr_ended      merged or closed by Teeny's own account, gone (404), or
+                ended longer ago than FRESH_SECS: nothing for the digest,
+                recorded so it is not asked again
+
+The row's time is when the sweep saw the end, and the digest reads it as
+news since the last wake, so an end older than FRESH_SECS is not news: the
+first sweeps after this shipped found a week of audited pull requests (172
+on 2026-12-03, almost all merged by a person days before) and would have
+told the mind about every one as if it had just happened.
 
 Only the actor's login and the pull request's number are kept, never its
 words.
@@ -24,6 +33,7 @@ words.
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
 from .. import hand
@@ -37,6 +47,8 @@ Json = dict[str, Any]
 LOOKBACK_DAYS = 7
 #: The most pull requests read from GitHub in one sweep.
 MAX_CHECKS = 10
+#: An end older than this, when the sweep sees it, is recorded as `pr_ended`, not as news.
+FRESH_SECS = 86400.0
 #: The verbs that say a pull request ended: the babysitter's own merges, and this module's.
 ENDED_VERBS = ("merge", "self_merge", "person_merge", "person_close", "pr_ended")
 
@@ -55,6 +67,14 @@ def candidates(open_now: set[tuple[str, int]], now: float) -> list[tuple[str, in
     finally:
         conn.close()
     return [(r["repo"], int(r["number"]), r["head_sha"]) for r in rows if (r["repo"], int(r["number"])) not in open_now]
+
+
+def _when(value: Any) -> float | None:
+    """GitHub's ISO time (2026-12-02T14:34:40Z), or None."""
+    try:
+        return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 def record(api: PullsApi | None, listed: list[Json]) -> Json | None:
@@ -84,6 +104,9 @@ def record(api: PullsApi | None, listed: list[Json]) -> Json | None:
                 except GitHubError:
                     by = None
                 verb = "pr_ended" if not by or is_own(str(by)) else "person_close"
+            ended_at = _when((pr or {}).get("closed_at") or (pr or {}).get("merged_at"))
+            if verb != "pr_ended" and ended_at is not None and ended_at < hand.now() - FRESH_SECS:
+                verb = "pr_ended"  # an old end: recorded so it is not asked again, never news
             ledger.record_action(verb, repo, number, (pr or {}).get("head_sha") or head,
                                  **({"by": by} if by else {}))
             out[verb].append(number)
