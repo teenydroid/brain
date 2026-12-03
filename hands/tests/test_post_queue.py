@@ -1,0 +1,220 @@
+"""Tests for home/tools/post-queue/run.py (issue #839).
+
+The tool is loaded from source, never imported as a module: its folder name
+has a dash. Every test runs the real command entry point against a queue in
+a temporary directory, with an explicit --now so no test depends on the
+clock.
+"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+TOOL = REPO / "home" / "tools" / "post-queue" / "run.py"
+
+_spec = importlib.util.spec_from_file_location("post_queue", TOOL)
+post_queue = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(post_queue)
+
+T0 = "2026-12-03T06:00:00Z"
+T1 = "2026-12-03T07:00:00Z"
+T2 = "2026-12-03T12:00:00Z"
+T3 = "2026-12-04T06:00:00Z"
+T4 = "2026-12-04T12:00:00Z"
+
+
+class PostQueueTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.queue = str(Path(self.tmp.name) / "post-queue.jsonl")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_tool(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = post_queue.main(["--queue", self.queue, *argv])
+        text = out.getvalue()
+        return code, json.loads(text) if text.strip() else None
+
+    def add(self, ref, priority="0", expiry=None, now=T0):
+        argv = ["add", ref, priority]
+        if expiry is not None:
+            argv.append(expiry)
+        argv += ["--now", now]
+        code, data = self.run_tool(*argv)
+        self.assertEqual(code, 0, data)
+        return data["entry"]
+
+    def test_add_twice_leaves_one_entry(self):
+        first = self.add("notes/draft-embryo.md", "5")
+        code, data = self.run_tool("add", "notes/draft-embryo.md", "5", "--now", T0)
+        self.assertEqual(code, 0)
+        self.assertTrue(data["already_queued"])
+        self.assertEqual(data["entry"]["id"], first["id"])
+        entries = post_queue.load_queue(self.queue)
+        self.assertEqual(len(entries), 1)
+
+    def test_next_returns_at_most_one_due_entry(self):
+        low = self.add("notes/draft-low.md", "1")
+        high = self.add("notes/draft-high.md", "9")
+        parked = self.add("notes/draft-parked.md", "10")
+        for _ in range(3):
+            self.run_tool("refused", parked["id"], "--reason", "other", "--now", T0)
+        expired = self.add("notes/draft-old.md", "8", "2026-12-03T05:00:00Z")
+        self.assertEqual(expired["expires"], "2026-12-03T05:00:00Z")
+        code, data = self.run_tool("next", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertIsNotNone(data["entry"])
+        self.assertEqual(data["entry"]["id"], high["id"])
+        self.assertNotEqual(data["entry"]["id"], low["id"])
+        self.assertNotEqual(data["entry"]["id"], parked["id"])
+
+    def test_next_never_returns_expired_parked_or_needs_rewrite(self):
+        expired = self.add("notes/draft-old.md", "9", "2026-12-03T05:00:00Z")
+        rewrite = self.add("notes/draft-voice.md", "9")
+        self.run_tool("refused", rewrite["id"], "--reason", "voice", "--now", T0)
+        code, data = self.run_tool("next", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertIsNone(data["entry"])
+        self.assertIsNone(data["look_again_at"])
+
+    def test_gap_refusal_sets_one_later_retry_time(self):
+        entry = self.add("notes/draft-gap.md", "5")
+        code, data = self.run_tool("refused", entry["id"], "--reason", "gap", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["next_try"], "2026-12-03T13:00:00Z")
+        _, before = self.run_tool("next", "--now", T2)
+        self.assertIsNone(before["entry"])
+        self.assertEqual(before["look_again_at"], "2026-12-03T13:00:00Z")
+        _, after = self.run_tool("next", "--now", "2026-12-03T13:00:00Z")
+        self.assertEqual(after["entry"]["id"], entry["id"])
+
+    def test_cap_refusal_sets_one_later_retry_time(self):
+        entry = self.add("notes/draft-cap.md", "5")
+        code, data = self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["next_try"], "2026-12-04T07:00:00Z")
+        _, before = self.run_tool("next", "--now", T2)
+        self.assertIsNone(before["entry"])
+        _, after = self.run_tool("next", "--now", "2026-12-04T07:00:00Z")
+        self.assertEqual(after["entry"]["id"], entry["id"])
+
+    def test_voice_refusal_is_never_retried_unchanged(self):
+        entry = self.add("notes/draft-voice.md", "5")
+        code, data = self.run_tool("refused", entry["id"], "--reason", "voice", "--now", T0)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["status"], "needs-rewrite")
+        self.assertIsNone(data["entry"]["next_try"])
+        _, later = self.run_tool("next", "--now", T4)
+        self.assertIsNone(later["entry"])
+
+    def test_three_refusals_park_an_entry(self):
+        entry = self.add("notes/draft-park.md", "5")
+        for i, when in enumerate((T0, T1, T2)):
+            code, data = self.run_tool("refused", entry["id"], "--reason", "other", "--now", when)
+            self.assertEqual(code, 0)
+            if i < 2:
+                self.assertEqual(data["entry"]["status"], "queued")
+        self.assertEqual(data["entry"]["status"], "parked")
+        self.assertEqual(data["entry"]["refusal_count"], 3)
+        _, later = self.run_tool("next", "--now", T4)
+        self.assertIsNone(later["entry"])
+
+    def test_sent_closes_an_entry(self):
+        entry = self.add("notes/draft-sent.md", "5")
+        code, data = self.run_tool("sent", entry["id"], "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["status"], "sent")
+        _, data = self.run_tool("next", "--now", T1)
+        self.assertIsNone(data["entry"])
+
+    def test_stats_counts_more_than_two_refusals(self):
+        parked = self.add("notes/draft-park.md", "5")
+        for when in (T0, T1, T2):
+            self.run_tool("refused", parked["id"], "--reason", "other", "--now", when)
+        self.add("notes/draft-fresh.md", "1")
+        code, data = self.run_tool("stats", "--since", T0)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["total"], 2)
+        self.assertEqual(data["parked"], 1)
+        self.assertEqual(data["queued"], 1)
+        self.assertEqual(data["more_than_two_refusals"], 1)
+
+    def test_refused_unknown_id_fails(self):
+        code, _ = self.run_tool("refused", "deadbeef", "--reason", "gap", "--now", T0)
+        self.assertEqual(code, 1)
+
+    def test_voice_refusal_stays_needs_rewrite_at_three_refusals(self):
+        entry = self.add("notes/draft-v3.md", "5")
+        self.run_tool("refused", entry["id"], "--reason", "gap", "--now", T0)
+        self.run_tool("refused", entry["id"], "--reason", "gap", "--now", T1)
+        _, data = self.run_tool("refused", entry["id"], "--reason", "voice", "--now", T2)
+        self.assertEqual(data["entry"]["status"], "needs-rewrite")
+        _, stats = self.run_tool("stats")
+        self.assertEqual(stats["needs_rewrite"], 1)
+
+    def test_refused_only_works_on_a_queued_entry(self):
+        entry = self.add("notes/draft-nq.md", "5")
+        self.run_tool("refused", entry["id"], "--reason", "voice", "--now", T0)
+        code, _ = self.run_tool("refused", entry["id"], "--reason", "gap", "--now", T1)
+        self.assertEqual(code, 1)
+
+    def test_expired_entries_are_closed_and_their_ref_can_be_queued_again(self):
+        entry = self.add("notes/draft-exp.md", "5", expiry=T1)
+        _, data = self.run_tool("next", "--now", T2)
+        self.assertIsNone(data["entry"])
+        _, stats = self.run_tool("stats")
+        self.assertEqual(stats["expired"], 1)
+        code, again = self.run_tool("add", "notes/draft-exp.md", "5", "--now", T2)
+        self.assertEqual(code, 0)
+        self.assertFalse(again["already_queued"])
+        self.assertNotEqual(again["entry"]["id"], entry["id"])
+
+    def test_add_closes_an_expired_duplicate_without_a_next(self):
+        self.add("notes/draft-exp2.md", "5", expiry=T1)
+        _, again = self.run_tool("add", "notes/draft-exp2.md", "5", "--now", T2)
+        self.assertFalse(again["already_queued"])
+
+    def test_two_runs_at_once_keep_every_entry(self):
+        import subprocess, sys
+        procs = [subprocess.Popen([sys.executable, str(TOOL), "--queue", self.queue,
+                                   "add", f"notes/d{i}.md"], stdout=subprocess.DEVNULL)
+                 for i in range(12)]
+        for p in procs:
+            self.assertEqual(p.wait(), 0)
+        _, stats = self.run_tool("stats")
+        self.assertEqual(stats["total"], 12)
+        self.assertEqual([f for f in Path(self.queue).parent.iterdir()
+                          if f.name.endswith(".tmp")], [])
+
+    def test_default_queue_path_is_the_homes_work_folder_with_the_box(self):
+        import os
+        old = os.environ.get("TEENY_CLI")
+        os.environ["TEENY_CLI"] = "/h/bin/teeny"
+        try:
+            self.assertEqual(post_queue.default_queue_path(), "/h/work/post-queue.jsonl")
+        finally:
+            if old is None:
+                del os.environ["TEENY_CLI"]
+            else:
+                os.environ["TEENY_CLI"] = old
+
+    def test_the_mind_prompt_names_a_command_its_shell_can_run(self):
+        # The mind's home has bin/teeny only, not bin/box: it runs a tool from
+        # its copy of the repo, as the voice-data-gate skill does.
+        text = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
+        self.assertIn("python3 -I repo/home/tools/post-queue/run.py next", text)
+        self.assertNotIn("bin/box post-queue", text)
+        self.assertIn("voice-data-gate", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
