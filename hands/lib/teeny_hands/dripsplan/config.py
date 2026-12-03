@@ -240,6 +240,8 @@ def _check_entries(entries):
             issues.append(f"entries[{i}]: must be a slug or address, got {item!r}")
         elif label.lower() in seen:
             issues.append(f"entries[{i}]: duplicate entry '{label}'")
+        elif label.lower() == "0x" + "0" * 40:
+            issues.append(f"entries[{i}]: the zero address cannot receive a split")
         elif not (_SLUG.match(label) or _ADDR.match(label)):
             issues.append(
                 f"entries[{i}]: '{label}' is not a repo slug (owner/name) "
