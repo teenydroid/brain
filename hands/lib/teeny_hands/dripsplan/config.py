@@ -241,16 +241,16 @@ def _check_entries(entries):
         issues.append(f"entries: {len(entries)} listed, max is {MAX_ENTRIES}")
     seen = set()
     for i, item in enumerate(entries, start=1):
-        label = _scalar(item) if isinstance(item, str) else ""
+        label = item if isinstance(item, str) else ""
         if not label:
             issues.append(f"entries[{i}]: must be a slug or address, got {item!r}")
         elif label.lower() in seen:
-            issues.append(f"entries[{i}]: duplicate entry '{label}'")
+            issues.append(f"entries[{i}]: duplicate entry {label!r}")
         elif label.lower() == "0x" + "0" * 40:
             issues.append(f"entries[{i}]: the zero address cannot receive a split")
         elif not (_SLUG.match(label) or _ADDR.match(label)):
             issues.append(
-                f"entries[{i}]: '{label}' is not a repo slug (owner/name) "
+                f"entries[{i}]: {label!r} is not a repo slug (owner/name) "
                 f"or a 0x address")
         seen.add(label.lower())
     return issues
@@ -306,7 +306,7 @@ def validate(doc, source="<config>"):
         raise ConfigError([f"{source}: {issue}" for issue in issues])
     return {
         "recipient": doc.get("recipient", ""),
-        "entries": [_scalar(item) for item in entries],
+        "entries": list(entries),
         "weights": list(doc.get("weights")),
         "note": doc.get("note", ""),
     }
