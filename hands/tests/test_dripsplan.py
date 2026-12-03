@@ -82,6 +82,24 @@ class DripsplanTest(unittest.TestCase):
             "entries: [a/b]\nweights: [100]\n"))
         self.assertEqual(got["note"], "quoted # not comment")
 
+    def test_yaml_comments_survive_quotes_empties_and_escapes(self):
+        # The PR's first cut never updated its "previous character", so an
+        # apostrophe always opened a quote; empty text raised NameError.
+        strip = config._strip_comment
+        self.assertEqual(strip(""), "")
+        self.assertEqual(strip("# only a comment"), "")
+        self.assertEqual(strip("   "), "")
+        self.assertEqual(strip("note: 'it''s # kept' # gone"),
+                         "note: 'it''s # kept'")
+        self.assertEqual(strip('note: "a \\" # kept" # gone'),
+                         'note: "a \\" # kept"')
+        self.assertEqual(strip("entries: ['a/b', 'c/d'] # gone"),
+                         "entries: ['a/b', 'c/d']")
+        self.assertEqual(strip("- a/b # gone"), "- a/b")
+        self.assertEqual(strip("- 'a # b' # gone"), "- 'a # b'")
+        self.assertEqual(strip("note: well-'known # x"), "note: well-'known")
+        self.assertEqual(strip('"note": x # gone'), '"note": x')
+
     def test_json_config_reads_and_validates(self):
         path = self.write("good.json", GOOD_JSON)
         got = config.validate(config.read(path), path)
