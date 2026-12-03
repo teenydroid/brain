@@ -151,6 +151,7 @@ from teeny_hands.build import diaryclone, mindclone  # noqa: E402
 import cron_policy  # noqa: E402
 import mind_home  # noqa: E402
 import operator_notes  # noqa: E402
+import outbox  # noqa: E402
 import notes_keep  # noqa: E402
 import pulse as pulse_lib  # noqa: E402
 import tick  # noqa: E402
@@ -1632,7 +1633,7 @@ def bind(port: int, token: str) -> ThreadingHTTPServer:
 
 # --- entry ----------------------------------------------------------------------------
 
-USAGE = "usage: bin/broker serve | install | enabled | sweep | keep | operator-note REF"
+USAGE = "usage: bin/broker serve | install | enabled | sweep | keep | operator-note REF | outbox"
 OPERATOR_REF = operator_notes.REF
 MAX_OPERATOR_NOTE = 20000
 
@@ -1686,7 +1687,14 @@ def operator_note(ref: str) -> int:
     # The record outside the mind's home is what makes the note my
     # operator's: a file of that name alone proves nothing (issue #725).
     operator_notes.record(ref, text)
-    print(json.dumps({"ok": True, "note": str(path)}))
+    # A `re: out-<n>` line answers the mind's outbox note of that id
+    # (bin/lib/outbox.py); the note itself is written either way.
+    try:
+        answered = outbox.answer(text, ref)
+    except (OSError, ValueError) as exc:
+        print(f"[broker] operator-note: could not mark the outbox notes it answers: {exc}", file=sys.stderr)
+        answered = []
+    print(json.dumps({"ok": True, "note": str(path), **({"answered": answered} if answered else {})}))
     return 0
 
 
@@ -1765,6 +1773,8 @@ def main(argv: list[str]) -> int:
         return 0
     if len(argv) == 2 and argv[0] == "operator-note":
         return operator_note(argv[1])
+    if argv == ["outbox"]:
+        return outbox.main()
     print(USAGE, file=sys.stderr)
     return 2
 

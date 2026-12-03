@@ -248,11 +248,11 @@ export function buildAgentPolicies(input: PolicyInput) {
 export const BEAT_REPLY_CAPS = { x: 3, mail: 2 };
 /**
  * The block put in front of a mind turn (bin/reply-queue): my operator's open notes (at most 2,400 characters,
- * issue #725), what changed since my last wake with my memory page's promises (at most 1,400,
+ * issue #725), what changed since my last wake with my memory page's promises (at most 1,600,
  * bin/lib/wake_digest.py, issue #705), then the inbox pass (at most 1,500). bin/lib/reply_pass.py keeps to the
  * same sum.
  */
-export const WAKE_CONTEXT_CHARS = 5304;
+export const WAKE_CONTEXT_CHARS = 5504;
 export const WAKE_CONTEXT_MS = 8000;
 /** The thread block put in front of an X reply turn (bin/x-thread): the thread, the people in it, what Teeny said lately. */
 export const THREAD_CONTEXT_CHARS = 8000;

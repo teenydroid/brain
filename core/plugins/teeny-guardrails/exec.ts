@@ -22,6 +22,12 @@ const NOT_HANDS = new Set(["README.md", "lib", "tests"]);
 /** Hands that move money, hold keys or sign in, which no agent runs through its shell (agent_check.py NEVER, no-model-pays). */
 export const DEFAULT_HANDS_DENY = ["wallet", "x402", "giveaway", "bounty", "rent", "slopcash", "surplus", "keychain", "deliveries", "vps"];
 
+/**
+ * Verbs of a hand that only a person runs (the `O` rows in docs/hands.md), refused to every agent's shell even
+ * though the rest of the hand is open: `hands/tasks resolve` records a stopped task as "done by a person".
+ */
+export const OPERATOR_VERBS: Record<string, string[]> = { tasks: ["resolve"] };
+
 /** OpenHuman's default read-only inspection commands (config/schema/autonomy.rs), plus jq and test. */
 export const READ_ONLY = [
   "ls", "cat", "grep", "find", "echo", "pwd", "wc", "head", "tail", "date", "sort", "uniq", "diff", "which", "uname",
@@ -306,6 +312,13 @@ function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment
     if (prog.quoted) return { reason: "write the program path without quotes or backslashes" };
     const resolved = resolveProgramPath(policy, agent, prog, cwd);
     if ("reason" in resolved) return resolved;
+    const handName = basename(resolved.path);
+    const personOnly = OPERATOR_VERBS[handName];
+    if (personOnly) {
+      // A word the shell will substitute could be the verb: it is judged as if it were.
+      const named = args.find((a) => personOnly.includes(a.text) || a.text.includes("\u0001"));
+      if (named) return { reason: `hands/${handName} ${personOnly.join("/")} is for a person: an agent's shell may not record that a person did something` };
+    }
     // Run exactly the file that was judged, whatever the shell's working folder is.
     let to = shellQuote(resolved.path);
     let acting = 0;
