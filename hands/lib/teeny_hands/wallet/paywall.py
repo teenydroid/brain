@@ -46,6 +46,7 @@ import binascii
 import json
 import sqlite3
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Mapping
 
@@ -185,10 +186,24 @@ def grade_request(body: Any) -> Json:
     return {"corpus_frames": ATTEST_FRAME_COUNT, **_grade_json(report)}
 
 
-def _facilitator(path: str, body: Json) -> Json:
+def _facilitator_base() -> str:
     base = (hand.setting("X402_FACILITATOR_URL") or "").rstrip("/")
-    if not base.startswith("https://") and not base.startswith("http://127.0.0.1"):
+    if not base or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in base):
         raise hand.HandError("X402_FACILITATOR_URL is not an https URL")
+    parsed = urllib.parse.urlsplit(base)
+    try:
+        _ = parsed.port
+    except ValueError:
+        raise hand.HandError("X402_FACILITATOR_URL is not an https URL") from None
+    host = parsed.hostname or ""
+    allowed = (parsed.scheme == "https" and bool(host)) or (parsed.scheme == "http" and host == "127.0.0.1")
+    if not allowed or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
+        raise hand.HandError("X402_FACILITATOR_URL is not an https URL")
+    return base
+
+
+def _facilitator(path: str, body: Json) -> Json:
+    base = _facilitator_base()
     request = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST",
                                      headers={"content-type": "application/json"})
     try:
@@ -211,7 +226,7 @@ def _payment(header: str) -> Json:
     return payload
 
 
-def _record(resource: str, settled: Mapping[str, Any], req: Mapping[str, Any]) -> None:
+def _record(resource: str, settled: Mapping[str, Any], req: Mapping[str, Any]) -> bool:
     signature = str(settled.get("transaction") or "")
     payer = settled.get("payer") if isinstance(settled.get("payer"), str) else None
     raw = int(req["maxAmountRequired"])
@@ -219,14 +234,23 @@ def _record(resource: str, settled: Mapping[str, Any], req: Mapping[str, Any]) -
     conn = accounts.db()
     try:
         conn.executescript(SCHEMA)
-        with hand.transaction(conn):
-            conn.execute("INSERT INTO x402_sales (at, resource, transaction_sig, payer, amount_raw) VALUES (?, ?, ?, ?, ?)",
-                         (now, resource, signature, payer, raw))
-            conn.execute(
-                "INSERT INTO wallet_inflows (signature, cluster, asset, amount_raw, usd_micro, sender, at, seen_at, category, ref)"
-                " VALUES (?, ?, 'USDC', ?, ?, ?, ?, ?, 'sale', ?)"
-                " ON CONFLICT (signature, asset) DO UPDATE SET category = 'sale', ref = excluded.ref",
-                (signature, reads._cluster(), raw, raw, payer, now, now, f"x402:{resource.strip('/')}"))
+        try:
+            with hand.transaction(conn):
+                conn.execute("INSERT INTO x402_sales (at, resource, transaction_sig, payer, amount_raw) VALUES (?, ?, ?, ?, ?)",
+                             (now, resource, signature, payer, raw))
+                conn.execute(
+                    "INSERT INTO wallet_inflows (signature, cluster, asset, amount_raw, usd_micro, sender, at, seen_at, category, ref)"
+                    " VALUES (?, ?, 'USDC', ?, ?, ?, ?, ?, 'sale', ?)"
+                    " ON CONFLICT (signature, asset) DO UPDATE SET category = 'sale', ref = excluded.ref",
+                    (signature, reads._cluster(), raw, raw, payer, now, now, f"x402:{resource.strip('/')}"))
+        except sqlite3.IntegrityError as exc:
+            # Only a second sale row for the same signature is a replay. Any
+            # other constraint (a CHECK, a NOT NULL) is a real fault: the
+            # money has settled, so it must not read as "already used".
+            if "x402_sales.transaction_sig" not in str(exc):
+                raise
+            return False
+        return True
     finally:
         conn.close()
 
@@ -313,7 +337,8 @@ def handle(method: str, path: str, headers: Mapping[str, str], request_body: Any
     # The money has settled: it goes in the ledger first, whatever the
     # grading then does. A grading that fails leaves a refundable 422 and
     # the sale row a person refunds from.
-    _record(resource=path, settled=settled, req=req)
+    if not _record(resource=path, settled=settled, req=req):
+        return refuse("that payment was already used")
     try:
         payload = grade_request(request_body) if path == "/attest" else stats()
     except hand.Refused as refused:
