@@ -70,17 +70,47 @@ def _text(text):
     return _value(text)
 
 
+def _opens_quote(out):
+    """A quote opens a quoted scalar only where a scalar starts: at the
+    line's start, after "key: ", after "- ", or inside [ ] after "[" or ",".
+    An apostrophe inside a word ("don't", "O'Brien") is text."""
+    spaced = bool(out) and out[-1] in " \t"
+    j = len(out)
+    while j and out[j - 1] in " \t":
+        j -= 1
+    if not j:
+        return True
+    last = out[j - 1]
+    if last in "[,":
+        return True
+    return spaced and (last == ":" or (last == "-" and j == 1))
+
+
 def _strip_comment(text):
+    # A '#' starts a comment only after whitespace (or at the line's start),
+    # and a quote only opens a quoted scalar at a scalar's start: the
+    # apostrophe in "don't" must not swallow the comment after it, and
+    # "issue#1" is text, not a comment.
     out, quote = [], None
-    for ch in text:
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        i += 1
         if quote:
             out.append(ch)
-            if ch == quote:
-                quote = None
-        elif ch in "\"'":
+            if quote == '"' and ch == "\\" and i < len(text):
+                out.append(text[i])
+                i += 1
+            elif ch == quote:
+                if quote == "'" and text[i:i + 1] == "'":
+                    out.append("'")  # '' is an escaped apostrophe
+                    i += 1
+                else:
+                    quote = None
+        elif ch in "\"'" and _opens_quote(out):
             quote = ch
             out.append(ch)
-        elif ch == "#":
+        elif ch == "#" and (not out or out[-1] in " \t"):
             break
         else:
             out.append(ch)

@@ -64,6 +64,42 @@ class DripsplanTest(unittest.TestCase):
         self.assertEqual(got["recipient"], "teeny")
         self.assertEqual(got["note"], "funding my own repos")
 
+    def test_a_yaml_comment_needs_whitespace_and_an_apostrophe_is_text(self):
+        # "issue#1" is text, not a comment; the apostrophe in "don't" does
+        # not open a quote and swallow the comment after it; a quoted '#'
+        # stays quoted. Anything else is a silent wrong answer.
+        got = config.validate(config.read_text(
+            "recipient: O'Brien # team\n"
+            "note: don't stop # real comment\n"
+            "entries: [a/b]\nweights: [100]\n"))
+        self.assertEqual(got["recipient"], "O'Brien")
+        self.assertEqual(got["note"], "don't stop")
+        got = config.validate(config.read_text(
+            "note: issue#1 is live\nentries: [a/b]\nweights: [100]\n"))
+        self.assertEqual(got["note"], "issue#1 is live")
+        got = config.validate(config.read_text(
+            "note: 'quoted # not comment' # real\n"
+            "entries: [a/b]\nweights: [100]\n"))
+        self.assertEqual(got["note"], "quoted # not comment")
+
+    def test_yaml_comments_survive_quotes_empties_and_escapes(self):
+        # The PR's first cut never updated its "previous character", so an
+        # apostrophe always opened a quote; empty text raised NameError.
+        strip = config._strip_comment
+        self.assertEqual(strip(""), "")
+        self.assertEqual(strip("# only a comment"), "")
+        self.assertEqual(strip("   "), "")
+        self.assertEqual(strip("note: 'it''s # kept' # gone"),
+                         "note: 'it''s # kept'")
+        self.assertEqual(strip('note: "a \\" # kept" # gone'),
+                         'note: "a \\" # kept"')
+        self.assertEqual(strip("entries: ['a/b', 'c/d'] # gone"),
+                         "entries: ['a/b', 'c/d']")
+        self.assertEqual(strip("- a/b # gone"), "- a/b")
+        self.assertEqual(strip("- 'a # b' # gone"), "- 'a # b'")
+        self.assertEqual(strip("note: well-'known # x"), "note: well-'known")
+        self.assertEqual(strip('"note": x # gone'), '"note": x')
+
     def test_json_config_reads_and_validates(self):
         path = self.write("good.json", GOOD_JSON)
         got = config.validate(config.read(path), path)
