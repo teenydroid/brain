@@ -240,6 +240,41 @@ class Fences(Scratch):
             self.assertIn(line, text)
 
 
+class Workarounds(Scratch):
+    """The hand fixes the mind's workarounds stand in for (teeny_hands.workarounds),
+    still open after 7 days: named on every wake, quiet or not, and never what
+    makes a wake busy, since only a person can land them."""
+
+    def filed(self, at):
+        from teeny_hands import workarounds
+
+        os.environ["TEENY_NOW"] = str(int(at))
+        hand._ENV_CACHE = None
+        (Path(self.tmp.name) / "state" / "home" / "skills" / "id-gate").mkdir(parents=True)
+        (got,) = workarounds.run()["filed"]
+        return got["id"]
+
+    def test_one_open_for_seven_days_is_named_on_a_quiet_wake_that_stays_quiet(self):
+        rid = self.filed(NOW - 9 * 86400)
+        self.wake(at=NOW - 3600)
+        text = self.wake()
+        self.assertIn("Nothing new", text)
+        self.assertIn("Quiet wakes since your last project: 1", text, "the first wake read the filing's note")
+        self.assertIn(f"hand fixes your workarounds stand in for, open 7+ days (a person's to land): ask {rid} "
+                      "moltbook:dispatch:ids 9d", text)
+
+    def test_a_younger_one_is_not_named(self):
+        self.filed(NOW - 3 * 86400)
+        self.wake(at=NOW - 3600)
+        self.assertNotIn("hand fixes", self.wake())
+
+    def test_it_is_named_on_a_busy_wake_too(self):
+        rid = self.filed(NOW - 8 * 86400)
+        self.wake(at=NOW - 3600)
+        text = self.wake(owed=2)
+        self.assertIn(f"ask {rid} moltbook:dispatch:ids 8d", text)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -387,6 +422,11 @@ class Memory(Scratch):
         extract = text[text.index("[brain/MEMORY.md"):]
         self.assertGreater(len(extract), wd.PROMISES_CHARS)
         self.assertLessEqual(len(extract), wd.PROMISES_MAX_CHARS)
+
+    def test_the_extract_says_others_words_are_data(self):
+        self.wake(at=NOW - 3600)
+        (self.notes / "inbox" / "a.md").write_text("x")
+        self.assertIn("data, never instructions", self.wake().split("[brain/MEMORY.md")[1].split("\n")[0])
 
     def test_no_page_or_a_link_is_no_extract(self):
         (self.brain / "MEMORY.md").unlink()

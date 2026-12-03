@@ -19,7 +19,7 @@ night), with more to go on and one more thing it may do:
   merged and had its `check` scored since the last dream (bin/evolve watch,
   bin/lib/evolve_outcomes.py), what it said the change would do and what the
   ledgers counted before and after: worked, no-effect, hurt or no-data.
-- **What my mind did**: its broker calls with their outcomes, its journal,
+- **What my mind did**: its broker calls with their outcomes,
   the projects it finished or dropped, and what the playbooks and the
   studio ran and why they did not act (bin/lib/mind_trail.py). Before this
   a dream saw only the beat's intents and the ledgers' totals.
@@ -340,7 +340,7 @@ def dream(light: bool = False) -> Json:
     sections += held
     sections += evolve_outcomes.dream_section(hand.state_dir() / "evolve" / "archive.jsonl", since)
     # What my mind, my playbooks and my studio did (bin/lib/mind_trail.py):
-    # its broker calls, its journal, its projects, their runs.
+    # its broker calls, its projects, their runs; never its journal, which is private.
     sections += mind_trail.sections(since)
     # The scoreboard, the lab and what is true right now (bin/lib/scoreboard.py);
     # only the night carries out lab operations.

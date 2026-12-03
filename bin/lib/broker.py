@@ -36,6 +36,9 @@ While it serves, the broker also keeps the mind's notes: every
 notes_keep.EVERY_SECS it snapshots state/home/notes/*.md into
 notes/.keep/<UTC stamp>/ when anything changed, and reports a journal that
 shrank (bin/lib/notes_keep.py; `bin/broker keep` takes one by hand).
+At the same beat it files the hand fix every workaround of the mind's
+names (`stands_in_for`) as an ask for a person, once (teeny_hands.workarounds;
+`bin/broker workarounds` runs it by hand).
 
 The mind rehearses on a switch of its own. Unless secrets/teeny.env says
 MIND_DRY_RUN=0, `serve` forces DRY_RUN on for itself and so for every hand it
@@ -152,7 +155,7 @@ CODE = LIB.parents[1]
 sys.path.insert(0, str(CODE / "hands" / "lib"))
 sys.path.insert(0, str(LIB))
 
-from teeny_hands import hand, requests  # noqa: E402
+from teeny_hands import hand, requests, workarounds  # noqa: E402
 from teeny_hands.build import diaryclone, mindclone  # noqa: E402
 
 import cron_policy  # noqa: E402
@@ -1679,7 +1682,7 @@ def bind(port: int, token: str, ro_token: str = "") -> ThreadingHTTPServer:
 
 # --- entry ----------------------------------------------------------------------------
 
-USAGE = "usage: bin/broker serve | install | enabled | sweep | keep | operator-note REF | outbox"
+USAGE = "usage: bin/broker serve | install | enabled | sweep | keep | workarounds | operator-note REF | outbox"
 OPERATOR_REF = operator_notes.REF
 MAX_OPERATOR_NOTE = 20000
 
@@ -1769,10 +1772,23 @@ def _keep_once() -> None:
         print(f"[broker] the notes snapshot failed: {type(exc).__name__}: {exc}"[:300], file=sys.stderr)
 
 
+def _file_workarounds() -> None:
+    """Files the hand fix each new workaround of the mind's stands in for
+    (teeny_hands.workarounds); a failure is said, never fatal."""
+    try:
+        for ask in workarounds.run()["filed"]:
+            print(f"[broker] {ask['by']} stands in for {ask['key']}: filed as ask {ask['id']} for a person",
+                  file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - a scan that fails never stops the broker
+        print(f"[broker] the workaround scan failed: {type(exc).__name__}: {exc}"[:300], file=sys.stderr)
+
+
 def _keep_notes(stop: threading.Event) -> None:
-    """Snapshots the notes at start and every notes_keep.EVERY_SECS after."""
+    """Snapshots the notes, and files new workarounds' hand fixes, at start
+    and every notes_keep.EVERY_SECS after."""
     while True:
         _keep_once()
+        _file_workarounds()
         if stop.wait(notes_keep.EVERY_SECS):
             return
 
@@ -1818,6 +1834,9 @@ def main(argv: list[str]) -> int:
         return sweep()
     if argv == ["keep"]:
         print(json.dumps(notes_keep.snapshot()))
+        return 0
+    if argv == ["workarounds"]:
+        print(json.dumps(workarounds.run()))
         return 0
     if len(argv) == 2 and argv[0] == "operator-note":
         return operator_note(argv[1])

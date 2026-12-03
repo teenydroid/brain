@@ -23,7 +23,9 @@ Every status but pending and picked is an outcome, and every outcome carries
 a `note`, the why. It is the one ledger of asks, whoever asked: a person (a
 build request from x:mentions, mail:inbox or moltbook), the beat
 (`propose_change` as source `self`, `hand_to_mind` as `tick`), the wants feed
-(`wants`), and the mind's own pull requests opened with no ask (`mind`).
+(`wants`), the mind's own pull requests opened with no ask (`mind`), and
+the hand fix a workaround of the mind's stands in for (`workaround`,
+teeny_hands.workarounds), which only a merged change to that hand closes.
 Each ask's note in the mind's inbox carries its id as a `request: <id>` line.
 An outcome is written by `outcome` (the mind's `teeny request`, `teeny pr`,
 the babysitter, the operator), which moves the ask's note to inbox/done/ and
@@ -563,6 +565,10 @@ DIGEST_AFTER_SECS = 2 * 86400
 DOCTOR_AFTER_SECS = 7 * 86400
 #: Which asks the beat made, by source, as the intent it sent.
 BEAT_INTENTS = {"self": "propose_change", "tick": "hand_to_mind"}
+#: The source of a hand fix a workaround stands in for (teeny_hands.workarounds).
+WORKAROUND = "workaround"
+#: The line a pull request names its ask with (bin/lib/broker.py ASK_LINE).
+ASK_LINE = re.compile(r"^Ledger ask: ([1-9][0-9]{0,17}) \(build_requests\)[ \t]*$", re.M)
 
 _SAID = {
     "declined": "declined: not making it",
@@ -593,6 +599,28 @@ def ask(source: str, source_id: str, author: str | None, text: str) -> int:
     finally:
         conn.close()
     return int(row[0])
+
+
+def filed_since(source: str, since: float, skip: tuple[str, ...] = ()) -> int:
+    """How many asks of SOURCE were filed at or after SINCE, not counting
+    those whose source_id is in SKIP (a daily cap's count)."""
+    conn = _db()
+    try:
+        rows = conn.execute("SELECT source_id FROM build_requests WHERE source = ? AND created_at >= ?",
+                            (source, since)).fetchall()
+    finally:
+        conn.close()
+    return sum(1 for r in rows if r[0] not in skip)
+
+
+def known(source: str, source_id: str) -> bool:
+    """Whether the ledger already has this (source, source_id), open or not."""
+    conn = _db()
+    try:
+        return conn.execute("SELECT 1 FROM build_requests WHERE source = ? AND source_id = ?",
+                            (source, str(source_id))).fetchone() is not None
+    finally:
+        conn.close()
 
 
 def request_of(text: str | None) -> int | None:
@@ -667,7 +695,7 @@ def asker(source: str) -> tuple[str, str] | None:
         return head, "request_outcome"
     if source == "wants":
         return "self", "outcome"
-    if source == "mind":
+    if source in ("mind", WORKAROUND):
         return None
     return "hand", "outcome"
 
@@ -757,9 +785,16 @@ def _settle(request_id: int, status: str, why: str, pr: int | None = None, by: s
     conn = _db()
     try:
         with hand.transaction(conn):
-            row = conn.execute("SELECT status, note, pr FROM build_requests WHERE id = ?", (request_id,)).fetchone()
+            row = conn.execute("SELECT status, note, pr, source FROM build_requests WHERE id = ?",
+                               (request_id,)).fetchone()
             if row is None:
                 raise hand.Refused("unknown build request", rule="unknown", id=request_id)
+            if by == "mind" and row["source"] == WORKAROUND and status != "in_pr":
+                # The workaround is the mind's; the fix it stands in for is
+                # not, so its word never closes it.
+                raise hand.Refused(f"ask {request_id} is a hand fix your workaround stands in for: it closes only when "
+                                   "the hand change merges. Name it in bin/teeny pr as \"request\" to send the fix",
+                                   rule="workaround", id=request_id)
             pr = pr if pr is not None else row["pr"]
             if row["status"] == status and row["note"] == why and row["pr"] == pr:
                 return None
@@ -800,6 +835,43 @@ def outcome(request_id: Any, status: Any, why: Any, pr: Any = None, by: str = "m
     moved = file_note(request_id)
     told = tell(request_id)
     return {**done, "told": told, **({"filed": moved} if moved else {})}
+
+
+def release_pr(request_id: int, why: str, by: str = "babysitter") -> Json | None:
+    """A workaround's hand fix whose pull request ended without the fix
+    landing (closed, or merged without touching the hand): it waits on a
+    person again, naming no pull request, so the next one may name it.
+    None when the ask is not such an ask still waiting."""
+    why = _one_line(why, _NOTE_CHARS)
+    conn = _db()
+    try:
+        with hand.transaction(conn):
+            row = conn.execute("SELECT status, source FROM build_requests WHERE id = ?", (request_id,)).fetchone()
+            if row is None or row["source"] != WORKAROUND or row["status"] in FINAL:
+                return None
+            conn.execute("UPDATE build_requests SET status = 'needs_person', note = ?, pr = NULL, outcome_at = ?,"
+                         " told_at = ? WHERE id = ?", (why, hand.now(), hand.now(), request_id))
+            _event(conn, request_id, by, "needs_person", why)
+    finally:
+        conn.close()
+    return {"id": request_id, "status": "needs_person"}
+
+
+def workarounds(older_than: float = 0.0) -> list[Json]:
+    """The hand fixes workarounds stand in for that have not merged yet,
+    recorded more than OLDER_THAN seconds ago, oldest first: id, the
+    `hand:verb:rule` they name, status, pull request and age."""
+    conn = _db()
+    try:
+        marks = ",".join("?" for _ in FINAL)
+        rows = conn.execute(
+            f"SELECT id, source_id, status, pr, created_at FROM build_requests WHERE source = ?"
+            f" AND status NOT IN ({marks}) AND created_at <= ? ORDER BY created_at, id",
+            (WORKAROUND, *FINAL, hand.now() - older_than)).fetchall()
+    finally:
+        conn.close()
+    return [{"id": r["id"], "key": r["source_id"], "status": r["status"], "pr": r["pr"],
+             "age_days": round((hand.now() - float(r["created_at"])) / 86400, 1)} for r in rows]
 
 
 def by_pr(status: str = "in_pr") -> list[Json]:

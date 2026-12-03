@@ -211,3 +211,63 @@ class ClientRequestTest(tb.BrokerCase):
                          ("/request", {"id": 1, "outcome": "declined", "why": "x"}))
         self.assertIn("teeny request", broker_client.__doc__ + "".join(
             v for v in vars(broker_client).values() if isinstance(v, str)))
+
+
+class WorkaroundAskTest(AskCase):
+    """A workaround's hand fix (teeny_hands.workarounds) through the broker:
+    filed by `bin/broker workarounds`, sent by `teeny pr` as a draft for a
+    person, and never closed by the mind's word."""
+
+    def stand_in(self):
+        (self.home / "skills" / "id-gate").mkdir(parents=True)
+        done = self.broker("workarounds")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        (filed,) = json.loads(done.stdout)["filed"]
+        return filed["id"]
+
+    def test_bin_broker_workarounds_files_each_once(self):
+        rid = self.stand_in()
+        row = self.ask_row(rid)
+        self.assertEqual((row["source"], row["source_id"], row["status"]),
+                         ("workaround", "moltbook:dispatch:ids", "needs_person"))
+        self.assertTrue((self.inbox / f"workaround-{rid}.md").is_file())
+        again = self.broker("workarounds")
+        self.assertEqual(json.loads(again.stdout)["filed"], [])
+
+    def test_a_frozen_fix_named_by_teeny_pr_goes_to_a_person_and_the_ask_names_it(self):
+        rid = self.stand_in()
+        self.start(MIND_PRS_PER_DAY="1")
+        self.edited()
+        (self.tree / "bin" / "doctor").write_text("#!/bin/sh\necho checked first\n")
+        code, out = self.pr(request=rid)
+        self.assertEqual((code, out["status"], out["draft"]), (200, "ok", True), out)
+        (pr,) = [o.json() for o in self.opened()]
+        self.assertIn(f"Ledger ask: {rid} (build_requests)", pr["body"])
+        row = self.ask_row(rid)
+        self.assertEqual((row["status"], row["pr"]), ("needs_person", out["number"]))
+        told = self.rows("SELECT name FROM sqlite_master WHERE name = 'stimuli'") and \
+            self.rows("SELECT ref FROM stimuli WHERE ref LIKE 'request:%'")
+        self.assertFalse(told, "nobody but the mind is told")
+
+    def test_the_serving_broker_files_it_without_being_asked(self):
+        import time
+
+        (self.home / "skills" / "dispatch-block").mkdir(parents=True)
+        self.start()
+        deadline = time.monotonic() + 15
+        while not (self.root / "state" / "hands.db").exists() or not self.rows(
+                "SELECT name FROM sqlite_master WHERE name = 'build_requests'") or not self.rows(
+                "SELECT id FROM build_requests WHERE source = 'workaround' AND status = 'needs_person'"):
+            self.assertLess(time.monotonic(), deadline, "the broker never filed the workaround")
+            time.sleep(0.1)
+        ((key, status),) = self.rows("SELECT source_id, status FROM build_requests WHERE source = 'workaround'")
+        self.assertEqual((key, status), ("moltbook:dispatch:pre-check", "needs_person"))
+
+    def test_the_mind_cannot_close_it_by_its_word(self):
+        rid = self.stand_in()
+        self.start()
+        for outcome in ("declined", "shipped", "failed"):
+            code, out = self.post("/request", {"id": rid, "outcome": outcome, "why": "my skill covers it"})
+            self.assertEqual((code, out["status"]), (403, "refused"), outcome)
+            self.assertIn("closes only when the hand change merges", out["reason"])
+        self.assertEqual(self.ask_row(rid)["status"], "needs_person")

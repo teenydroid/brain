@@ -13,6 +13,7 @@ other build tests."""
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from unittest import mock
 from pathlib import Path
@@ -1007,7 +1008,7 @@ class SelectorTest(ReviseCase):
         real = mindclone.git.run
 
         def recording(cwd, *args, **kw):
-            seen.append(" ".join(map(str, args)))
+            seen.append([str(a) for a in args])
             return real(cwd, *args, **kw)
 
         hostile = ("--upload-pack=touch /tmp/x", "a b", "../main", "x..y", "-x", "a;rm -rf ~", "a:b", "a" * 5000,
@@ -1017,8 +1018,16 @@ class SelectorTest(ReviseCase):
                 with self.subTest(sent=sent[:20]), self.assertRaises(hand.Refused) as caught:
                     mindclone.ship(sent, "t", "b")
                 self.assertEqual(caught.exception.detail["rule"], "branch")
-        for word in ("upload-pack", "a b", "..", ";", "a:b", "a" * 50, "$(id)"):
-            self.assertFalse(any(word in line for line in seen), word)
+        # Check each argument on its own. Joining them with spaces let two commit
+        # ids side by side ("...a" then "b...") spell "a b" by accident. A plain
+        # commit range (<sha>..<sha>) is legitimate, so ".." is judged without it.
+        plain_range = re.compile(r"[0-9a-f]{40}\.\.[0-9a-f]{40}")
+        self.assertTrue(seen, "the test saw no git command, so it proves nothing")
+        for word in ("upload-pack", "a b", "..", ";", "a:b", "a" * 50, "$(id)", *hostile):
+            for call in seen:
+                for arg in call:
+                    shown = plain_range.sub("", arg) if word == ".." else arg
+                    self.assertNotIn(word, shown, f"{word[:20]!r} reached git in {call}")
         self.assertEqual(self.origin_ref(f"refs/heads/{BRANCH}"), self.first)
 
     def test_a_pull_request_copy_says_how_to_send_its_update(self):

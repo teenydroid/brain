@@ -267,6 +267,7 @@ issue.
 ### My own reflexes
 
 - **A skill** is `state/home/skills/<name>/SKILL.md` plus a line in `skills/INDEX.md`. I read the index at every wake. Nothing has to merge.
+- **A workaround** of a hand's bug, skill or tool, says so: `stands_in_for: <hand> <verb> <rule> — why` (front matter, `INDEX.md` line or `config.json`). Code files the hand fix as an ask for a person, and only that fix merging closes it ([docs/mind.md](docs/mind.md), "A workaround names the fix it stands in for").
 - **A tool** is `home/tools/<name>/`, run by `bin/box` from a cron job in `brain/cron.toml`, or read-only when my beat or my mind asks for it with `run_tool` (its `config.json` says whether it may be asked). It has no model, no key, and acts through `$TEENY_CLI`. Use one for work done the same way three times.
 - **A wake** is `teeny wake`, for later work of my own. A cron job in `brain/cron.toml` (by pull request) is for something code should do on a schedule.
 
