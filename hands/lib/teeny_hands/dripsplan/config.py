@@ -216,13 +216,16 @@ def validate(doc, source="<config>"):
         if key not in ("recipient", "entries", "weights", "note"):
             issues.append(f"{key}: unknown key (allowed: recipient, entries, "
                           f"weights, note)")
+    for key in ("recipient", "note"):
+        if key in doc and not isinstance(doc[key], str):
+            issues.append(f"{key}: must be text, got {doc[key]!r}")
     if issues:
         raise ConfigError([f"{source}: {issue}" for issue in issues])
     return {
-        "recipient": str(doc.get("recipient", "")),
+        "recipient": doc.get("recipient", ""),
         "entries": [_scalar(item) for item in entries],
         "weights": list(doc.get("weights")),
-        "note": str(doc.get("note", "")),
+        "note": doc.get("note", ""),
     }
 
 
