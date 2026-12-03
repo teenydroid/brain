@@ -1,7 +1,7 @@
 """Tinker's side of hands/tinker, run under the Tinker venv, never imported by a hand.
 
     PYTHON -I runner.py train  < {"staged", "log", "base", "epochs", "lr", "rank", "batch", "name"}
-    PYTHON -I runner.py export < {"state", "out"}
+    PYTHON -I runner.py export < {"state", "out", "base"}
     PYTHON -I runner.py sample < {"sampler", "base", "prompts", "n", "max_tokens", "temperature", "system"}
 
 TINKER_API_KEY is the only secret in its environment, and nothing here prints
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -66,12 +67,101 @@ def train(ask: dict) -> dict:
     return answer
 
 
+#: Tinker's names for Inkling-2-Mini's attention parts -> the modules transformers loads them as.
+ATTENTION = {"wq_du": "q_proj.linear", "wk_dv": "k_proj.linear", "wv_dv": "v_proj.linear", "wo_ud": "o_proj.linear",
+             "gate_attn": "o_proj.gate_proj", "wr_du": "relative_position_bias.linear"}
+LORA_KEY = re.compile(r"language_model\.(?:layers\.(\d+)\.(?:attn\.(\w+)|mlp\.experts\.(w[123]))|lm_head)\.lora_([AB])\.weight")
+#: Bases whose adapters Tinker writes under names no PEFT model has, and their sizes: experts, unpadded vocabulary.
+CONVERTED = {"thinkingmachines/Inkling-2-Mini": (128, 200058)}
+
+
+def lora_key(key: str) -> tuple[str, str, str]:
+    """(where, part, "A" or "B") of one Tinker tensor: where is a PEFT module's
+    name, or "experts:<layer>" for a piece of a fused expert parameter."""
+    m = LORA_KEY.fullmatch(key)
+    if not m or (m[2] and m[2] not in ATTENTION):
+        raise ValueError(f"not a tensor this base's adapter has: {key[:120]}")
+    layer, attention, expert, side = m.groups()
+    if layer is None:
+        return "lm_head", "", side
+    if attention:
+        return f"model.language_model.layers.{layer}.self_attn.{ATTENTION[attention]}", "", side
+    return f"experts:{layer}", expert, side
+
+
+def to_peft(tensors: dict, experts: int, vocab: int) -> dict:
+    """Tinker's tensors under PEFT's names and shapes, rounded to bf16.
+
+    Attention and lm_head are renames (lm_head loses its padding rows, which
+    transformers drops too). The experts are fused 3-D parameters: gate (w1)
+    over up (w3) is one, at twice the rank, and down (w2) the other. PEFT keeps
+    A as (experts*rank, in) and B as (out, rank*experts), and nests gate_up
+    inside down, so gate_up's keys carry base_layer."""
+    import torch  # noqa: PLC0415
+
+    out, pieces = {}, {}
+    for key, value in tensors.items():
+        where, part, side = lora_key(key)
+        if where.startswith("experts:"):
+            pieces.setdefault(int(where.split(":")[1]), {})[part, side] = value.expand(experts, *value.shape[1:])
+            continue
+        if where == "lm_head" and side == "B":
+            value = value[:vocab]
+        out[f"base_model.model.{where}.lora_{side}.weight"] = value
+
+    def put(name: str, a, b) -> None:
+        out[f"{name}lora_A.weight"] = a.reshape(-1, a.shape[-1])
+        out[f"{name}lora_B.weight"] = b.permute(1, 2, 0).reshape(b.shape[1], -1)
+
+    for layer, p in pieces.items():
+        if len(p) != 6:
+            raise ValueError(f"layer {layer}'s experts are incomplete: {sorted(p)}")
+        name = f"base_model.model.model.language_model.layers.{layer}.mlp.experts."
+        gate, up = p["w1", "B"], p["w3", "B"]
+        put(name + "base_layer.", torch.cat([p["w1", "A"], p["w3", "A"]], 1),
+            torch.cat([torch.cat([gate, torch.zeros_like(gate)], 2), torch.cat([torch.zeros_like(up), up], 2)], 1))
+        put(name, p["w2", "A"], p["w2", "B"])
+    return {k: v.to(torch.bfloat16).contiguous() for k, v in out.items()}
+
+
+def peft_config(base: str, rank: int, alpha: int) -> dict:
+    fused = r".*\.mlp\.experts\.gate_up_proj"
+    return {"peft_type": "LORA", "task_type": "CAUSAL_LM", "base_model_name_or_path": base, "r": rank, "lora_alpha": alpha,
+            "lora_dropout": 0.0, "bias": "none", "inference_mode": True,
+            "target_modules": r".*\.layers\.\d+\.self_attn\.(" + "|".join(re.escape(v) for v in ATTENTION.values()) + ")|lm_head",
+            "target_parameters": ["mlp.experts.gate_up_proj", "mlp.experts.down_proj"],
+            "rank_pattern": {fused: 2 * rank}, "alpha_pattern": {fused: 2 * alpha}}
+
+
+def convert(out: Path, base: str) -> bool:
+    """Rewrites a downloaded adapter in place so plain transformers and PEFT
+    load it. False, and nothing touched, for a base that needs no conversion."""
+    if base not in CONVERTED:
+        return False
+    from safetensors import safe_open  # noqa: PLC0415
+    from safetensors.torch import save_file  # noqa: PLC0415
+
+    weights, config = out / "adapter_model.safetensors", out / "adapter_config.json"
+    said = json.loads(config.read_text(encoding="utf-8"))
+    if any(said.get(k) for k in ("rank_pattern", "alpha_pattern", "use_rslora", "use_dora", "modules_to_save")):
+        raise ValueError("this adapter's config is not the plain LoRA the conversion knows")
+    with safe_open(str(weights), "pt") as fh:
+        tensors = {k: fh.get_tensor(k) for k in fh.keys()}
+    save_file(to_peft(tensors, *CONVERTED[base]), str(out / "converted"), metadata={"format": "pt"})
+    (out / "converted").replace(weights)
+    config.write_text(json.dumps(peft_config(base, said["r"], said["lora_alpha"]), indent=2) + "\n", encoding="utf-8")
+    return True
+
+
 def export(ask: dict) -> dict:
-    """Downloads a training checkpoint's adapter files as Tinker writes them."""
+    """Downloads a training checkpoint's adapter, converted to PEFT's names
+    when Tinker's are not the ones transformers loads."""
     from tinker_cookbook import weights  # noqa: PLC0415
 
+    out = Path(ask["out"])
     weights.download(tinker_path=ask["state"], output_dir=ask["out"])
-    return {"files": sorted(p.name for p in Path(ask["out"]).iterdir())}
+    converted = convert(out, tokenizer_name(ask["base"]))
+    return {"files": sorted(p.name for p in out.iterdir()), "converted": converted}
 
 
 def step_of(checkpoint: dict) -> int | None:
