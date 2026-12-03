@@ -59,6 +59,12 @@ class BoardFenceTest(Scratch):
         with self.assertRaises(hand.HandError):
             client.boards("x,pol")
 
+    def test_a_board_list_naming_no_board_is_refused(self):
+        for value in (",", " , "):
+            with self.assertRaises(hand.HandError, msg=value):
+                client.boards(value)
+        self.assertEqual(client.boards("x,,lit"), ["x", "lit"])
+
     def test_a_refused_board_is_never_requested(self):
         with self.assertRaises(hand.HandError):
             reads.catalog("pol", 5)
