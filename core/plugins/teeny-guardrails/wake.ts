@@ -1,5 +1,6 @@
 // The inbox-pass block put in front of the mind's turn (see wakeContext).
 import { execFile } from "node:child_process";
+import { ownWakeOf } from "./guard.js";
 import type { ThreadContextPolicy, WakeContextPolicy } from "./policy.js";
 
 export type RunCommand = (file: string, args: string[], opts: { cwd: string; env: Record<string, string>; timeoutMs: number }) => Promise<string>;
@@ -11,19 +12,27 @@ const runCommand: RunCommand = (file, args, opts) =>
 
 /**
  * The reply-pass block (bin/reply-queue): what waits in the inbox, put in front of the mind's turn so a beat does
- * not spend tool calls listing it. A read-only command with only HOME, PATH and LANG in its environment; like
- * recall it fails open (no block, the turn goes on) and is cut to `maxChars`.
+ * not spend tool calls listing it. A read-only command with only HOME, PATH and LANG in its environment, and
+ * TEENY_WAKE_JOB when the turn's prompt is one of the mind's own wakes (`[cron:<id> mind.<name>] `), so the digest
+ * never calls that wake quiet; like recall it fails open (no block, the turn goes on) and is cut to `maxChars`.
  */
 export async function wakeContext(
   policy: WakeContextPolicy | undefined,
   agentId: string | undefined,
   run: RunCommand = runCommand,
   log: (line: string) => void = () => undefined,
+  prompt?: unknown,
 ): Promise<string | undefined> {
   if (!policy || !agentId || !policy.agents.includes(agentId)) return undefined;
   try {
     const [file, ...args] = policy.argv as [string, ...string[]];
-    const env = { HOME: process.env.HOME ?? "/", PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", LANG: process.env.LANG ?? "C.UTF-8" };
+    const job = ownWakeOf(prompt);
+    const env = {
+      HOME: process.env.HOME ?? "/",
+      PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+      LANG: process.env.LANG ?? "C.UTF-8",
+      ...(job ? { TEENY_WAKE_JOB: job } : {}),
+    };
     const out = (await run(file, args, { cwd: policy.cwd, env, timeoutMs: policy.timeoutMs })).trim();
     // One line per run of an agent that gets the block, so the log says whether a run was given it.
     log(out ? `teeny-guardrails: inbox pass injected for ${agentId} (${Math.min(out.length, policy.maxChars)} chars)` : `teeny-guardrails: inbox pass for ${agentId} is empty, nothing injected`);

@@ -274,6 +274,27 @@ class Answering(Scratch):
         got = x_replies.answer(mention, turn=turn, send=lambda *_: (0, {"id": "9"}))
         self.assertEqual((got["outcome"], len(seen)), ("replied", 1))
 
+    def test_a_draft_the_credit_pause_held_is_sent_as_it_is_up_to_a_day_later(self):
+        mention = {"id": "101", "conversation_id": "100", "text": "gm"}
+        turn, _ = self.turns('{"reply": "gm yourself"}')
+        got = x_replies.answer(mention, turn=turn, send=lambda *_: (2, {"refused": "X is paused", "rule": "x_paused"}))
+        self.assertEqual((got["outcome"], self.marks), ("x_paused", []))
+        os.environ["TEENY_NOW"] = str(NOW + x_replies.HELD_SECS + 3600)
+        sent = []
+        x_replies.answer(mention, turn=lambda *_: self.fail("no new turn"),
+                         send=lambda to, text: (sent.append(text) or (0, {"id": "9"})))
+        self.assertEqual(sent, ["gm yourself"])
+
+    def test_no_turn_is_spent_while_x_is_paused(self):
+        from unittest import mock
+
+        from teeny_hands.x import credit
+
+        with mock.patch.object(x_replies, "enabled", lambda: True), \
+                mock.patch.object(credit, "writes_paused", lambda: NOW + 900), \
+                mock.patch.object(x_replies, "waiting", side_effect=AssertionError("not read")):
+            self.assertIn("credits ran out", x_replies.run()["skipped"])
+
     def test_the_turn_is_told_a_draft_not_in_the_thread_was_never_sent(self):
         text = x_replies.message_for({"id": "101", "author_username": "a", "text": "gm"})
         self.assertIn("was never sent", text)

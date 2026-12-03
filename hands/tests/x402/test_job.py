@@ -66,7 +66,9 @@ class SettingsTest(unittest.TestCase):
 
     def test_set_but_off_is_still_checked(self):
         self.bad("above zero", X402_FUND_FLOOR_USD="0")
+        self.bad("below X402_FUND_TARGET_USD", X402_FUND_FLOOR_USD="10", X402_FUND_TARGET_USD="5")
         self.bad("X402_FUND_COOLDOWN_MIN", X402_FUND_COOLDOWN_MIN="1")
+        self.bad("X402_FUND_COOLDOWN_MIN", X402_FUND_COOLDOWN_MIN="²")
         self.bad("X402_FUND_KEEP_SOL", X402_FUND_KEEP_SOL="50")
 
     def test_the_search_limits_are_checked(self):

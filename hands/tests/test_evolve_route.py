@@ -58,7 +58,10 @@ class NoLabelPublisher(FakePublisher):
         return super().open_issue(repo, title, body, judge=judge)
 
 
-class Routed(EvolveCase):
+class RoutedCase(EvolveCase):
+    """A scratch box with the ask ledger and a guard that passes every
+    brief; the helpers, no tests (test_evolve_worse.py builds on it)."""
+
     def setUp(self):
         super().setUp()
         self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=1)
@@ -106,6 +109,9 @@ class Routed(EvolveCase):
 
     def status_row(self, fid):
         return next(r for r in evolve.status()["findings"]["current"] if r["id"] == fid)
+
+
+class Routed(RoutedCase):
 
     # --- (c) the agentic mind ------------------------------------------------------------------
 
@@ -197,11 +203,14 @@ class Routed(EvolveCase):
     # --- (d) a frozen path: to the mind for a draft, or a public issue ----------------------------------
 
     def wants_off(self):
-        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=0)
+        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=0, EVOLVE_FROZEN_PRS_PER_DAY=0)
 
-    def test_with_wants_on_a_frozen_fix_goes_to_the_mind_saying_it_opens_as_a_draft(self):
+    def test_with_evolves_drafts_off_and_wants_on_a_frozen_fix_goes_to_the_mind_saying_it_opens_as_a_draft(self):
         # 2026-12-02: a public issue carried prose and no patch. The mind
-        # writes one, and its teeny pr sends it to a person as a draft.
+        # writes one, and its teeny pr sends it to a person as a draft. Since
+        # bin/evolve writes the patch itself (EVOLVE_FROZEN_PRS_PER_DAY), this
+        # is where a fix goes with that off, or once its own tries gave up.
+        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=1, EVOLVE_FROZEN_PRS_PER_DAY=0)
         fid = "f:refusals:x-quote:duplicate"
         self.refusals("x-quote", 6)
         self.tried_twice(fid)
@@ -273,8 +282,8 @@ class Routed(EvolveCase):
         self.tried_twice("f:refusals:brief:duplicate")
         self.refusals("x-quote", 6)
         self.tried_twice("f:refusals:x-quote:duplicate", events=(4, 5), gen=3)
-        for on, kinds in ((1, ["mind", "mind"]), (0, ["issue", "mind"])):
-            self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=on)
+        for on, drafts, kinds in ((1, 1, ["draft", "mind"]), (1, 0, ["mind", "mind"]), (0, 0, ["issue", "mind"])):
+            self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=on, EVOLVE_FROZEN_PRS_PER_DAY=drafts)
             cfg = evolve.load_config()
             routes = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
             self.assertEqual(sorted(r["to"] for r in routes), kinds)

@@ -22,7 +22,10 @@
                       operator and `sitter_left_comment`. What it wrote is in
                       state/sitter/decisions.jsonl, not here. And `skipped`:
                       a pull request whose call answered 403 or 404, with
-                      the method, path and status (audit.skip)
+                      the method, path and status (audit.skip). And how a
+                      pull request ended without the babysitter (ended.py):
+                      `person_merge` and `person_close` with the person's
+                      login, `pr_ended` for one Teeny's own account ended
 
 No row carries a pull request's words. The dream and the audit read these
 tables, and a payload kept here would reach the model it was written for.

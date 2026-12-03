@@ -43,6 +43,8 @@ from . import caps, chain, draw, eligibility, merkle, publish, store
 
 Json = dict[str, Any]
 MAX_DEADLINE_DAYS = 30
+#: hands/x's refusal while X's API credits are out (x/credit.py).
+X_PAUSED = "x_paused"
 #: Random winners one round may have: every candidate fits one X lookup call.
 MAX_WINNERS = 99
 #: How long after the deadline the draw waits for the judge before it gives
@@ -524,7 +526,14 @@ def draw_round(round_id: int, x: Any = None) -> Json:
                     return
                 lookups += 1
                 conn.execute("UPDATE giveaway_rounds SET lookups_used = ? WHERE id = ?", (lookups, round_id))
-                found = _lookup([e["user_id"] for e in pending], x)
+                try:
+                    found = _lookup([e["user_id"] for e in pending], x)
+                except hand.Refused as refused:
+                    if refused.detail.get("rule") == X_PAUSED:
+                        # X was paused and looked nobody up: the draw waits, its lookups unspent.
+                        lookups -= 1
+                        conn.execute("UPDATE giveaway_rounds SET lookups_used = ? WHERE id = ?", (lookups, round_id))
+                    raise
                 for entry in pending:
                     looked.add(entry["id"])
                     user = found.get(entry["user_id"])

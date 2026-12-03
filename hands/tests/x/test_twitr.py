@@ -13,7 +13,7 @@ from .support import T0, Guard, Scratch, me
 from teeny_hands import hand
 from teeny_hands.wallet import x402 as wallet_x402
 from teeny_hands.x import cache, publish, twitr
-from teeny_hands.x.client import XApi
+from teeny_hands.x.client import XApi, XPaused
 from teeny_hands.x.model import SearchOptions
 
 
@@ -225,3 +225,24 @@ class AccountTest(Twitr):
         self.assertTrue(self.core.params["signIn"])
         self.assertEqual(self.core.params["maxAmountAtomic"], twitr.FREE)
         self.assertEqual(self.core.body(), {"username": "teenydroid"})
+
+
+class TwitrIsNotXCreditsTest(Twitr):
+    """twitr.sh is its own paid service: its 402 ("still asks for payment",
+    the wallet would not pay) is not X saying my API credits ran out, so it
+    must not start the credit pause that refuses every X call."""
+
+    def test_a_twitr_402_pauses_nothing(self):
+        from teeny_hands.x import credit
+
+        self.core.answer(402, {"title": "PaymentRequired"})
+        with self.assertRaises(twitr.TwitrError) as caught:
+            twitr.client().create_post("hi")
+        self.assertEqual(caught.exception.status, 402)
+        self.assertNotIsInstance(caught.exception, XPaused)
+        self.assertIsNone(credit.paused())
+        # A 402 twitr gave a read falls back to X, and still starts no pause.
+        self.core.answer(402, {"title": "PaymentRequired"})
+        self.x.route("GET", "/2/tweets/77", {"data": {"id": "77", "text": "from x"}})
+        self.assertEqual(twitr.client().get_post("77")["text"], "from x")
+        self.assertIsNone(credit.paused())
