@@ -37,7 +37,7 @@ shell and the tests.
   entry to `waiting`, retries at the next UTC midnight and records `carried` with reason
   `no-slot`: a full day never marks the post failed. `voice` marks the
   entry needs-rewrite, never retried unchanged; `other` records the refusal
-  without moving the retry time. Three non-cap refusals park the entry.
+  without moving the retry time. Three non-cap refusals park the entry, `queued` or `waiting`.
 - `next` and `add` mark an active entry whose expiry has passed `expired`,
   so its reference can be queued again. `refused` only works on a queued
   entry, and a voice refusal stays needs-rewrite however many came before.
@@ -46,8 +46,10 @@ shell and the tests.
 - `sent` closes an entry and records `posted`.
 - Every result is appended to `events`: `posted`, `carried`, `expired` or
   `refused`. `stats --days 7` counts those events in the window, including
-  `no_slot_refused` separately. `no_slot_lost` counts final expiry/refusal
-  events on entries previously carried for no slot, and
+  `no_slot_refused` separately. `no_slot_lost` counts an entry's final
+  event when it is an expiry, or a refusal that parked it or marked it
+  needs-rewrite, after a no-slot carry (a retryable refusal that later
+  posts is not a loss), and
   `longest_ready_to_posted_seconds` measures the longest completed wait.
   Legacy entries without events still load. `--since` retains the old
   status-count view for entries added since then.

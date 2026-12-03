@@ -43,7 +43,7 @@ Rules (issue #839):
   marks the entry
   needs-rewrite, which is never retried unchanged. `other` records the
   refusal without moving the retry time. Three non-cap refusals park the
-  entry.
+  entry, whether it is `queued` or `waiting`.
 - `sent` closes an entry and records `posted`.
 - Every result is appended to `events`: `posted`, `carried`, `expired` or
   `refused`. `stats --days 7` counts those events in the window, including
@@ -351,7 +351,8 @@ def cmd_refused(flags, pos, at):
         elif reason == "voice":
             entry["status"] = "needs-rewrite"
             entry["next_try"] = None
-    if entry["refusal_count"] >= PARK_AFTER_REFUSALS and entry["status"] == "queued":
+    non_cap = sum(1 for r in entry["refusals"] if r.get("reason") != "cap")
+    if non_cap >= PARK_AFTER_REFUSALS and entry["status"] in ACTIVE_STATUSES:
         entry["status"] = "parked"
         entry["next_try"] = None
     save_queue(path, entries)
@@ -390,11 +391,11 @@ def cmd_stats(flags, pos, at):
     if flags.get("days"):
         try:
             days = int(flags["days"])
-        except ValueError:
+            since = at - datetime.timedelta(days=days)
+        except (ValueError, OverflowError):
             return fail(f"days must be a positive integer, got {flags['days']!r}")
         if days < 1:
             return fail("days must be a positive integer")
-        since = at - datetime.timedelta(days=days)
     path = flags.get("queue") or os.environ.get("POST_QUEUE_FILE") or default_queue_path()
     entries = load_queue(path)
     if since is not None and days is None:
@@ -420,15 +421,24 @@ def cmd_stats(flags, pos, at):
         if int(e.get("refusal_count", 0)) > 2:
             counts["more_than_two_refusals"] += 1
         events = e.get("events", [])
-        had_no_slot = any(event.get("reason") == "no-slot" for event in events)
-        for event in events:
+        carried_before = False
+        for index, event in enumerate(events):
+            was_carried = carried_before
+            if event.get("result") == "carried" and event.get("reason") == "no-slot":
+                carried_before = True
             when = parse_time(event.get("at"))
             if since is not None and (when is None or when < since):
                 continue
             result = event.get("result")
             if result in RESULTS and days is not None:
                 counts[result] += 1
-                if result in ("expired", "refused") and had_no_slot:
+                # A loss is the entry's final event, after a no-slot carry:
+                # expiry, or a refusal that left it parked or needing a rewrite.
+                # A retryable refusal that later posts is not a lost post.
+                final = index == len(events) - 1
+                if (was_carried and final and (result == "expired" or (
+                        result == "refused"
+                        and e.get("status") in ("parked", "needs-rewrite")))):
                     counts["no_slot_lost"] += 1
             if result == "refused" and event.get("reason") == "no-slot":
                 counts["no_slot_refused"] += 1

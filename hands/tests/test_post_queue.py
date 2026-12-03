@@ -137,6 +137,61 @@ class PostQueueTest(unittest.TestCase):
         self.assertEqual(stats["no_slot_lost"], 1)
         self.assertEqual(stats["longest_ready_to_posted_seconds"], 5 * 60 * 60)
 
+    def test_waiting_entry_is_parked_by_three_non_cap_refusals(self):
+        entry = self.add("notes/waiting-park.md")
+        self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T1)
+        for hour in ("08", "09"):
+            _, data = self.run_tool("refused", entry["id"], "--reason", "other",
+                                    "--now", f"2026-12-03T{hour}:00:00Z")
+            self.assertEqual(data["entry"]["status"], "waiting")
+        _, data = self.run_tool("refused", entry["id"], "--reason", "other",
+                                "--now", "2026-12-03T10:00:00Z")
+        self.assertEqual(data["entry"]["status"], "parked")
+        _, nxt = self.run_tool("next", "--now", T3)
+        self.assertIsNone(nxt["entry"])
+
+    def test_repeated_cap_carries_do_not_park_an_entry(self):
+        entry = self.add("notes/carry-forever.md")
+        for day in ("03", "04", "05", "06"):
+            _, data = self.run_tool("refused", entry["id"], "--reason", "cap",
+                                    "--now", f"2026-12-{day}T06:00:00Z")
+        self.assertEqual(data["entry"]["status"], "waiting")
+
+    def test_retryable_refusals_that_later_post_are_not_lost_posts(self):
+        entry = self.add("notes/recovers.md")
+        self.run_tool("refused", entry["id"], "--reason", "gap", "--now", T1)
+        self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T2)
+        self.run_tool("refused", entry["id"], "--reason", "other", "--now", T3)
+        self.run_tool("sent", entry["id"], "--now", T4)
+        _, stats = self.run_tool("stats", "--days", "7", "--now", T4)
+        self.assertEqual(stats["no_slot_lost"], 0)
+        self.assertEqual(stats["refused"], 2)
+
+    def test_refusal_before_the_carry_is_not_a_no_slot_loss(self):
+        entry = self.add("notes/early-refusal.md", expiry="2026-12-05T12:00:00Z")
+        self.run_tool("refused", entry["id"], "--reason", "gap", "--now", T1)
+        self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T2)
+        self.run_tool("next", "--now", "2026-12-06T00:00:00Z")
+        _, stats = self.run_tool("stats", "--days", "7", "--now", "2026-12-06T00:00:00Z")
+        self.assertEqual(stats["no_slot_lost"], 1)
+        other = self.add("notes/early-only.md", now=T3)
+        self.run_tool("refused", other["id"], "--reason", "voice", "--now", T3)
+        _, stats = self.run_tool("stats", "--days", "7", "--now", "2026-12-06T00:00:00Z")
+        self.assertEqual(stats["no_slot_lost"], 1)
+
+    def test_a_refusal_that_parks_after_a_carry_is_a_no_slot_loss(self):
+        entry = self.add("notes/parks.md")
+        self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T1)
+        for hour in ("08", "09", "10"):
+            self.run_tool("refused", entry["id"], "--reason", "other",
+                          "--now", f"2026-12-03T{hour}:00:00Z")
+        _, stats = self.run_tool("stats", "--days", "7", "--now", T3)
+        self.assertEqual(stats["no_slot_lost"], 1)
+
+    def test_stats_rejects_a_huge_days_value_cleanly(self):
+        code, _ = self.run_tool("stats", "--days", "99999999999")
+        self.assertEqual(code, 1)
+
     def test_next_returns_at_most_one_due_entry(self):
         low = self.add("notes/draft-low.md", "1")
         high = self.add("notes/draft-high.md", "9")
