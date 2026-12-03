@@ -3550,14 +3550,21 @@ def change_reach(cand: Mapping[str, Any]) -> Reach:
     Anything else (code, a hand, a skill, the core; or no patch on record)
     reaches every job: the eval's "none" means no draft reads it, not that no
     live job runs it."""
-    try:
-        patch = (evolve_dir() / str(cand["patch"])).read_text(encoding="utf-8")
-    except (KeyError, OSError):
-        return EVERY_JOB
-    paths = set(re.findall(r"^diff --git a/(\S+) b/", patch, re.M))
-    if not paths or len(re.findall(r"^diff --git ", patch, re.M)) > len(re.findall(r"^diff --git a/\S+ b/\S+$",
-                                                                                 patch, re.M)):
-        return EVERY_JOB  # a header it cannot read (a quoted path): no narrower reach is known
+    if isinstance(cand.get("paths"), list) and not cand.get("patch"):
+        # A merged pull request that is not one of mine from evolve (bin/cycle
+        # check): the paths GitHub says it changed, with no patch on record.
+        paths = {str(p) for p in cand["paths"] if isinstance(p, str) and p}
+        if not paths:
+            return EVERY_JOB
+    else:
+        try:
+            patch = (evolve_dir() / str(cand["patch"])).read_text(encoding="utf-8")
+        except (KeyError, OSError):
+            return EVERY_JOB
+        paths = set(re.findall(r"^diff --git a/(\S+) b/", patch, re.M))
+        if not paths or len(re.findall(r"^diff --git ", patch, re.M)) > len(re.findall(r"^diff --git a/\S+ b/\S+$",
+                                                                                     patch, re.M)):
+            return EVERY_JOB  # a header it cannot read (a quoted path): no narrower reach is known
     jobs: set[str] = set()
     prompt = False
     for path in paths:
@@ -8304,7 +8311,7 @@ def _who(check: Mapping[str, Any]) -> str:
 def _touched(cand: Mapping[str, Any]) -> list[str] | None:
     """What CAND's patch on record touched, or None with no patch on record
     (evolve_route.hurt_by)."""
-    return _patch_paths(cand) if cand.get("patch") else None
+    return _patch_paths(cand) if cand.get("patch") or isinstance(cand.get("paths"), list) else None
 
 
 #: What `_patch_paths` puts in for a header it cannot read (git quotes a
@@ -8315,7 +8322,10 @@ UNREAD_PATH = "?unreadable-path"
 def _patch_paths(cand: Mapping[str, Any]) -> list[str]:
     """The paths CAND's change touched (its patch on record), or none. A
     `diff --git` header the plain form does not match (a quoted path) adds
-    UNREAD_PATH, so the change is never taken for words only."""
+    UNREAD_PATH, so the change is never taken for words only. A merged pull
+    request bin/cycle check watches carries its `paths` instead of a patch."""
+    if isinstance(cand.get("paths"), list) and not cand.get("patch"):
+        return sorted({str(p) for p in cand["paths"] if isinstance(p, str) and p})
     try:
         patch = (evolve_dir() / str(cand["patch"])).read_text(encoding="utf-8")
     except (KeyError, OSError, UnicodeDecodeError):
@@ -8895,6 +8905,18 @@ def _scrub(text: str) -> str:
     return text
 
 
+def revert_names(cand: Mapping[str, Any]) -> tuple[str, str, str]:
+    """(label, name, who) of CAND's revert: an evolve change's `gen-<n>-c<k>`,
+    undone by evolve-watch; a merged pull request bin/cycle check watches
+    names its own (`label`, `name`, `watcher`: pr-870, #870, bin/cycle check)."""
+    if cand.get("label"):
+        label = str(cand["label"])
+    else:
+        gen = int(cand["gen"])
+        label = f"{gen}-c{cand['cand']}" if cand.get("cand") else str(gen)
+    return label, str(cand.get("name") or f"gen-{label}"), str(cand.get("watcher") or "evolve-watch")
+
+
 def watch_problem(cfg: Config, cand: Mapping[str, Any], label: str, reasons: list[str], checks: Mapping[str, Any],
                   done: Mapping[str, Any], cause: Mapping[str, Any] | None = None) -> Problem:
     """The public issue of a watch revert: what happened, the change and its
@@ -8902,7 +8924,9 @@ def watch_problem(cfg: Config, cand: Mapping[str, Any], label: str, reasons: lis
     error classes, what was left out and why) and what help is wanted.
     Never a run's output, a hold's text, a probe's answers or anything from
     secrets/: counts, job names and classes only."""
-    lines = [f"evolve-watch reverted gen-{label} (candidate {cand['id']}), merged {cand.get('merged_at') or '?'}: "
+    _, name, who = revert_names({**cand, "label": label})
+    lines = [f"{who} reverted {name}" + (f" (candidate {cand['id']})" if cand.get("gen") is not None else "")
+             + f", merged {cand.get('merged_at') or '?'}: "
              f"{str(cand.get('title') or 'untitled')[:160]} ({_merged_pr(cfg, cand)}).", "", "## Why", ""]
     lines += [f"- {r}" for r in reasons]
     lines += ["", "## The numbers", "", f"Checked {checks.get('hours')} h after the merge."]
@@ -8983,7 +9007,8 @@ def watch_problem(cfg: Config, cand: Mapping[str, Any], label: str, reasons: lis
               "(docs/evolve.md, \"evolve-watch\"). If these numbers are noise, say so on the revert and close it.",
               "- If it is real: what in the change caused it, so the next candidate avoids it."]
     return Problem("watch-revert", f"watch-revert:{cand['id']}",
-                   f"evolve-watch reverted gen-{label}" + (f" (#{cand['pr_number']})" if cand.get("pr_number") else ""),
+                   f"{who} reverted {name}" + (f" (#{cand['pr_number']})" if cand.get("pr_number")
+                                               and name != f"#{cand['pr_number']}" else ""),
                    "\n".join(lines) + HELP_FOOTER, judge=True)
 
 
@@ -8992,17 +9017,24 @@ def revert(cfg: Config, cand: Json, publisher: Publisher | None, reasons: list[s
     """A revert pull request for the merge, from Teeny's clone (which
     the loop never merges: the babysitter or a person does), and its public
     issue (watch_problem). Nothing latches. Under DRY_RUN it says what it
-    would have done."""
-    gen = int(cand["gen"])
-    label = f"{gen}-c{cand['cand']}" if cand.get("cand") else str(gen)
-    branch = f"{REVERT_PREFIX}{label}"
-    title = f"Revert gen-{label}"
-    pr_ref = f" (#{cand['pr_number']})" if cand.get("pr_number") else ""
-    body = (f"evolve-watch reverts gen-{label}{pr_ref}, which was merged.\n\n"
-            f"The numbers are in the issue \"evolve-watch reverted gen-{label}\" on {cfg['EVOLVE_ISSUE_REPO']}. "
-            "Nothing waits on this pull request: the loop keeps running.")
+    would have done.
+
+    CAND may name its revert (revert_names) and ask for a draft
+    (`revert_labels`): bin/cycle check opens its reverts as drafts labelled
+    needs-operator, which the babysitter never merges, so a person does;
+    a draft for a person may touch frozen paths, which it then names."""
+    label, name, who = revert_names(cand)
+    branch = f"{cand.get('revert_prefix') or REVERT_PREFIX}{label}"
+    title = f"Revert {name}"
+    labels = [str(x) for x in cand.get("revert_labels") or []]
+    pr_ref = f" (#{cand['pr_number']})" if cand.get("pr_number") and name != f"#{cand['pr_number']}" else ""
+    body = (f"{who} reverts {name}{pr_ref}, which was merged.\n\n"
+            f"The numbers are in the issue \"{who} reverted {name}\" on {cfg['EVOLVE_ISSUE_REPO']}. "
+            + ("A person reviews and merges this draft; nothing else waits on it." if labels else
+               "Nothing waits on this pull request: the loop keeps running."))
     if dry_run():
-        out: Json = {"dry_run": True, "would_open_pr": {"branch": branch, "title": title}}
+        out: Json = {"dry_run": True, "would_open_pr": {"branch": branch, "title": title,
+                                                         **({"draft": True, "labels": labels} if labels else {})}}
         out["issue"] = raise_problem(cfg, watch_problem(cfg, cand, label, reasons or [], checks or {}, out, cause),
                                      None)
         return out
@@ -9027,9 +9059,14 @@ def revert(cfg: Config, cand: Json, publisher: Publisher | None, reasons: list[s
             git(in_tree(tree), "revert", "--no-commit", *mainline, sha)
             git(in_tree(tree), "commit", "-q", "--no-verify", "-m", title)
             hits = [h.path for h in frozen.check(tree, main, branch)]
-            if hits:
+            if hits and not labels:
                 raise EvolveError(f"the revert touches frozen paths: {', '.join(hits)}")
-            opened = publisher.open_pr(src, tree, branch, main, title, body)
+            if labels:
+                if hits:
+                    out["frozen"] = hits
+                opened = publisher.open_draft(src, tree, branch, main, title, body, labels)
+            else:
+                opened = publisher.open_pr(src, tree, branch, main, title, body)
         finally:
             remove_worktree(src, tree)
         out.update(pr_number=opened.get("number"), pr_url=opened.get("html_url"), branch=branch)
@@ -9040,7 +9077,7 @@ def revert(cfg: Config, cand: Json, publisher: Publisher | None, reasons: list[s
                                      publisher)
     except Exception as exc:  # noqa: BLE001 - an open revert's number must reach the caller to be saved
         out["issue"] = {"issue_error": str(getattr(exc, "reason", None) or exc)[:300]}
-        say(f"evolve-watch could not report the revert of gen-{label}: {out['issue']['issue_error']}")
+        say(f"{who} could not report the revert of {name}: {out['issue']['issue_error']}")
     return out
 
 
