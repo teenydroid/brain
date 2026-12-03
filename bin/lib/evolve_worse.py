@@ -426,8 +426,16 @@ def targets(own: Any, spike: Mapping[str, Any]) -> bool:
     counts: the same rule, and the same sender when OWN names one (a rule
     alone counts every sender's). g16c3's own check, `duplicate` refusals
     from everyone, targets the 2026-11-18 spike in `upvote_moltbook`'s
-    duplicates; g16c4's, my X posts, does not."""
-    if not isinstance(own, Mapping) or own.get("kind") != "refusals" or spike.get("kind") != "refusals":
+    duplicates; g16c4's, my X posts, does not. bin/cycle check asks the
+    same of a playbook's failed runs (the same playbook) and of guard holds
+    (the same surface and category, where OWN names them)."""
+    if not isinstance(own, Mapping) or own.get("kind") != spike.get("kind"):
+        return False
+    if own.get("kind") == "act_failed":
+        return bool(own.get("playbook")) and own.get("playbook") == spike.get("playbook")
+    if own.get("kind") == "guard_holds":
+        return all(own.get(k) in (None, spike.get(k)) for k in ("surface", "category"))
+    if own.get("kind") != "refusals":
         return False
     if not own.get("rule") or own.get("rule") != spike.get("rule"):
         return False

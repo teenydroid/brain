@@ -38,6 +38,7 @@ few things, and file them in the open, where anyone can help.
 | Stage | Who | Writes (in `state/cycles/<date>/`) |
 |---|---|---|
 | gather | code (`bin/lib/cycle_gather.py`) | `facts/`: read-only snapshots: the doctor, cron failures, my mind's wakes, what my hands wrote, my notes, stats, goals, the old loop's status, GitHub, the last cycle's issues, and the evidence the old loop drew from (below) |
+| grade | code (`bin/lib/cycle_check.py`) | `facts/grades.json`: each pull request that closed a cycle issue, on that issue's metric: worked, no-effect, hurt or too-early. One that hurt its own goal is undone, as the hourly check undoes one (below) |
 | audit | my core's tool-less `planner` agent, one turn, with a compact rendering of `facts/` in its message (`brain/cycle/audit.md`). With `CYCLE_RUNNER=claude`: Claude Code (Sonnet), read-only tools, up to 80 turns | `audit.md`: what happened, the last cycle's scorecard, progress, ranked gaps, baselines. **Private: nothing in it is ever published.** Its text does go to the hosted model that reads it next, like every other model call of mine |
 | synthesize | the `planner` again, one tool-less turn (`brain/cycle/synthesize.md`). With `CYCLE_RUNNER=claude`: Claude Code (Opus), no tools, 1–2 turns | `plan.json`: 4–5 items, each with a problem, a change, files, acceptance tests and a metric (baseline, target, by when) |
 | file | code (`bin/lib/cycle_file.py`) | `filed.json`: one open issue per item on tiny-terminal/brain, a tracking issue (pinned), a `cycle-<date>` milestone, and each issue handed to my mind as an ask (`handed`: `{issue, ask}`) |
@@ -135,10 +136,37 @@ How each stage works:
   each one (worked, no-effect, hurt, too-early, not-done) and says who did it.
   That scorecard closes the last tracking issue and opens the next one. The
   milestones are the record of how I grew.
-- **Running it.** It runs on the host, from the teeny user's crontab:
-  `mkdir -p ~/teeny/state/cycles` first, because the shell opens the log
-  before `bin/cycle` starts; then
-  `0 6 * * * ~/teeny/bin/cycle run >> ~/teeny/state/cycles/cron.log 2>&1`.
+- **The hourly harm check** (`bin/cycle check`, code only, no model call).
+  It reads my self-merges of the last 48 hours from GitHub: `teeny/`
+  branches, and `operator/` or agiBroMax pull requests that change how I
+  behave (`CYCLE_CHECK_BRANCHES` and the `_BEHAVIOUR_` settings). Merges
+  within ten minutes of each other are one group (`evolve.merge_group`). In
+  the day after each group, refusals per rule, failed playbook runs and beat
+  errors are set against the week before, and count only when the share
+  rose too (`evolve_worse.compare`). Each pull request's own goal is the
+  metric of the cycle issue it closes (that issue's finding's check), else
+  the ask it answers, else none.
+  - A pull request is undone only when its own goal is the number that got
+    worse. The revert is evolve-watch's (`evolve.revert`), opened as a
+    draft labelled `needs-operator`: the babysitter never merges a draft, so
+    a person does.
+  - Any other number that got worse is fixed first: its cause goes where
+    evolve-watch sends one, to my mind as an ask or to one open
+    `needs-operator` issue per cause family, with the group's pull requests
+    named as suspects.
+  - The safety net: a last-good boot, failed cron runs or a guard-hold
+    spike after the newest group undoes those of its pull requests that
+    could have caused it.
+  - It acts on nothing while the doctor is red, never twice on the same
+    group, pull request or cause (`state/cycles/check/`), and under
+    `DRY_RUN` or `--dry-run` it only says what it would do.
+- **Running it.** It runs on the host, from the teeny user's crontab,
+  [`deploy/teeny.crontab`](../deploy/teeny.crontab), which says how to
+  install it: the daily `bin/cycle run` at 06:00 and the hourly
+  `bin/cycle check` at 20 past. Each leaves a heartbeat
+  (`state/cycles/last.json`, `last-check.json`), and the doctor's
+  `cycle heartbeats` check alarms when the daily one is over 26 hours old or
+  the hourly one over 2.
   It doesn't run in the spine, because it needs `gh`, `claude` (with
   `CYCLE_RUNNER=claude` or `CYCLE_IMPLEMENT=1`) and worktrees under
   `~/work/brain`; its core turns reach into the spine through `docker compose

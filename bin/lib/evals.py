@@ -1089,7 +1089,15 @@ def binomial_tails(wins: int, decided: int, p: float = 0.5) -> tuple[float, floa
         below = sum(math.comb(decided, k) for k in range(wins + 1))
         above = sum(math.comb(decided, k) for k in range(wins, decided + 1))
         return below / 2 ** decided, above / 2 ** decided
-    mass = [math.comb(decided, k) * p ** k * (1 - p) ** (decided - k) for k in range(decided + 1)]
+    if p <= 0.0 or p >= 1.0:
+        at = 0 if p <= 0.0 else decided
+        return (1.0 if wins >= at else 0.0), (1.0 if wins <= at else 0.0)
+    # Each term in logs: past about a thousand events (a week of guard holds)
+    # math.comb(decided, k) is too large for a float, and the product raised
+    # OverflowError (2026-12-03, bin/cycle check's replay).
+    lp, lq, lg = math.log(p), math.log1p(-p), math.lgamma(decided + 1)
+    mass = [math.exp(lg - math.lgamma(k + 1) - math.lgamma(decided - k + 1) + k * lp + (decided - k) * lq)
+            for k in range(decided + 1)]
     return min(1.0, sum(mass[:max(wins + 1, 0)])), min(1.0, sum(mass[max(wins, 0):]))
 
 

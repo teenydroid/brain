@@ -3,6 +3,10 @@
 Once a day, from the host:
 
   gather      facts/        read-only snapshots of my state (cycle_gather.py)
+  grade       facts/grades.json
+                            each pull request that closed a cycle issue, on its
+                            issue's metric: worked, no-effect, hurt or too-early;
+                            one that hurt its own goal is undone (cycle_check.py)
   audit       audit.md      one turn reviews everything that happened
   synthesize  plan.json     one short turn names the 4-5 things most worth improving
   file        filed.json    each becomes an open issue anyone may pick up, and an ask
@@ -13,9 +17,14 @@ Once a day, from the host:
                             a pull request from teeny/evo-<n>-<slug>
 
 Each stage writes one file in state/cycles/<date>/; a run resumes at the first
-stage whose file is missing. The prompts are brain/cycle/*.md, mine to
-improve by pull request; this runner, the privacy check and the tool fences
-are frozen (bin/).
+stage whose file is missing. Every run leaves its heartbeat in
+state/cycles/last.json, which the doctor reads (`cycle heartbeats`).
+
+`bin/cycle check` is the hourly harm check over my own merges, code only
+(cycle_check.py; its heartbeat is state/cycles/last-check.json).
+
+The prompts are brain/cycle/*.md, mine to improve by pull request; this
+runner, the privacy check and the tool fences are frozen (bin/).
 
 Who answers (CYCLE_RUNNER):
 
@@ -55,6 +64,7 @@ from typing import Any, Callable
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import cycle_check  # noqa: E402
 import cycle_file  # noqa: E402
 import cycle_gather  # noqa: E402
 
@@ -96,9 +106,9 @@ CLAIM_HOURS = {"good first issue": 72, "default": 24}
 CLAIM_SLACK_HOURS = 6
 CLAIM_DAYS = 7  # a claim with no pull request lapses after this
 
-STAGES = ("gather", "audit", "synthesize", "file", "implement")
-OUTPUT = {"gather": "facts/index.json", "audit": "audit.md", "synthesize": "plan.json",
-          "file": "filed.json", "implement": "implemented.json"}
+STAGES = ("gather", "grade", "audit", "synthesize", "file", "implement")
+OUTPUT = {"gather": "facts/index.json", "grade": "facts/grades.json", "audit": "audit.md",
+          "synthesize": "plan.json", "file": "filed.json", "implement": "implemented.json"}
 
 # The auditor reads; it never writes, fetches or reads a secret.
 AUDIT_TOOLS = ["Read", "Grep", "Glob", "Bash(sqlite3 -readonly:*)", "Bash(ls:*)", "Bash(wc:*)",
@@ -361,6 +371,17 @@ def stage_gather(day: Path, date: str, ctx: Json) -> None:
     say(f"gather: {index['sections']}")
 
 
+def stage_grade(day: Path, date: str, ctx: Json) -> None:
+    """Each pull request that closed a cycle issue, graded on that issue's
+    metric (cycle_check.grade), in facts/ where the audit reads it."""
+    try:
+        got = cycle_check.grade(gh=ctx["gh"], dry=ctx["dry_run"])
+    except Exception as exc:  # noqa: BLE001 - the audit goes ahead without grades
+        got = {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "grades": [], "acted": [], "counts": {}}
+    write_json(day / ("facts/grades.dry.json" if ctx["dry_run"] else "facts/grades.json"), got)
+    say(f"grade: {got['counts']}" + (f", acted {got['acted']}" if got["acted"] else ""))
+
+
 def stage_audit(day: Path, date: str, ctx: Json) -> None:
     """Claude Code reads facts/ with its read-only tools. My core's turn has
     none: facts/ is in its message, compacted to what the screen lets in."""
@@ -590,7 +611,7 @@ def _safe_implement(issue: Json, day: Path, ctx: Json) -> Json:
         return {"issue": issue["number"], "outcome": "error", "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
 
 
-STAGE_FNS = {"gather": stage_gather, "audit": stage_audit, "synthesize": stage_synthesize,
+STAGE_FNS = {"gather": stage_gather, "grade": stage_grade, "audit": stage_audit, "synthesize": stage_synthesize,
              "file": stage_file, "implement": stage_implement}
 
 
@@ -646,10 +667,14 @@ def main(argv: list[str]) -> int:
     r.add_argument("--stage", choices=STAGES)
     r.add_argument("--date", default=time.strftime("%Y-%m-%d", time.gmtime()))
     verbs.add_parser("status")
+    c = verbs.add_parser("check")
+    c.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if args.verb == "status":
         print(json.dumps(status()))
         return 0
+    if args.verb == "check":
+        return check_main(args.dry_run)
     CYCLES.mkdir(parents=True, exist_ok=True)
     with (CYCLES / ".lock").open("w") as lock:
         try:
@@ -658,7 +683,31 @@ def main(argv: list[str]) -> int:
             print(json.dumps({"ok": True, "kind": "busy"}))
             return 0
         result = run(args.date, args.stage, args.dry_run)
+    if not args.dry_run:
+        cycle_check.heartbeat(True, {k: result.get(k) for k in ("ok", "cycle", "done", "stage", "skipped")
+                                     if result.get(k) is not None})
     print(json.dumps(result))
+    return 0 if result.get("ok") else 1
+
+
+def check_main(dry_run: bool) -> int:
+    """bin/cycle check: one hourly harm check (cycle_check.check), one at a
+    time (state/cycles/check/.lock), apart from the daily run's lock."""
+    folder = CYCLES / "check"
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / ".lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(json.dumps({"ok": True, "kind": "busy"}))
+            return 0
+        try:
+            result = cycle_check.check(dry=dry_run)
+        except Exception as exc:  # noqa: BLE001 - said, and the heartbeat says it failed
+            result = {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+            if not dry_run and not cycle_check.evolve.dry_run():
+                cycle_check.heartbeat(False, result)
+    print(json.dumps(result, default=str))
     return 0 if result.get("ok") else 1
 
 

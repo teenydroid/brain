@@ -505,6 +505,27 @@ print(status, detail)
   fi
 fi
 
+# --- the cycle's heartbeats (bin/cycle run daily, bin/cycle check hourly) --------
+# Both run from the host's crontab (deploy/teeny.crontab), outside the spine,
+# so nothing else notices when they stop. Each leaves its time in
+# state/cycles/last.json and last-check.json (bin/lib/cycle_beat.py). Under
+# --live one over 26 hours (daily) or 2 hours (hourly) old fails; at boot it
+# only warns, so a stopped cron job never stops a boot. Never ran, or a STOP
+# file, warns.
+if [ -f "$root/bin/lib/cycle_beat.py" ]; then
+  if cycle_out="$(TEENY_STATE="$state" python3 -I -c '
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import cycle_beat
+status, detail = cycle_beat.alarm(time.time(), live=sys.argv[2] == "1")
+print(status, detail)
+' "$root/bin/lib" "$live" 2>&1)"; then
+    note "cycle heartbeats" "${cycle_out%% *}" "${cycle_out#* }"
+  else
+    note "cycle heartbeats" warn "the check could not run: $(tail -n 1 <<<"$cycle_out")"
+  fi
+fi
+
 # --- the wallet: no wallet keys without sane caps ---------------------------------
 # Once any WALLET_* key is set, every cap must be set, above zero and under its
 # ceiling (hands/lib/teeny_hands/wallet/caps.py): a wallet never boots uncapped.
