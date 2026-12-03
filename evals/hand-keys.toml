@@ -165,7 +165,7 @@ guard = [
   "X_API_SECRET",
   "X_BEARER_TOKEN",
 ]
-hf = ["HF_TOKEN"]
+hf = ["HF_TOKEN", "TINKER_API_KEY"]
 hn = []
 image = [
   "EQVPS_API_TOKEN",

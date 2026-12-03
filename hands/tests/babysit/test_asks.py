@@ -71,7 +71,7 @@ class SettleTest(unittest.TestCase):
                          13: {"number": 13, "state": "open", "merged": False}})
         out = asks.settle(api)
         self.assertEqual(out, {"settled": [{"id": rid, "pr": 12, "status": "merged"}]})
-        self.assertEqual(api.asked, [("teenydroid", "brain", 12), ("teenydroid", "brain", 13)])
+        self.assertEqual(api.asked, [("tiny-terminal", "brain", 12), ("tiny-terminal", "brain", 13)])
         got = self.status(rid)
         self.assertEqual((got["status"], got["pr"], got["note"]), ("merged", 12, "pull request #12 merged by senamakel"))
         self.assertEqual(self.status(open_one)["status"], "in_pr")
@@ -83,7 +83,7 @@ class SettleTest(unittest.TestCase):
         # Settled once: the next sweep does not ask about it again.
         api.asked.clear()
         self.assertIsNone(asks.settle(api))
-        self.assertEqual(api.asked, [("teenydroid", "brain", 13)])
+        self.assertEqual(api.asked, [("tiny-terminal", "brain", 13)])
 
     def test_a_closed_pull_request_carries_the_closers_last_words_as_the_reason(self):
         rid = self.in_pr(554, source="mind", sid="pr:554")

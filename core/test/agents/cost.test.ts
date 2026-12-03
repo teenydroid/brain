@@ -36,4 +36,17 @@ describe("the cost ledger", () => {
     await agentMethods.inference_agent_chat_simple!({ message: "gm" }, { services, log: () => undefined } as unknown as CoreContext);
     expect(costLog.report(1).totals.calls).toBe(rows);
   });
+
+  it("ignores non-finite charges and token counts in chargeRow and clamps non-finite/negative report days", () => {
+    expect(chargeRow(charge({ status: 502, buyerCostMicro: Number.NaN }))).toBeUndefined();
+    const row = chargeRow(charge({ status: 200, buyerCostMicro: Number.NaN, promptTokens: Number.NaN, outputTokens: 50 }));
+    expect(row).toBeDefined();
+    expect(row?.costUsd).toBeUndefined();
+    expect(row?.tokens).toBe(50);
+
+    const log = ledger();
+    log.record({ ts: 10_000, agent: "metered", costUsd: 0.05 });
+    expect(log.report(Number.NaN, 10_000).totals).toMatchObject({ calls: 1, cost_usd: 0.05 });
+    expect(log.report(-5, 10_000).totals).toMatchObject({ calls: 1, cost_usd: 0.05 });
+  });
 });

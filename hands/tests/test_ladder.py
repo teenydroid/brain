@@ -85,7 +85,7 @@ class LadderTest(unittest.TestCase):
     def test_a_dry_run_names_the_fence_the_evidence_and_the_risk(self):
         out = cli.propose(None, dict(PROPOSAL))
         self.assertTrue(out["dry_run"])
-        self.assertEqual((out["would_open_issue"], out["label"]), ("teenydroid/brain", "fence-proposal"))
+        self.assertEqual((out["would_open_issue"], out["label"]), ("tiny-terminal/brain", "fence-proposal"))
         self.assertTrue(out["title"].startswith("fence-proposal: "))
         body = out["body"]
         self.assertIn("**Fence:** `browser-deny`: The browser opens public https pages only, never a host on", body)
@@ -121,8 +121,8 @@ class LadderTest(unittest.TestCase):
         gh = FakeGitHub()
         out = cli.propose(None, dict(PROPOSAL), gh)
         self.assertEqual((out["number"], out["label"]), (41, True))
-        self.assertEqual(gh.opened[0][:2], ("teenydroid", "brain"))
-        self.assertEqual(gh.calls, [("POST", "/repos/teenydroid/brain/issues/41/labels", {"labels": ["fence-proposal"]})])
+        self.assertEqual(gh.opened[0][:2], ("tiny-terminal", "brain"))
+        self.assertEqual(gh.calls, [("POST", "/repos/tiny-terminal/brain/issues/41/labels", {"labels": ["fence-proposal"]})])
         with self.assertRaises(hand.Refused) as refused:
             cli.propose(None, dict(PROPOSAL), gh)
         self.assertEqual(refused.exception.detail.get("rule"), "weekly")

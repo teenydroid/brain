@@ -33,7 +33,7 @@ from teeny_hands.babysit import actions as babysit_actions  # noqa: E402  (evolv
 #: The babysitter's audit comment, rendered by hands/babysit itself.
 BABYSIT_COMMENT = babysit_actions.report({"verdict": "needs_operator", "head_sha": "004a55c535d6aa", "tier": "teeny"})
 BABYSIT_CONTEXT = {"field": "body", "fields": ["body"], "number": 368, "post_kind": "comment",
-                   "repo": "teenydroid/brain", "surface": "github"}
+                   "repo": "tiny-terminal/brain", "surface": "github"}
 
 DAY = 86400.0
 HOUR = 3600.0
@@ -174,7 +174,7 @@ class Drawn(EvolveCase):
         self.babysitter_holds(17)
         for k in range(4):  # evolve's own PR text and a build issue: the model wrote those
             context = ({"field": "body", "fields": ["title", "body"], "head": f"teeny/gen-1{k}-c3", "post_kind": "pr",
-                        "repo": "teenydroid/brain", "surface": "github"} if k % 2 else
+                        "repo": "tiny-terminal/brain", "surface": "github"} if k % 2 else
                        {"post_kind": "post", "surface": "github"})
             self.hold_github_links(T0 - (k + 1) * DAY, context, json.dumps({"title": "gen", "body": "see notes.md"}))
         got = self.by_id()["f:guard_holds:github:links"]

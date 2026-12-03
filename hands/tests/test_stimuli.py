@@ -151,9 +151,9 @@ class InboxTest(Scratch):
         self.assertEqual(len(stimuli.take(max_items=10, max_chars=10_000)["stimuli"]), 1)
 
     def test_payload_round_trips(self):
-        stimuli.add("gh", "comment", "teenydroid/x#4", "nice", payload={"repo": "teenydroid/x", "number": 4})
+        stimuli.add("gh", "comment", "tiny-terminal/x#4", "nice", payload={"repo": "tiny-terminal/x", "number": 4})
         got = stimuli.take(max_items=1, max_chars=1000)["stimuli"][0]
-        self.assertEqual(got["payload"], {"repo": "teenydroid/x", "number": 4})
+        self.assertEqual(got["payload"], {"repo": "tiny-terminal/x", "number": 4})
 
     def test_unknown_surfaces_are_refused(self):
         with self.assertRaises(hand.HandError):
@@ -246,7 +246,7 @@ class CliTest(Scratch):
         self.assertEqual(got["due_at"], T0 + 7200)
 
     def test_drop_follow_up_through_the_hand(self):
-        _, got = self.hand("follow-up", body={"in_hours": 2, "about": "check the pr", "ref": "teenydroid/brain#4"})
+        _, got = self.hand("follow-up", body={"in_hours": 2, "about": "check the pr", "ref": "tiny-terminal/brain#4"})
         code, dropped = self.hand("drop-follow-up", body={"id": got["id"]})
         self.assertEqual((code, dropped["dropped"]), (0, [got["id"]]))
         self.assertEqual(self.hand("follow-ups")[1]["follow_ups"], [])

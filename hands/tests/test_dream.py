@@ -215,6 +215,106 @@ class DreamTest(unittest.TestCase):
         self.assertRegex(message, r"the \d+ earliest beats are left out")
         self.assertRegex(message, r"\d+ older ones are left out")
 
+    # --- what my mind, playbooks and studio did (bin/lib/mind_trail.py) ------
+
+    def _mind_left(self, calls=3, entries=2, runs=2):
+        """A broker ledger, a journal, projects, playbook and studio runs."""
+        state = self.root / "state"
+        (state / "broker").mkdir(parents=True, exist_ok=True)
+        stamp = lambda at: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))  # noqa: E731
+        with open(state / "broker" / "ledger.jsonl", "a") as fh:
+            fh.write(json.dumps({"ts": stamp(T0 - 200000), "path": "/pr", "verb": "ancient", "status": "ok"}) + "\n")
+            for n in range(calls):
+                fh.write(json.dumps({"ts": stamp(T0 - 3000 + n), "path": "/pr", "verb": f"fix-{n}", "status": "refused",
+                                     "message": f"frozen paths {n} " + "bin/x " * 30, "dry_run": False,
+                                     "intent": {"branch": f"fix-{n}", "title": f"fix thing {n}"}}) + "\n")
+            fh.write(json.dumps({"ts": stamp(T0 - 100), "path": "/do", "verb": "post_x", "status": "ok"}) + "\n")
+            fh.write(json.dumps({"ts": stamp(T0 - 90), "path": "/pulse", "verb": "pulse", "status": "ok"}) + "\n")
+            fh.write(json.dumps({"ts": stamp(T0 - 80), "path": "/gh", "verb": "gh issues", "status": "ok"}) + "\n")
+        notes = state / "home" / "notes"
+        notes.mkdir(parents=True, exist_ok=True)
+        with open(notes / "JOURNAL.md", "a") as fh:
+            fh.write(f"### {stamp(T0 - 200000)}\nan old entry from last week\n")
+            for n in range(entries):
+                fh.write(f"### {stamp(T0 - 2000 + n)}\nentry {n} " + "i shipped a thing " * 40 + "\n")
+        (notes / "PROJECTS.md").write_text("# projects\n\n## crab cli\nnext: docs\n\n- [x] receipts page\n- embryo v2\n")
+        act = state / "act" / "reply"
+        act.mkdir(parents=True, exist_ok=True)
+        with open(act / "runs.jsonl", "a") as fh:
+            for n in range(runs):
+                fh.write(json.dumps({"at": stamp(T0 - 1000 + n), "ok": True, "playbook": "reply",
+                                     "actions": [{"action": "reply", "status": "refused",
+                                                  "result": {"refused": "daily budget spent"}}]}) + "\n")
+            fh.write(json.dumps({"at": stamp(T0 - 500), "ok": True, "playbook": "reply", "skipped": "already running"}) + "\n")
+        (state / "studio").mkdir(parents=True, exist_ok=True)
+        with open(state / "studio" / "runs.jsonl", "a") as fh:
+            fh.write(json.dumps({"id": "r1", "kind": "run", "at": stamp(T0 - 400), "at_unix": T0 - 400,
+                                 "outcome": "empty", "reason": "no card worth a post"}) + "\n")
+            fh.write(json.dumps({"id": "r2", "kind": "run", "at": stamp(T0 - 300), "at_unix": T0 - 300,
+                                 "outcome": "published"}) + "\n")
+
+    def test_a_dream_sees_what_my_mind_my_playbooks_and_my_studio_did(self):
+        self._mind_left()
+        self.answer({"ops": [], "diary": "d"})
+        got = self.dream()
+        self.assertTrue(got["ok"], got)
+        message = self.message()
+        self.assertIn("## what your mind did since the last dream", message)
+        self.assertIn('pull request fix-2 "fix thing 2": refused: frozen paths 2', message)
+        self.assertIn("intent post_x: ok", message)
+        self.assertIn("- reads: gh issues, pulse", message)
+        self.assertNotIn("ancient", message, "a call from before the last dream")
+        self.assertIn("## your mind's journal since the last dream", message)
+        self.assertIn("entry 1 i shipped", message)
+        self.assertNotIn("an old entry", message)
+        self.assertIn("## your mind's projects", message)
+        self.assertIn("- marked done or dropped: [x] receipts page", message)
+        self.assertIn("## what your playbooks and studio did since the last dream", message)
+        self.assertIn("- studio: 2 runs (1 empty, 1 published)", message)
+        self.assertIn("- reply: 3 runs (2 ran, 1 skipped, 0 failed); actions: 2 refused", message)
+        self.assertIn("why one did not act, x2: reply reply refused: daily budget spent", message)
+        self.assertIn("studio empty: no card worth a post", message)
+        # the projects as this dream left them, for the next one
+        kept = json.loads((self.root / "state" / "dream" / "projects.json").read_text())["projects"]
+        self.assertEqual(kept, ["crab cli", "[x] receipts page", "embryo v2"])
+
+    def test_a_project_gone_since_the_last_dream_is_named(self):
+        self._mind_left()
+        self.answer({"ops": [], "diary": "d"})
+        self.assertTrue(self.dream()["ok"])
+        (self.root / "state" / "home" / "notes" / "PROJECTS.md").write_text("# projects\n\n- embryo v2\n")
+        self.calls.unlink()
+        self.dream()
+        message = self.message()
+        self.assertIn("- gone from the list (finished or dropped): crab cli", message)
+        self.assertIn("- gone from the list (finished or dropped): [x] receipts page", message)
+        self.assertNotIn("gone from the list (finished or dropped): embryo", message)
+
+    def test_a_busy_mind_still_fits_the_cores_prompt_screen(self):
+        sys.path.insert(0, str(REPO / "bin" / "lib"))
+        import reflect
+
+        self._mind_left(calls=400, entries=300, runs=300)
+        self.answer({"ops": [], "diary": "d"})
+        got = self.dream()
+        self.assertTrue(got["ok"], got)
+        message = self.message()
+        self.assertLessEqual(len(message.encode("utf-8")), reflect.MAX_PROMPT_BYTES)
+        self.assertIn("- [m1] ana (x): builds a cli for crabs.", message)
+        # the newest of each is kept, and a cut says so
+        self.assertIn("fix-399", message)
+        self.assertIn("entry 299 ", message)
+        self.assertNotIn("entry 0 ", message)
+        self.assertRegex(message, r"\d+ older (?:ones are left out|acts not listed|entries not listed)")
+
+    def test_a_dream_with_no_mind_home_goes_on(self):
+        (self.root / "state" / "home").mkdir(parents=True)
+        (self.root / "state" / "home" / "notes").symlink_to(self.scratch)
+        self.answer({"ops": [], "diary": "d"})
+        got = self.dream()
+        self.assertTrue(got["ok"], got)
+        self.assertNotIn("your mind's journal", self.message())
+
     def test_a_day_of_long_notes_still_fits_the_cores_prompt_screen(self):
         # 2026-11-14: 61 notes (`remember`) made 39 KB on their own, which no
         # cut of the beats or the lists could make room for: the night dream
@@ -389,7 +489,7 @@ class DreamTest(unittest.TestCase):
         conn = hand.open_db(ledger.SCHEMA)
         conn.execute("INSERT INTO build_jobs (kind, slug, repo, text, workdir, status, claimed_at, finished_at,"
                      " summary, repo_url) VALUES ('daily', 'd4', 'csvstat', 't', 'w', 'shipped', ?, ?,"
-                     " 'csvstat: a stdlib-only CSV stats CLI', 'https://github.com/teenydroid/csvstat')",
+                     " 'csvstat: a stdlib-only CSV stats CLI', 'https://github.com/tiny-terminal/csvstat')",
                      (T0 - 40 * 86400, T0 - 40 * 86400))
         conn.execute("INSERT INTO build_jobs (kind, slug, repo, text, workdir, status, claimed_at, finished_at,"
                      " summary) VALUES ('self', 's3', 'brain', 't', 'w', 'failed', ?, ?, 'cannot ship')",
@@ -399,7 +499,7 @@ class DreamTest(unittest.TestCase):
         self.dream()
         message = self.message()
         self.assertIn("## where the builder stands", message)
-        self.assertIn("build #1 csvstat: shipped, https://github.com/teenydroid/csvstat", message)
+        self.assertIn("build #1 csvstat: shipped, https://github.com/tiny-terminal/csvstat", message)
         self.assertIn("build #2 brain: failed (cannot ship)", message)
 
     def test_it_goes_over_the_learnings_the_core_holds_and_never_conversations(self):

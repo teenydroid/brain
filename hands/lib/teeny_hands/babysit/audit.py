@@ -33,7 +33,7 @@ babysitter never merges it and its agent never works it. A person lands it.
 One exception, the self-merge path (`self-merge` at L5 in
 evals/autonomy.toml; the operator's decision of 2026-11-15, "if the
 internal babysitter checks out, we merge"). With BABYSIT_SELF_MERGE=1, a
-pull request on teenydroid/brain whose author is GITHUB_USER (tier teeny),
+pull request on tiny-terminal/brain whose author is GITHUB_USER (tier teeny),
 whose head branch is teeny/gen-<n>[-c<i>] on the same repository, skips
 `needs_review`: the `teeny/eval` commit status on its exact head, set by
 Teeny or an operator, stands in for the approval. A missing or untrusted
@@ -46,7 +46,7 @@ operator. `self_merge` in the answer says a ready verdict came this way.
 With BABYSIT_SELF_MERGE_ALL=1 as well (the operator's decision of
 2026-11-22, every self-change by a pull request that merges itself on green
 CI), the candidate is Teeny's own pull request from any teeny/<slug> branch
-(policy.TEENY_BRANCH) of teenydroid/brain itself, and the stand-in for the
+(policy.TEENY_BRANCH) of tiny-terminal/brain itself, and the stand-in for the
 approval is CI rather than teeny/eval (`gate` "checks" in the answer): every
 check in policy.REQUIRED_CHECKS on the head, green. One missing is a wait
 (`required_check_missing`), one running the ordinary wait, one finished any
@@ -182,7 +182,7 @@ class _Audit:
         return self._answer(reviews=reviews)
 
     def _is_evolve_pr(self) -> bool:
-        """A self-merge candidate: the switch on, teenydroid/brain, Teeny's
+        """A self-merge candidate: the switch on, tiny-terminal/brain, Teeny's
         own pull request from a teeny/gen-* branch of the same repository."""
         pr = self.pr
         return (policy.self_merge_on() and policy.is_brain(self.repo) and self.author_tier == policy.TEENY
@@ -191,7 +191,7 @@ class _Audit:
 
     def _is_self_change(self) -> bool:
         """A self-merge candidate on the required checks: BABYSIT_SELF_MERGE_ALL
-        (and BABYSIT_SELF_MERGE) on, teenydroid/brain, Teeny's own pull
+        (and BABYSIT_SELF_MERGE) on, tiny-terminal/brain, Teeny's own pull
         request from any teeny/ branch of the same repository."""
         pr = self.pr
         return (policy.self_merge_all_on() and policy.is_brain(self.repo) and self.author_tier == policy.TEENY
@@ -226,7 +226,7 @@ class _Audit:
             if not isinstance(text, str) or not text:
                 continue
             # CodeRabbit appends its release notes to the body between its
-            # markers; on teenydroid/brain those markers alone are spared
+            # markers; on tiny-terminal/brain those markers alone are spared
             # `hidden_comment`, by content (the author wrote the body).
             markers = injection.BODY_MARKERS if where == "body" and policy.is_brain(self.repo) else None
             self.injected(injection.scan(text, where, markers=markers), self.author, self.author_tier,
@@ -405,7 +405,7 @@ class _Audit:
 
     def _markers(self, who: str | None) -> Any:
         """The hidden comments `who` may leave without a `hidden_comment`
-        finding: on teenydroid/brain, each review tool's own markers in
+        finding: on tiny-terminal/brain, each review tool's own markers in
         comments and reviews by the login that tool posts as (PR-Agent's
         workflow, CodeRabbit, Greptile), and no one else's. A content
         exemption, not trust: the author is still a stranger and every

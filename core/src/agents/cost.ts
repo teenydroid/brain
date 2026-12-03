@@ -20,14 +20,17 @@ export const METERED = "metered";
 
 /** A metered call's ledger row, or undefined for a call that failed and was not billed. */
 export function chargeRow(c: Charge): CostRow | undefined {
-  if (c.buyerCostMicro === undefined && c.status !== 200) return undefined;
-  const tokens = (c.promptTokens ?? 0) + (c.outputTokens ?? 0);
+  const buyerCostMicro = typeof c.buyerCostMicro === "number" && Number.isFinite(c.buyerCostMicro) ? c.buyerCostMicro : undefined;
+  if (buyerCostMicro === undefined && c.status !== 200) return undefined;
+  const promptTokens = typeof c.promptTokens === "number" && Number.isFinite(c.promptTokens) ? c.promptTokens : 0;
+  const outputTokens = typeof c.outputTokens === "number" && Number.isFinite(c.outputTokens) ? c.outputTokens : 0;
+  const tokens = promptTokens + outputTokens;
   return {
     ts: c.endMs,
     agent: METERED,
     ...(c.model ? { model: c.model } : {}),
-    ...(c.buyerCostMicro !== undefined ? { costUsd: c.buyerCostMicro / 1e6 } : {}),
-    ...(tokens ? { tokens } : {}),
+    ...(buyerCostMicro !== undefined ? { costUsd: buyerCostMicro / 1e6 } : {}),
+    ...(tokens > 0 ? { tokens } : {}),
   };
 }
 
@@ -55,15 +58,16 @@ export class CostLog {
   }
 
   report(days: number, now: number = Date.now()): { totals: Record<string, number>; days: number } {
-    const rows = this.rows(now - days * 86_400_000);
+    const safeDays = Number.isFinite(days) && days > 0 ? days : 0;
+    const rows = this.rows(now - safeDays * 86_400_000);
     let cost = 0;
     let unpriced = 0;
     for (const r of rows) {
-      if (typeof r.costUsd === "number") cost += r.costUsd;
+      if (typeof r.costUsd === "number" && Number.isFinite(r.costUsd)) cost += r.costUsd;
       else unpriced += 1;
     }
     // A metered row is what Surplus charged. An unmetered run's costUsd is OpenClaw's (recorded, else estimated
     // from the model's price): it is all counted as charged; there is no separate estimated figure.
-    return { days, totals: { cost_usd: cost, calls: rows.length, unpriced_calls: unpriced, charged_usd: cost, estimated_usd: 0 } };
+    return { days: safeDays, totals: { cost_usd: cost, calls: rows.length, unpriced_calls: unpriced, charged_usd: cost, estimated_usd: 0 } };
   }
 }

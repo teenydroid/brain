@@ -2,7 +2,7 @@
 self-change Teeny makes lands by a pull request that merges itself when CI
 is green, with no teeny/eval gate (here with the babysitter's agent off, as
 it was before 2026-11-24; with it on, test_sitter.py). A candidate is Teeny's own pull request
-from a teeny/<slug> branch of teenydroid/brain itself; it is `ready` with
+from a teeny/<slug> branch of tiny-terminal/brain itself; it is `ready` with
 `self_merge` once every check in policy.REQUIRED_CHECKS is present and green
 at its head, and nothing in the audit is block, fail or operator. Off by
 default, and nothing without BABYSIT_SELF_MERGE as well."""
@@ -35,7 +35,7 @@ class AllScratch(SelfMergeScratch):
 
     def self_pr(self, **overrides):
         """Teeny's builder PR, no review, no teeny/eval, every required check green."""
-        values = {"author": "teenydroid", "branch": SELF_BRANCH, "reviews": [], "statuses": [],
+        values = {"author": "tiny-terminal", "branch": SELF_BRANCH, "reviews": [], "statuses": [],
                   "checks": green()}
         values.update(overrides)
         self.pull_request(**values)
@@ -99,7 +99,7 @@ class VerdictTest(AllScratch):
 
     def test_a_failed_teeny_eval_is_still_a_red_check(self):
         self.on()
-        self.self_pr(statuses=[{"context": "teeny/eval", "state": "failure", "creator": {"login": "teenydroid"}}])
+        self.self_pr(statuses=[{"context": "teeny/eval", "state": "failure", "creator": {"login": "tiny-terminal"}}])
         self.assertEqual(audit.audit(REPO, 7)["verdict"], "failing")
 
     def test_a_missing_required_check_waits(self):
@@ -171,8 +171,8 @@ class VerdictTest(AllScratch):
     def test_an_evolve_pull_request_on_teeny_eval_is_not_held_to_the_new_rule(self):
         # The older gate (teeny/eval, BABYSIT_SELF_MERGE_ALL off) is as it was.
         self.configure(BABYSIT_SELF_MERGE="1")
-        self.pull_request(author="teenydroid", branch="teeny/gen-24-c1", reviews=[],
-                          statuses=[{"context": "teeny/eval", "state": "success", "creator": "teenydroid"}],
+        self.pull_request(author="tiny-terminal", branch="teeny/gen-24-c1", reviews=[],
+                          statuses=[{"context": "teeny/eval", "state": "success", "creator": "tiny-terminal"}],
                           checks=green(),
                           files=[{"filename": "hands/chan", "status": "modified", "additions": 1, "deletions": 0,
                                   "patch": patch("x = 1")}])
@@ -219,7 +219,7 @@ class VerdictTest(AllScratch):
 
     def test_a_non_teeny_author_never_self_merges(self):
         self.on()
-        for author in ("alice", "rando", "teenydroid[bot]"):
+        for author in ("alice", "rando", "tiny-terminal[bot]"):
             self.self_pr(author=author)
             result = audit.audit(REPO, 7)
             self.assertNotEqual(result["verdict"], "ready", author)

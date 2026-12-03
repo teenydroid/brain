@@ -3,7 +3,7 @@
 and judge holds, and nobody told). It asks the model through the core every
 run (again, up to three attempts, after a failure that may pass); two
 failed checks in a row raise one alarm, as a `health` stimulus and one issue
-on teenydroid/brain, and the first answer after that closes both. Against a fake core, a fake GitHub and a pinned clock."""
+on tiny-terminal/brain, and the first answer after that closes both. Against a fake core, a fake GitHub and a pinned clock."""
 
 import json
 import os
@@ -36,7 +36,7 @@ DEAD = {"jsonrpc": "2.0", "id": 1, "error": {"message": "local-openai returned H
 ALIVE = result({"response": "ok"})
 # What the core said, live, when Surplus dropped the model's stream (2026-11-14).
 CUT = error("model error: local-openai returned: provider stream ended before a completion signal")
-ISSUES = "/repos/teenydroid/brain/issues"
+ISSUES = "/repos/tiny-terminal/brain/issues"
 
 
 class HealthTest(unittest.TestCase):
@@ -56,7 +56,7 @@ class HealthTest(unittest.TestCase):
         (self.root / "secrets" / "core.token").write_text("tok\n")
         self.gh = FakeX()
         self.addCleanup(self.gh.close)
-        self.gh.route("POST", ISSUES, {"number": 41, "html_url": "https://github.com/teenydroid/brain/issues/41"}, status=201)
+        self.gh.route("POST", ISSUES, {"number": 41, "html_url": "https://github.com/tiny-terminal/brain/issues/41"}, status=201)
         self.gh.route("POST", f"{ISSUES}/41/comments", {"id": 5, "html_url": "c"}, status=201)
         self.gh.route("PATCH", f"{ISSUES}/41", {"number": 41, "state": "closed", "html_url": "u"})
         # The judge on, as in production: a judged alarm would be held
@@ -217,7 +217,7 @@ class HealthTest(unittest.TestCase):
         self.assertEqual((alarm["surface"], alarm["kind"], alarm["ref"]), ("health", "alarm", f"outage:{int(T0)}"))
         self.assertIn("15 minutes", alarm["text"])
         self.assertIn("HTTP 401 (invalid_api_key)", alarm["text"])
-        self.assertIn("teenydroid/brain#41", alarm["text"])
+        self.assertIn("tiny-terminal/brain#41", alarm["text"])
         (opened,) = self.gh.requests("POST", ISSUES)
         issue = opened.json()
         self.assertIn("2026-11-11 12:00 UTC", issue["title"])
@@ -270,7 +270,7 @@ class HealthTest(unittest.TestCase):
         self.gh.route("POST", ISSUES, {"message": "Server Error"}, status=500)
         out = self.outage(2)[-1]
         self.assertEqual((out["alarm"], out["issue"]), ("raised", None))
-        self.assertIn("GitHub POST /repos/teenydroid/brain/issues answered 500", out["issue_error"])
+        self.assertIn("GitHub POST /repos/tiny-terminal/brain/issues answered 500", out["issue_error"])
         self.gh.routes.pop(0)
         self.at(2 * QUARTER)
         out = health.check()

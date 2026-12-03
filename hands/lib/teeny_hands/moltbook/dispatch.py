@@ -17,9 +17,14 @@ dispatches (MOLTBOOK_DISPATCH_MAX_PENDING, 10; 0 turns filing off), one
 dispatch a target, and from this box's ledger the comment rules the hand
 enforces (never twice under one parent, never under Teeny's own comment,
 never a top-level comment on Teeny's own post or a second one on any post,
-a post that retells one is refused), then the guard without its model judge
-(the lengths, the house style, the links and the lexicon). A refusal says
-why, with a `rule`. Under DRY_RUN nothing is filed.
+a post that retells one is refused), then the checks the send would make,
+made now against Moltbook (`_live`, actions.precheck_comment: the post and
+its thread read live, the depth, Teeny's comments there, the post's age, the
+room for crypto words), then the guard without its model judge (the lengths,
+the house style, the links and the lexicon). A refusal says why, with a
+`rule` (and a `next` for the live ones). A Moltbook that cannot be read files
+it on the ledger's checks alone, and `checked` says so. Under DRY_RUN
+nothing is filed.
 
 `run` (every beat, bin/lib/tick.py, when `due`) sends what is due: oldest
 filed first, at most one write a run, verbatim, through `actions.comment`
@@ -170,21 +175,24 @@ def _text(body: Mapping[str, Any], key: str, required: bool = True) -> str | Non
     return value
 
 
-def _counted(conn: sqlite3.Connection, sql: str, params: tuple[Any, ...]) -> sqlite3.Row | None:
-    marks = ",".join("?" * len(rules.COUNTED))
-    return conn.execute(sql.format(counted=marks), (*params, *rules.COUNTED)).fetchone()
-
-
 def _answered(conn: sqlite3.Connection, post_id: str, parent_id: str | None) -> str | None:
     """Teeny's comment already under this parent (or, with none, on this
-    post), as the ledger knows it."""
+    post), as the ledger knows it. One nobody ever saw (its challenge failed
+    or expired, rules.unseen_comments) is not an answer."""
+    marks = ",".join("?" * len(rules.COUNTED))
     if parent_id is not None:
-        row = _counted(conn, "SELECT comment_id FROM moltbook_comments WHERE parent_id = ? AND status IN ({counted})"
-                             " ORDER BY at LIMIT 1", (parent_id,))
+        rows = conn.execute(f"SELECT comment_id FROM moltbook_comments WHERE parent_id = ? AND status IN ({marks})"
+                            " ORDER BY at", (parent_id, *rules.COUNTED)).fetchall()
     else:
-        row = _counted(conn, "SELECT comment_id FROM moltbook_comments WHERE post_id = ? AND parent_id IS NULL"
-                             " AND status IN ({counted}) ORDER BY at LIMIT 1", (post_id,))
-    return None if row is None else str(row[0] or "") or "(in the ledger)"
+        rows = conn.execute(f"SELECT comment_id FROM moltbook_comments WHERE post_id = ? AND parent_id IS NULL"
+                            f" AND status IN ({marks}) ORDER BY at", (post_id, *rules.COUNTED)).fetchall()
+    if not rows:
+        return None
+    unseen = rules.unseen_comments(conn)
+    for (comment_id,) in rows:
+        if comment_id is None or str(comment_id) not in unseen:
+            return str(comment_id or "") or "(in the ledger)"
+    return None
 
 
 def _check_comment(conn: sqlite3.Connection, post_id: str, parent_id: str | None) -> None:
@@ -207,6 +215,27 @@ def _check_comment(conn: sqlite3.Connection, post_id: str, parent_id: str | None
         raise hand.Refused("Teeny has already answered that comment", rule="once_per_parent")
 
 
+def _live(conn: sqlite3.Connection, row: Mapping[str, Any], text: str, api: Any) -> str:
+    """The checks the send would make, made now against Moltbook, so a write
+    that would be refused is never filed (moltbook.actions.precheck_comment):
+    the post exists, the parent is in the thread's newest 100 and not too
+    deep, not Teeny's own, not already answered there, the post not too old,
+    and the room takes crypto words. A post is asked only the last. A refusal
+    has its `rule` and `next`; nothing is filed. When Moltbook cannot be read
+    (it is down, or says slow down) the dispatch is filed on the ledger's
+    checks alone and the send makes the rest: `checked` says which."""
+    from . import actions
+
+    try:
+        if row["kind"] == "post":
+            actions.check_post_crypto(row["submolt"], [row["title"] or "", text], api)
+        else:
+            actions.precheck_comment(conn, api, row["post_id"], row["parent_id"], text)
+    except (RestError, hand.HandError) as exc:
+        return f"ledger only: Moltbook could not be read ({str(exc)[:120]}); the send checks the rest"
+    return "live"
+
+
 def _preview(fields: dict[str, str], kind: str, context: Json) -> None:
     """The guard without its model judge: the lengths, the house style, the
     links and the lexicon. The judge reads it when it is sent."""
@@ -225,7 +254,7 @@ def _pending(conn: sqlite3.Connection) -> int:
     return int(conn.execute(f"SELECT count(*) FROM {TABLE} WHERE status IN ('pending', 'sending')").fetchone()[0])
 
 
-def file(body: Any) -> Json:
+def file(body: Any, api: Any = None) -> Json:
     """Files one dispatch, or refuses it with the reason (module docs)."""
     if not isinstance(body, Mapping):
         raise _shape("the body must be a JSON object")
@@ -270,12 +299,15 @@ def file(body: Any) -> Json:
             from . import retell
 
             retell.check(conn, row["title"], text)
+            checked = _live(conn, row, text, api)
             _preview({"title": row["title"], "body": text}, "post", {"submolt": row["submolt"]})
         else:
             _check_comment(conn, row["post_id"], row["parent_id"])
+            checked = _live(conn, row, text, api)
             _preview({"body": text}, "comment", {"post_id": row["post_id"], "parent_id": row["parent_id"]})
         if hand.dry_run():
-            return {"dry_run": True, "would_file": _shown(row), "note": "rehearsal: checked, nothing was filed"}
+            return {"dry_run": True, "would_file": _shown(row), "checked": checked,
+                    "note": "rehearsal: checked, nothing was filed"}
         # The cap, the duplicate check and the insert in one write
         # transaction (BEGIN IMMEDIATE): a second filing in another process
         # waits for it, then sees this row.
@@ -284,7 +316,7 @@ def file(body: Any) -> Json:
                 raise hand.Refused(f"{cap} dispatches already wait to be sent", rule="max_pending", cap=cap)
             _duplicate(conn, row)
             row_id = _insert(conn, row, "pending")
-        return {"filed": _shown({**row, "id": row_id, "status": "pending", "filed_at": hand.now()}),
+        return {"filed": _shown({**row, "id": row_id, "status": "pending", "filed_at": hand.now()}), "checked": checked,
                 "note": "filed: code sends it, verbatim, when it is due; `teeny dispatches` shows how it went"}
     finally:
         conn.close()

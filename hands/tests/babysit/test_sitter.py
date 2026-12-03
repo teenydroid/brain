@@ -44,7 +44,7 @@ class SitterScratch(SelfMergeScratch):
         self.on()
         self.me()
         self.threads: list[dict] = []
-        self.last_said: list[dict] = [{"id": "c", "author": {"__typename": "User", "login": "teenydroid"}}]
+        self.last_said: list[dict] = [{"id": "c", "author": {"__typename": "User", "login": "tiny-terminal"}}]
         self.gh.route("POST", "/graphql", when=self._graphql)
         self.origin = self.remote(REPO)
         git("--git-dir", str(self.origin), "symbolic-ref", "HEAD", "refs/heads/main")
@@ -106,7 +106,7 @@ class SitterScratch(SelfMergeScratch):
         return git("--git-dir", str(self.origin), "rev-parse", BRANCH).strip()
 
     def pr(self, **over):
-        values = {"author": "teenydroid", "branch": BRANCH, "reviews": [], "statuses": [], "checks": green(),
+        values = {"author": "tiny-terminal", "branch": BRANCH, "reviews": [], "statuses": [], "checks": green(),
                   "head": self.head}
         values.update(over)
         self.pull_request(**values)
@@ -327,7 +327,7 @@ class VerdictTest(SitterScratch):
 
     def test_other_peoples_pull_requests_are_as_they_were(self):
         for author, branch, fork in (("alice", BRANCH, None), ("mallory", BRANCH, "mallory/brain"),
-                                     ("teenydroid", "feature/x", None)):
+                                     ("tiny-terminal", "feature/x", None)):
             result = self.audit(author=author, branch=branch, fork=fork)
             self.assertFalse(result["sitter"])
             self.assertNotIn(result["verdict"], ("ready", "waiting"), author)
@@ -882,7 +882,7 @@ class MessageTest(SitterScratch):
     def test_an_ordinary_commit_message_of_teenys_is_a_note(self):
         ledger.record_action("sitter_merge", REPO, 7, self.head)
 
-        def verdict(message, author="teenydroid"):
+        def verdict(message, author="tiny-terminal"):
             self.pr(commits=[{"sha": self.head, "author": {"login": author},
                               "commit": {"message": message, "verification": {"verified": True}}}])
             return audit.audit(REPO, 7)["verdict"]
@@ -938,10 +938,10 @@ class UnreadableTest(SitterScratch):
         with mock.patch.object(client, "_tail", side_effect=http.client.IncompleteRead(b"x")):
             self.gh.route("GET", f"/repos/{REPO}/actions/jobs/4/logs", raw=b"x", content_type="text/plain")
             with self.assertRaises(client.GitHubError):
-                PullsApi().gh.job_log("teenydroid", "brain", 4)
+                PullsApi().gh.job_log("tiny-terminal", "brain", 4)
         self.gh.route("GET", f"/repos/{REPO}/actions/jobs/4/logs", raw=b"x" * 9000, content_type="text/plain")
         with mock.patch.object(client, "MAX_LOG_BYTES", 100):
-            self.assertIn("its end was not read", PullsApi().gh.job_log("teenydroid", "brain", 4))
+            self.assertIn("its end was not read", PullsApi().gh.job_log("tiny-terminal", "brain", 4))
 
     def test_one_that_cannot_be_read_is_the_operators(self):
         self.assertEqual(self.verdict({"type": "file", "encoding": "none", "size": 5_000_000, "content": ""}),
@@ -1056,7 +1056,7 @@ class AnswerTest(SitterScratch):
         self.lay(**RED)
 
         def reply(api, tid, body):
-            self.threads = [thread("T1", more=(("alice", "User", "no"), ("teenydroid", "User", body)))]
+            self.threads = [thread("T1", more=(("alice", "User", "no"), ("tiny-terminal", "User", body)))]
             return real(api, tid, body)
 
         self.edit({"brain/other.md": "x\n"})
@@ -1299,7 +1299,7 @@ class TreeTest(SitterScratch):
         from teeny_hands.gh import client
         self.gh.route("GET", f"/repos/{REPO}/actions/jobs/4/logs", raw=b"start " * 5000 + b"the end", content_type="text/plain")
         with mock.patch.object(client, "MAX_LOG_BYTES", 1000):
-            log = PullsApi().gh.job_log("teenydroid", "brain", 4)
+            log = PullsApi().gh.job_log("tiny-terminal", "brain", 4)
         self.assertEqual((len(log), log.endswith("the end")), (1000, True))
 
 

@@ -46,7 +46,7 @@ STATE = Path(os.environ.get("TEENY_STATE", ROOT / "state"))
 SECRETS = Path(os.environ.get("TEENY_SECRETS", ROOT / "secrets"))
 CYCLES = STATE / "cycles"
 PROMPTS = Path(os.environ.get("CYCLE_PROMPTS", ROOT / "brain" / "cycle"))
-REPO = os.environ.get("CYCLE_REPO", "teenydroid/brain")
+REPO = os.environ.get("CYCLE_REPO", "tiny-terminal/brain")
 WORK = Path(os.environ.get("CYCLE_WORK", Path.home() / "work" / "brain"))
 
 AUDIT_MODEL = os.environ.get("CYCLE_AUDIT_MODEL", "claude-sonnet-5-5")
@@ -299,7 +299,7 @@ def implement_one(issue: Json, day: Path, ctx: Json) -> Json:
                                   "title,body,comments,labels,assignees,createdAt,closedByPullRequestsReferences,state"]))
     if fresh.get("state") != "OPEN":
         return {"issue": n, "outcome": "no_pr", "why": "the issue is closed"}
-    why = claimable({**fresh, "number": n}, ctx["now"], os.environ.get("GITHUB_USER", "teenydroid"),
+    why = claimable({**fresh, "number": n}, ctx["now"], os.environ.get("GITHUB_USER", "tiny-terminal"),
                     ctx.get("date")) or (
         "a pull request is open" if linked_prs(ctx["gh"], n) else None)
     if why:
@@ -336,7 +336,7 @@ def implement_one(issue: Json, day: Path, ctx: Json) -> Json:
 
 def stage_implement(day: Path, date: str, ctx: Json) -> None:
     gh = ctx["gh"]
-    me = os.environ.get("GITHUB_USER", "teenydroid")
+    me = os.environ.get("GITHUB_USER", "tiny-terminal")
     issues = json.loads(gh(["issue", "list", "--repo", REPO, "--state", "open", "--label", "evolve:cycle",
                             "--limit", "100", "--json",
                             "number,title,labels,assignees,createdAt,comments,closedByPullRequestsReferences"])

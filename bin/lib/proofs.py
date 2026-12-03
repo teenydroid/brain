@@ -46,6 +46,7 @@ from typing import Any, Callable, Iterable, Mapping
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hands" / "lib"))
 #: The one near-duplicate measure, shared with the posting rule that refuses
 #: a repeat (docs/roadmap.md, A2).
+from teeny_hands.gh.client import current_slug, recorded_slugs  # noqa: E402
 from teeny_hands.guard import repeats  # noqa: E402
 
 DAY = 86400
@@ -61,7 +62,7 @@ UPSTREAM = "tinyhumansai/openhuman"
 GEN_BRANCH = "teeny/gen-"
 REVERT_BRANCH = "teeny/revert-gen-"
 #: The repository bin/evolve opens its pull requests on.
-BRAIN_REPO = "teenydroid/brain"
+BRAIN_REPO = "tiny-terminal/brain"
 
 Json = dict[str, Any]
 
@@ -308,8 +309,8 @@ def shipped_requests(db: Ledgers, t: float) -> tuple[float, str]:
 
 
 def issues_closed(db: Ledgers, t: float) -> tuple[float, str]:
-    opened = {(r["repo"], str(r["ref"])) for r in db.rows("SELECT repo, ref FROM gh_actions WHERE verb = 'open-issue'")}
-    closed = {(r["repo"], str(r["ref"])) for r in db.rows("SELECT repo, ref FROM gh_actions WHERE verb = 'close-issue'")}
+    opened = {(current_slug(str(r["repo"])), str(r["ref"])) for r in db.rows("SELECT repo, ref FROM gh_actions WHERE verb = 'open-issue'")}
+    closed = {(current_slug(str(r["repo"])), str(r["ref"])) for r in db.rows("SELECT repo, ref FROM gh_actions WHERE verb = 'close-issue'")}
     n = len(opened & closed)
     return n, f"issues Teeny opened and later closed itself ({len(opened)} opened); closing by its own PR is checked on GitHub"
 
@@ -356,7 +357,7 @@ def _self_merged(db: Ledgers) -> set[int]:
     """Teeny's brain pull requests the babysitter merged with no person's
     approval (hands/babysit's `self_merge`, the `self-merge` rung at L5). Its
     plain `merge` is of a head a person approved, so that one is a person's."""
-    rows = db.rows("SELECT number FROM babysit_actions WHERE verb = 'self_merge' AND repo = ?", (BRAIN_REPO,))
+    rows = db.rows("SELECT number FROM babysit_actions WHERE verb = 'self_merge' AND repo IN (?, ?)", recorded_slugs(BRAIN_REPO))
     return {int(r["number"]) for r in rows if r["number"] is not None}
 
 
@@ -411,7 +412,7 @@ PROOFS: tuple[tuple[str, int, str, str, int, Counter], ...] = (
     ("L3.needs_human", 3, "needs_human rate under 10% over a month", "the rate under 10% over 30 days", 1, needs_human_rate),
     ("L3.shipped", 3, "Ships one thing a week from requests", "4 shipped requests in a month", 4, shipped_requests),
     ("L3.own_issues", 3, "Opens issues on its own repos", "an issue it opened and later closed", 1, issues_closed),
-    ("L3.upstream", 3, "Contributes upstream to OpenHuman", "a merged openhuman PR by teenydroid", 1, upstream_pr),
+    ("L3.upstream", 3, "Contributes upstream to OpenHuman", "a merged openhuman PR by tiny-terminal", 1, upstream_pr),
     ("L3.outside", 3, "Contributes to outside open source", "a merged PR in a repo we don't own", 1, outside_pr),
     ("L3.mainnet", 3, "Wallet on mainnet with real caps", "a first receipt on mainnet", 1, wallet_mainnet),
     ("L3.bounty", 3, "Bounties live", "a paid bounty", 1, _paid("bounty")),

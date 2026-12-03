@@ -58,7 +58,10 @@ class NoLabelPublisher(FakePublisher):
         return super().open_issue(repo, title, body, judge=judge)
 
 
-class Routed(EvolveCase):
+class RoutedCase(EvolveCase):
+    """A scratch box with the ask ledger and a guard that passes every
+    brief; the helpers, no tests (test_evolve_worse.py builds on it)."""
+
     def setUp(self):
         super().setUp()
         self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=1)
@@ -106,6 +109,9 @@ class Routed(EvolveCase):
 
     def status_row(self, fid):
         return next(r for r in evolve.status()["findings"]["current"] if r["id"] == fid)
+
+
+class Routed(RoutedCase):
 
     # --- (c) the agentic mind ------------------------------------------------------------------
 
@@ -155,7 +161,7 @@ class Routed(EvolveCase):
         wants._append("filed.jsonl", {"want": route["want"], "hash": "h", "text": "t", "at": T0, "request_id": 1,
                                       "kind": "finding", "check": route["check"]})
         self.ledger.sql("INSERT INTO build_jobs (kind, request_id, slug, status, pr_url, rubric) VALUES "
-                        "('self', 1, 'self-1', 'shipped', 'https://github.com/teenydroid/brain/pull/9', ?)",
+                        "('self', 1, 'self-1', 'shipped', 'https://github.com/tiny-terminal/brain/pull/9', ?)",
                         json.dumps({"ok": True, "kind": "fix", "hands": [], "tests": ["hands/tests/test_x.py"]}))
         os.environ["EVOLVE_NOW"] = str(T0 + 9 * DAY)  # merged T0 + 1 day, seven days on
         with unittest.mock.patch("teeny_hands.stimuli.add") as told:
@@ -197,11 +203,14 @@ class Routed(EvolveCase):
     # --- (d) a frozen path: to the mind for a draft, or a public issue ----------------------------------
 
     def wants_off(self):
-        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=0)
+        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=0, EVOLVE_FROZEN_PRS_PER_DAY=0)
 
-    def test_with_wants_on_a_frozen_fix_goes_to_the_mind_saying_it_opens_as_a_draft(self):
+    def test_with_evolves_drafts_off_and_wants_on_a_frozen_fix_goes_to_the_mind_saying_it_opens_as_a_draft(self):
         # 2026-12-02: a public issue carried prose and no patch. The mind
-        # writes one, and its teeny pr sends it to a person as a draft.
+        # writes one, and its teeny pr sends it to a person as a draft. Since
+        # bin/evolve writes the patch itself (EVOLVE_FROZEN_PRS_PER_DAY), this
+        # is where a fix goes with that off, or once its own tries gave up.
+        self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=1, EVOLVE_FROZEN_PRS_PER_DAY=0)
         fid = "f:refusals:x-quote:duplicate"
         self.refusals("x-quote", 6)
         self.tried_twice(fid)
@@ -236,7 +245,7 @@ class Routed(EvolveCase):
         evolve.route_findings(cfg, self.entries(), evolve.read_findings(cfg), publisher)
         self.assertEqual(len(publisher.issues), 1)
         issue = publisher.issues[0]
-        self.assertEqual(issue["repo"], "teenydroid/brain")
+        self.assertEqual(issue["repo"], "tiny-terminal/brain")
         self.assertTrue(issue["judge"])
         self.assertEqual(issue["labels"], ["help wanted"])
         self.assertIn("`refusals:x:duplicate`", issue["title"])
@@ -273,8 +282,8 @@ class Routed(EvolveCase):
         self.tried_twice("f:refusals:brief:duplicate")
         self.refusals("x-quote", 6)
         self.tried_twice("f:refusals:x-quote:duplicate", events=(4, 5), gen=3)
-        for on, kinds in ((1, ["mind", "mind"]), (0, ["issue", "mind"])):
-            self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=on)
+        for on, drafts, kinds in ((1, 1, ["draft", "mind"]), (1, 0, ["mind", "mind"]), (0, 0, ["issue", "mind"])):
+            self.config(EVOLVE=1, EVOLVE_GENERATIONS_PER_DAY=24, WANTS=on, EVOLVE_FROZEN_PRS_PER_DAY=drafts)
             cfg = evolve.load_config()
             routes = evolve.finding_routes(self.entries(), evolve.read_findings(cfg), cfg)
             self.assertEqual(sorted(r["to"] for r in routes), kinds)
@@ -298,12 +307,14 @@ class FrozenDestination(unittest.TestCase):
         item = self.Item("reply_x")
         self.assertEqual(evolve_route.destination(item, tree, pats)[0], "issue")
         self.assertEqual(evolve_route.destination(item, tree, pats, frozen_to_mind=True)[0], "mind")
-        with unittest.mock.patch.object(evolve_route, "code_paths", return_value=["bin/lib/frozen.py", "hands/x"]):
-            self.assertEqual(evolve_route.destination(item, tree, pats, frozen_to_mind=True)[0], "issue")
+        for path in ("bin/lib/frozen.py", "bin/lib/tick.py", "hands/lib/teeny_hands/babysit"):
+            with unittest.mock.patch.object(evolve_route, "code_paths", return_value=[path, "hands/x"]):
+                self.assertEqual(evolve_route.destination(item, tree, pats, frozen_to_mind=True)[0], "issue", path)
 
     def test_a_skips_where_naming_the_fence_moltbook_or_no_path_is_not_for_the_mind(self):
         for where in ("evals/frozen.txt", "the guard and .github/workflows/check.yml",
-                      "hands/lib/teeny_hands/moltbook/owed.py", "the frozen list", "secrets/teeny.env", ""):
+                      "hands/lib/teeny_hands/moltbook/owed.py", "the frozen list", "secrets/teeny.env", "",
+                      "MIND_CAPS in bin/lib/tick.py", "hands/lib/teeny_hands/babysit/ and its tests"):
             self.assertTrue(evolve_route.names_fence(where), where)
         for where in ("hands/lib/teeny_hands/x/", "hands/guard (frozen) and brain/CONTEXT.md (left out)",
                       "hands/lib/teeny_hands/readcache.py"):

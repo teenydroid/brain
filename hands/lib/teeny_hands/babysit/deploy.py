@@ -213,7 +213,7 @@ def run() -> Json | None:
     live, state, checkout = _live(), hand.state_dir(), hand.root()
     if not policy.is_brain(repo):
         _clear()
-        return {**out, "skipped": "only teenydroid/brain is the live checkout"}
+        return {**out, "skipped": "only tiny-terminal/brain is the live checkout"}
 
     if hand.dry_run():
         have = live.git(checkout, "cat-file", "-e", f"{sha}^{{commit}}").returncode == 0
@@ -326,8 +326,8 @@ def lag() -> Json | None:
         return None
     out: Json = {"main": main, "live": head, "behind": int(behind or 0), "diverged": not ff,
                  "minutes": int(waited // 60)}
-    if not ledger.acted("deploy_behind", "teenydroid/brain", 0, main):
-        ledger.record_action("deploy_behind", "teenydroid/brain", 0, main, live=head, behind=out["behind"],
+    if not ledger.acted("deploy_behind", "tiny-terminal/brain", 0, main):
+        ledger.record_action("deploy_behind", "tiny-terminal/brain", 0, main, live=head, behind=out["behind"],
                              diverged=not ff, minutes=out["minutes"])
         print(f"hands/babysit: the live checkout ({head[:12]}) is {out['behind']} commit(s) behind origin/main "
               f"({main[:12]}) for {out['minutes']} min; deploy it by hand once bin/evolve is idle", file=sys.stderr)

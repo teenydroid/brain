@@ -1,6 +1,6 @@
 /**
  * Teeny's receipts: the public, ids-only ledger bin/receipts publishes to
- * teenydroid/diary (`DIARY_REPO`). Every action a hand recorded as done is one
+ * tiny-terminal/diary (`DIARY_REPO`). Every action a hand recorded as done is one
  * line of receipts/YYYY/MM/YYYY-MM-DD.jsonl (the UTC day it was published),
  * hash-chained, with the chain head in head.json (bin/lib/receipts.py has the
  * format). The count shown anywhere on the site is the head's seq; nothing is
@@ -9,7 +9,7 @@
 
 import { listTree, readRaw } from './github'
 
-export const DIARY_REPO = process.env.DIARY_REPO ?? 'teenydroid/diary'
+export const DIARY_REPO = process.env.DIARY_REPO ?? 'tiny-terminal/diary'
 export const DIARY_REPO_URL = `https://github.com/${DIARY_REPO}`
 
 const REVALIDATE = 600

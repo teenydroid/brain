@@ -84,6 +84,27 @@ DEFAULT_MAX_COMMENT_AGE_HOURS = 6
 #: whether or not its challenge was answered).
 COUNTED = ("posted", "verified", "needs_verification", "verification_failed", "created")
 ACCEPTED = ("posted", "verified")
+#: `moltbook_pending` statuses of a challenge that will never be answered:
+#: the write behind it stays hidden for good (moltbook/expiry.py).
+ENDED_UNSEEN = ("expired", "failed")
+
+
+def unseen_comments(conn: sqlite3.Connection) -> set[str]:
+    """Teeny's comments that Moltbook took but nobody ever saw: the challenge
+    failed, or it was left for the operator and expired. They still count
+    against the caps (Moltbook counts what it created), but not as an answer:
+    the beat is told to write it again (moltbook/expiry.py), and `once_per_post`
+    and `once_per_parent` let that through, as the retell rule lets a post
+    whose challenge failed go out again."""
+    marks = ",".join("?" * len(ENDED_UNSEEN))
+    try:
+        rows = conn.execute(
+            "SELECT comment_id FROM moltbook_comments WHERE status = 'verification_failed' AND comment_id IS NOT NULL"
+            f" UNION SELECT content_id FROM moltbook_pending WHERE kind = 'comment' AND status IN ({marks})"
+            " AND content_id IS NOT NULL", ENDED_UNSEEN).fetchall()
+    except sqlite3.OperationalError:
+        return set()
+    return {str(r[0]) for r in rows}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS moltbook_posts (

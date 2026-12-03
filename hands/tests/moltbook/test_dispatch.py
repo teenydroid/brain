@@ -55,6 +55,9 @@ class Case(Scratch):
         patcher = mock.patch.object(dispatch, "SEEDS", ())
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Filing reads the thread live (actions.precheck_comment): by default
+        # the post is Teeny's own and both comments a test answers are in it.
+        self.thread([self.stranger(), self.stranger(OTHER, "evil_robot_jas")])
 
     def reply(self, **more) -> dict:
         return {"post_id": POST, "parent_id": PARENT, "body": "the gate is right, and the 73 takes are what it costs",
@@ -151,6 +154,8 @@ class FileTest(Case):
         self.assertEqual(len(rows()), 1)
 
     def test_at_most_ten_pending_and_zero_is_off(self):
+        self.thread([self.stranger(f"{n:08x}-0000-4000-8000-000000000000") for n in range(10)]
+                    + [self.stranger(), self.stranger(OTHER)])
         for n in range(10):
             dispatch.file(self.reply(parent_id=f"{n:08x}-0000-4000-8000-000000000000"))
         self.refused(self.reply(), "max_pending")
@@ -221,8 +226,9 @@ class RunTest(Case):
         dispatch.file(self.reply())
         ledger_comment(MINE, POST, PARENT, T0 + MINUTE)
         self.at(T0 + 2 * MINUTE)
+        read = len(self.mb.requests())  # filing read the thread; the run reads nothing
         dispatch.run()
-        self.assertEqual(self.mb.requests(), [])
+        self.assertEqual(len(self.mb.requests()), read)
         self.assertEqual(rows()[0]["status"], "answered")
 
     def test_an_expired_dispatch_is_marked_and_never_sent(self):
@@ -444,8 +450,8 @@ class RunTest(Case):
         # top-level comment that may have landed is settled like a post.
         from teeny_hands.rest import RestError
 
-        dispatch.file(self.reply(parent_id=None))
         self.a_post(POST, author="someone_else")
+        dispatch.file(self.reply(parent_id=None))
         with mock.patch("teeny_hands.moltbook.actions.comment", side_effect=RestError("timed out", status=None)):
             dispatch.run()
         self.assertEqual((rows()[0]["status"], json.loads(rows()[0]["last"])["rule"]), ("refused", "unknown_result"))

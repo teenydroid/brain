@@ -1,7 +1,7 @@
 # Tiny Drops: the diary contract
 
 The giveaway hand (`hands/giveaway`) publishes every round to the public diary
-repository (`teenydroid/diary`) under `giveaways/`. The site's `/rewards`
+repository (`tiny-terminal/diary`) under `giveaways/`. The site's `/rewards`
 page, which read these files and ran the claim in the browser, was taken off
 GitHub Pages on 2026-11-28 and has no home yet; until it has one, a round's
 claim needs another way in. `hands/tests/giveaway/contract.py` keeps the

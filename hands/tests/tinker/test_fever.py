@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tomllib
 import unittest
@@ -201,7 +202,9 @@ class FeverTest(Scratch):
     def test_a_run_that_began_before_off_cannot_publish_after_it(self):
         # The switch goes off while the answers are being asked: nothing is written.
         def judge(texts, rubric):
-            self.configure(TINKER_FEVER="0")
+            # As another process would: this one has already read its settings.
+            env = self.root / "secrets" / "teeny.env"
+            env.write_text(env.read_text() + "TINKER_FEVER=0\n")
             return [1.0 for _ in texts]
         code, out, _ = self.fever(GOOD, judge=judge)
         self.assertEqual((code, out["status"]), (0, "off"), out)
@@ -210,6 +213,25 @@ class FeverTest(Scratch):
 
     def test_it_runs_under_dry_run(self):
         self.configure(DRY_RUN="1")
+        self.assertEqual(self.fever(GOOD)[1]["status"], "written")
+
+
+    def test_the_detached_launcher_lets_go_of_the_lock_its_child_takes(self):
+        # Popen: subprocess.run is the fake Tinker child here.
+        launcher = subprocess.Popen([sys.executable, str(REPO / "bin" / "lib" / "detach.py"), "--log", "tinker/fever.log",
+                                     "--lock", "tinker-fever", "--", "true"], stdout=subprocess.PIPE, text=True)
+        said, _ = launcher.communicate(timeout=30)
+        self.assertEqual(json.loads(said)["kind"], "started")
+        self.assertIn("--lock tinker-fever", (REPO / "bin" / "fever").read_text())
+        # The launcher has exited: the lock it checked must be free for the child to take.
+        with hand.lock("tinker-fever", timeout=0):
+            pass
+        # And held, it makes the launcher start nothing.
+        with hand.lock("tinker-fever", timeout=0):
+            second = subprocess.Popen([sys.executable, str(REPO / "bin" / "lib" / "detach.py"), "--log", "tinker/fever.log",
+                                       "--lock", "tinker-fever", "--", "true"], stdout=subprocess.PIPE, text=True)
+            busy, _ = second.communicate(timeout=30)
+        self.assertEqual(json.loads(busy)["kind"], "busy")
         self.assertEqual(self.fever(GOOD)[1]["status"], "written")
 
 

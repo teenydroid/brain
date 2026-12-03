@@ -82,7 +82,7 @@ ARCHIVE = [
     ("g9c2", 9, 2, "no-proposal", "2026-11-15T02:30:00Z", "m68", MIDDLE, M68_G9, {}),
     ("g9c4", 9, 4, "opened", "2026-11-15T02:30:00Z", "m45", "what i have decided", M45_G9,
      {"title": "curate owns the nod: ids only from this run's listing", "pr_number": 288,
-      "pr_url": "https://github.com/teenydroid/brain/pull/288", "merged_at": "2026-11-15T10:00:00Z"}),
+      "pr_url": "https://github.com/tiny-terminal/brain/pull/288", "merged_at": "2026-11-15T10:00:00Z"}),
     ("g10c1", 10, 1, "skipped", "2026-11-15T14:30:00Z", "m68", MIDDLE, M68_G10,
      {"skip": {"why": "already", "where": "brain/playbooks/build-idea.md", "note": "the queue is already working"}}),
     ("g10c4", 10, 4, "skipped", "2026-11-15T14:30:00Z", "m19", "what i have decided", M19_G10,
@@ -91,7 +91,7 @@ ARCHIVE = [
      {"skip": {"why": "already", "where": "brain/playbooks/build-idea.md", "note": "the queue already runs itself"}}),
     ("g12c2", 12, 2, "opened", "2026-11-16T11:48:00Z", "m36", "what i have decided", M36_G12,
      {"title": "giveaway-post reads the thread before firing a beat", "pr_number": 320,
-      "pr_url": "https://github.com/teenydroid/brain/pull/320", "merged_at": "2026-11-16T16:00:00Z"}),
+      "pr_url": "https://github.com/tiny-terminal/brain/pull/320", "merged_at": "2026-11-16T16:00:00Z"}),
     ("g12c3", 12, 3, "skipped", "2026-11-16T11:48:00Z", "m53", MIDDLE, M53_G12,
      {"skip": {"why": "already", "where": "brain/cron.toml (run-4, the bridge job)", "note": "already enacted"}}),
 ]
@@ -297,7 +297,7 @@ class ReopenWithMemory(LoopCase):
         (evolve.evolve_dir() / "1" / "result.json").write_text("{}")
         evolve.record({"id": "g1c1", "gen": 1, "cand": 1, "verdict": "opened", "at": at(T0),
                        "learning": ref("m36", "before retrying anything, check whether it already went through."),
-                       "title": "check before a retry", "pr_url": "https://github.com/teenydroid/brain/pull/9",
+                       "title": "check before a retry", "pr_url": "https://github.com/tiny-terminal/brain/pull/9",
                        "merged_at": at(T0)})
         self.one_learning("before retrying anything, check whether it already went through; when a retry "
                           "costs money, wait a whole beat and read the ledger first.")
@@ -307,7 +307,7 @@ class ReopenWithMemory(LoopCase):
         (row,) = request["tried"]
         self.assertEqual({k: row.get(k) for k in ("id", "verdict", "title", "pr_url", "same_text", "settled", "merged")},
                          {"id": "g1c1", "verdict": "opened", "title": "check before a retry",
-                          "pr_url": "https://github.com/teenydroid/brain/pull/9", "same_text": False,
+                          "pr_url": "https://github.com/tiny-terminal/brain/pull/9", "same_text": False,
                           "settled": True, "merged": True})
         self.assertEqual(row["text"], "before retrying anything, check whether it already went through.")
         message = evolve.render_research_request({**request, "files": {}})

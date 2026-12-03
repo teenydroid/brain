@@ -706,10 +706,10 @@ class LinkBudgetTest(Posting):
     def record_link_post(self, post_id: str, at: float, kind: str = "post") -> None:
         conn = hand.db()
         posting_rules.ensure_schema(conn)
-        posting_rules.record_post(conn, post_id, kind, "shipped it: github.com/teenydroid/thing", created_at=at)
+        posting_rules.record_post(conn, post_id, kind, "shipped it: github.com/tiny-terminal/thing", created_at=at)
 
     def test_one_link_post_a_day_by_default_then_refused_without_calling_x(self):
-        publish.post({"anchor": "hn:1", "text": "shipped: github.com/teenydroid/thing"})
+        publish.post({"anchor": "hn:1", "text": "shipped: github.com/tiny-terminal/thing"})
         self.record_link_post("101", T0)
         self.at(T0 + HOUR)
         with self.assertRaises(hand.Refused) as caught:
@@ -725,13 +725,13 @@ class LinkBudgetTest(Posting):
     def test_the_cap_resets_at_midnight_utc(self):
         self.record_link_post("101", T0)
         self.at(T0 + 17 * HOUR + 1)  # T0 is 07:00Z; this is just past midnight
-        publish.post({"anchor": "hn:1", "text": "new day: github.com/teenydroid/next"})
+        publish.post({"anchor": "hn:1", "text": "new day: github.com/tiny-terminal/next"})
         self.assertEqual(len(self.posted()), 1)
 
     def test_zero_forbids_link_posts(self):
         self.configure(X_LINK_POSTS_MAX_PER_DAY="0")
         with self.assertRaises(hand.Refused):
-            publish.post({"anchor": "hn:1", "text": "look: github.com/teenydroid"})
+            publish.post({"anchor": "hn:1", "text": "look: github.com/tiny-terminal"})
         self.assertEqual(self.posted(), [])
 
     def test_the_budget_read_matches_what_the_cap_refuses(self):

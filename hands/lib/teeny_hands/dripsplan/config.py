@@ -4,7 +4,7 @@ A config is a mapping:
 
     recipient: name            # optional, echoed only
     entries:                   # 1..200, in priority order
-      - teenydroid/refusal-ledger    # a GitHub repo slug ...
+      - tiny-terminal/refusal-ledger    # a GitHub repo slug ...
       - 0x0000...fe18              # ... or an ETH address
     weights: [70, 30]          # percent points, same length as entries,
                                # sum 100; 0 is legal (200 entries x min 1
@@ -101,6 +101,8 @@ def _read_yaml(text):
         key, _, rest = body.partition(":")
         key, rest = key.strip(), rest.strip()
         if indent == 0:
+            if key in doc:
+                raise ConfigError([f"line {lineno}: '{key}' given twice"])
             if rest:
                 doc[key] = _value(rest)
                 current, list_key = None, None

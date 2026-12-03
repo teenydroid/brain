@@ -1,7 +1,7 @@
 {
   "method": "openhuman.memory_forget",
   "call_sites": [
-    "bin/lib/dream.py:290"
+    "bin/lib/dream.py:295"
   ],
   "params": {
     "fields": {

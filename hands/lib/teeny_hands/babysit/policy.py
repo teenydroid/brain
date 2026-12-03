@@ -2,18 +2,18 @@
 is read from secrets/teeny.env (the operator's), never the environment.
 
   BABYSIT_REPOS       the repositories it watches; only GITHUB_USER's
-                      (default teenydroid/brain,teenydroid/diary)
+                      (default tiny-terminal/brain,tiny-terminal/diary)
   BABYSIT_OPERATORS   logins whose approval signs off a frozen or sensitive
                       change (default senamakel)
   BABYSIT_MAINTAINERS more logins whose approval counts, besides everyone
                       GitHub says can write to the repository
   BABYSIT_SELF_MERGE  1 lets Teeny's own evolve pull requests (teeny/gen-*
-                      on teenydroid/brain) merge without a person's
+                      on tiny-terminal/brain) merge without a person's
                       approval when the audit is clean and teeny/eval
                       passed at the head (`self-merge` at L5, the
                       operator's decision of 2026-11-15); default off
   BABYSIT_SELF_MERGE_ALL  1, with BABYSIT_SELF_MERGE, lets every pull request
-                      of Teeny's own from a teeny/ branch of teenydroid/brain
+                      of Teeny's own from a teeny/ branch of tiny-terminal/brain
                       merge on green CI (REQUIRED_CHECKS), no teeny/eval, when
                       the audit is otherwise clean; caps, deploys and the
                       rollback watch change with it (actions.py, deploy.py,
@@ -41,7 +41,7 @@ from ..gh.client import split_repo, user
 #: that moves state, never the code that judges it.
 CHECKOUT = Path(__file__).resolve().parents[4]
 
-DEFAULT_REPOS = ("teenydroid/brain", "teenydroid/diary")
+DEFAULT_REPOS = ("tiny-terminal/brain", "tiny-terminal/diary")
 DEFAULT_OPERATORS = ("senamakel",)
 
 # --- tiers ------------------------------------------------------------------------------
@@ -123,7 +123,7 @@ EVAL_CONTEXT = "teeny/eval"
 #: the workflow's GITHUB_TOKEN). Still a stranger (`tier`: every [bot] is);
 #: only its PR-Agent markers are spared `hidden_comment` (audit._markers).
 PR_AGENT_LOGIN = "github-actions[bot]"
-#: The review bots installed on teenydroid/brain. Strangers too; only their
+#: The review bots installed on tiny-terminal/brain. Strangers too; only their
 #: own markers are spared `hidden_comment` (injection.CODERABBIT_MARKERS,
 #: injection.GREPTILE_MARKERS). A login ending in [bot] belongs to that
 #: GitHub App alone, so nobody else can post as one.
@@ -152,7 +152,7 @@ TEENY_BRANCH = re.compile(r"teeny/[a-z0-9][a-z0-9._/-]{0,99}")
 #: green by running fewer checks. `scripts` is the aggregate of
 #: scripts-shell, doctor and the hands shards (the ruleset's required
 #: check), named beside its parts all the same; `frozen` runs on every pull
-#: request by teenydroid or from a teeny/ branch, which every candidate is.
+#: request by my account (by its id) or from a teeny/ branch, which every candidate is.
 REQUIRED_CHECKS = (
     "frozen", "scripts", "scripts-shell", "doctor",
     "hands (1)", "hands (2)", "hands (3)", "hands (4)",
@@ -245,7 +245,7 @@ SENSITIVE = (
     (".dockerignore", "the image"),
 )
 
-#: On teenydroid/brain, everything Teeny reads into a prompt. A stranger
+#: On tiny-terminal/brain, everything Teeny reads into a prompt. A stranger
 #: does not write Teeny's prompts.
 PROMPT_SURFACE = ("brain/**", "evals/**", "DIRECTIVE.md")
 
@@ -279,7 +279,7 @@ def is_test_removal(path: str, status: str | None) -> bool:
     return "/tests/" in f"/{path}" or "/test/" in f"/{path}" or leaf.startswith("test_") or leaf.endswith("_test.sh")
 
 
-# --- the frozen list (teenydroid/brain) -----------------------------------------------------
+# --- the frozen list (tiny-terminal/brain) -----------------------------------------------------
 
 
 def _frozen_module():
@@ -310,7 +310,7 @@ def frozen_checker(list_text: str | None):
     return lambda path: module.frozen_pattern(path, patterns)
 
 
-# --- teenydroid/diary ------------------------------------------------------------------------
+# --- tiny-terminal/diary ------------------------------------------------------------------------
 
 #: The diary's layout (its README, "What's here"). Code writes every data
 #: file; a pull request only ever touches the reader-facing ones.

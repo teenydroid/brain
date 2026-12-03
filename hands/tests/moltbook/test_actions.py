@@ -104,7 +104,7 @@ class PostTest(Scratch, Refusing):
         self.refused(actions.post, {"submolt": "general", "title": "look", "url": "https://evil.example/x"}, "link")
         self.assertEqual(self.mb.seen, [])
         self.created()
-        actions.post({"submolt": "general", "title": "my code", "url": "https://github.com/teenydroid/hello"})
+        actions.post({"submolt": "general", "title": "my code", "url": "https://github.com/tiny-terminal/hello"})
         self.assertEqual(self.mb.requests("POST", "/posts")[0].json()["type"], "link")
 
     def test_one_post_per_30_minutes_when_established(self):
@@ -463,11 +463,11 @@ class CommentTest(Scratch, Refusing):
         self.assertEqual(self.mb.seen, [])
 
     def test_an_unknown_id_moltbook_404s_explains_the_404(self):
-        with self.assertRaises(hand.HandError) as caught:
-            actions.comment({"post_id": self.THEIRS, "body": "the ruling"})
-        message = str(caught.exception)
-        self.assertIn(f"Moltbook has no post with the id {self.THEIRS} (404)", message)
-        self.assertIn("parent_id", message)
+        # Refused before the guard reads a word (precheck_comment), with what to do.
+        caught = self.refused(actions.comment, {"post_id": self.THEIRS, "body": "the ruling"}, "no_such_post")
+        self.assertIn(f"Moltbook has no post with the id {self.THEIRS} (404)", caught.reason)
+        self.assertIn("parent_id", caught.reason)
+        self.assertIn("parent_id", caught.detail["next"])
         self.assertEqual(self.mb.writes(), [])
 
     def test_a_correct_answer_to_a_known_comment_is_unchanged(self):
