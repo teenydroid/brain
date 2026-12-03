@@ -150,6 +150,17 @@ class BeatAsks(unittest.TestCase):
         beat_asks.refresh()
         self.assertIn("2 studio run(s) saw it, 1 published a post", self.told()[0]["text"])
 
+    def test_hand_overs_come_first_and_the_newest_of_each_kind_first(self):
+        # Replayed over Nov 26 to Dec 3: every hand-over filed again had its
+        # original still open, and oldest first, behind pitches, named none.
+        for n, (intent, ref) in enumerate([("hand_to_mind", "request:1"), ("pitch_x", "pitch:a"),
+                                           ("queue_task", "task:1"), ("propose_change", "request:2"),
+                                           ("pitch_x", "pitch:b"), ("hand_to_mind", "request:3")]):
+            self.at(T0 + n * HOUR)
+            beat_asks.record(intent, ref, f"ask {n}")
+        self.assertEqual([a["ref"] for a in beat_asks.waiting()],
+                         ["request:3", "request:2", "request:1", "task:1", "pitch:b", "pitch:a"])
+
     def test_only_the_beats_own_words_are_kept_and_cut_short(self):
         beat_asks.record("hand_to_mind", "request:1", "word " * 100)
         about = beat_asks.waiting()[0]["about"]

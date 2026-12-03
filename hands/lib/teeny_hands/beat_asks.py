@@ -254,16 +254,29 @@ def refresh() -> list[Json]:
     return closed
 
 
+#: The order open asks are listed in: what my beat files again when it
+#: forgets (hand-overs and change briefs) first, then browser tasks, then
+#: pitches, which end by themselves within a day.
+ORDER = {"hand_to_mind": 0, "propose_change": 0, "queue_task": 1, "pitch_x": 2}
+
+
 def waiting() -> list[Json]:
-    """The open asks, oldest first: id, intent, ref, about, age in seconds
-    and last known status."""
+    """The open asks, in ORDER and newest first within each: id, intent,
+    ref, about, age in seconds and last known status.
+
+    Newest first because the beat lists only a few: replayed over Nov 26 to
+    Dec 3, every hand-over it filed again had its original still open, and
+    oldest first (with pitches mixed in) named none of those originals; this
+    order named most of them. An old one still waiting is counted, never
+    hidden."""
     conn = _db()
     try:
-        rows = conn.execute("SELECT * FROM beat_asks WHERE status = 'open' ORDER BY created_at, id").fetchall()
+        rows = conn.execute("SELECT * FROM beat_asks WHERE status = 'open' ORDER BY created_at DESC, id DESC").fetchall()
     finally:
         conn.close()
     return [{"id": r["id"], "intent": r["intent"], "ref": r["ref"], "about": r["about"],
-             "age": max(0.0, hand.now() - float(r["created_at"])), "last": r["last"] or "sent"} for r in rows]
+             "age": max(0.0, hand.now() - float(r["created_at"])), "last": r["last"] or "sent"}
+            for r in sorted(rows, key=lambda r: ORDER.get(r["intent"], 3))]
 
 
 def closed_since(since: float) -> list[Json]:

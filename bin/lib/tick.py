@@ -1060,7 +1060,7 @@ OWN = ("remember", "follow_up", "drop_follow_up", "feel", "journal", "skip", "ha
 ANSWERS = ("reply_x", "comment_moltbook", "reply_mail", "say_telegram", "reply_x_dm", "comment_gh", "decline_moltbook")
 #: Follow-ups listed under a beat's header, soonest first.
 MAX_LISTED_FOLLOW_UPS = 5
-#: Asks listed under a beat's header (teeny_hands.beat_asks), oldest first.
+#: Asks listed under a beat's header (teeny_hands.beat_asks, in its order).
 MAX_LISTED_ASKS = 5
 #: The carry-over into a new thread block never runs past this.
 CARRY_CHARS = 800
@@ -1295,7 +1295,7 @@ def _ask_name(a: Mapping[str, Any]) -> str:
 
 def _asks_waiting() -> list[str]:
     """What this beat asked other parts of Teeny for and is still waiting
-    on (teeny_hands.beat_asks), oldest first, with how old each is and
+    on (teeny_hands.beat_asks: hand-overs first, newest first), with how old each is and
     where it stands. Its outcome comes back by itself, so it is never asked
     again; a beat that cannot read the ledger shows nothing."""
     try:
