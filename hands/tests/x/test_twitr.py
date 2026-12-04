@@ -60,7 +60,7 @@ WALLET = {
 
 
 class Twitr(Scratch):
-    settings = {**WALLET, "X_TWITR_READS": "1", "X_TWITR_WRITES": "1", "TWITR_ACCOUNT": "teenydroid", "TWITR_API_BASE": "https://twitr.test"}
+    settings = {**WALLET, "X_TWITR_READS": "1", "X_TWITR_WRITES": "1", "TWITR_ACCOUNT": "tinyterminal_", "TWITR_API_BASE": "https://twitr.test"}
 
     def setUp(self):
         super().setUp()
@@ -172,7 +172,7 @@ class WritesTest(Twitr):
         super().setUp()
         self.at(T0)
         me(self.x, "1000")
-        self.x.route("GET", "/2/tweets/5", {"data": {"id": "5", "text": "@teenydroid gm", "author_id": "42", "conversation_id": "4"}, "includes": {"users": [{"id": "42", "username": "someone"}]}})
+        self.x.route("GET", "/2/tweets/5", {"data": {"id": "5", "text": "@tinyterminal_ gm", "author_id": "42", "conversation_id": "4"}, "includes": {"users": [{"id": "42", "username": "someone"}]}})
         guard = mock.patch.object(publish, "check_outbound", Guard())
         guard.start()
         self.addCleanup(guard.stop)
@@ -183,9 +183,9 @@ class WritesTest(Twitr):
         self.core.answer(200, {"items": [{"id": "99"}]})
         result = publish.reply("5", {"text": "hi"})
         self.assertEqual(result["id"], "99")
-        self.assertEqual(self.core.body(), {"action": "reply", "account": "teenydroid", "text": "hi", "reply_to_tweet_id": "5"})
+        self.assertEqual(self.core.body(), {"action": "reply", "account": "tinyterminal_", "text": "hi", "reply_to_tweet_id": "5"})
         self.assertEqual(self.core.params["maxAmountAtomic"], twitr.WRITE)
-        self.assertEqual(self.core.params["headers"]["Idempotency-Key"], twitr.idempotency_key("reply", "teenydroid", "5", "hi"))
+        self.assertEqual(self.core.params["headers"]["Idempotency-Key"], twitr.idempotency_key("reply", "tinyterminal_", "5", "hi"))
         self.assertEqual(self.x.requests("POST", "/2/tweets"), [], "nothing is written through X")
 
     def test_a_failed_write_never_falls_back_to_x_and_stays_in_doubt(self):
@@ -219,12 +219,12 @@ class WritesTest(Twitr):
 
 class AccountTest(Twitr):
     def test_connect_signs_in_and_cannot_pay(self):
-        self.core.answer(200, {"handle": "teenydroid", "connect_url": "https://twitr.test/connect/abc", "expires_in": 900, "other": 1})
-        result = twitr.TwitrApi.from_settings().connect("@teenydroid")
-        self.assertEqual(result, {"handle": "teenydroid", "connect_url": "https://twitr.test/connect/abc", "expires_in": 900})
+        self.core.answer(200, {"handle": "tinyterminal_", "connect_url": "https://twitr.test/connect/abc", "expires_in": 900, "other": 1})
+        result = twitr.TwitrApi.from_settings().connect("@tinyterminal_")
+        self.assertEqual(result, {"handle": "tinyterminal_", "connect_url": "https://twitr.test/connect/abc", "expires_in": 900})
         self.assertTrue(self.core.params["signIn"])
         self.assertEqual(self.core.params["maxAmountAtomic"], twitr.FREE)
-        self.assertEqual(self.core.body(), {"username": "teenydroid"})
+        self.assertEqual(self.core.body(), {"username": "tinyterminal_"})
 
 
 class TwitrIsNotXCreditsTest(Twitr):

@@ -44,7 +44,7 @@ class DoctorCheckTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.db = Path(self.tmp.name) / "hands.db"
 
-    def keep(self, description, at=NOW - 3600, handle="teenydroid"):
+    def keep(self, description, at=NOW - 3600, handle="tinyterminal_"):
         conn = sqlite3.connect(self.db)
         profile.remember(conn, handle, {"id": "1", "description": description}, at)
         conn.commit()

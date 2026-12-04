@@ -210,7 +210,7 @@ class Scratch(unittest.TestCase):
         os.environ["TEENY_NOW"] = str(seconds)
 
 
-def me(fake: FakeX, user_id: str = "1000", username: str = "teenydroid") -> Route:
+def me(fake: FakeX, user_id: str = "1000", username: str = "tinyterminal_") -> Route:
     """/2/users/me, as X answers it for the account."""
     return fake.route("GET", "/2/users/me", {"data": {"id": user_id, "username": username}})
 
