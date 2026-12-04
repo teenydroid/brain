@@ -31,6 +31,13 @@ class TagsTest(Scratch):
         self.assertEqual((row["text"], row["format"], row["experiment"]), ("gm from the lab", "gm", 2))
         self.assertEqual(self.x.requests("POST", "/2/tweets")[0].json(), {"text": "gm from the lab"})
 
+    def test_an_embryo_original_keeps_its_producer_and_experiment(self):
+        publish.post({"anchor": "embryo-v3-smartphone-fungi", "text": "the fungus wins every time",
+                      "format": "observation", "producer": "embryo", "experiment": 13})
+        row = self.ledger()[0]
+        self.assertEqual((row["producer"], row["format"], row["experiment"]), ("embryo", "observation", 13))
+        self.assertEqual(self.x.requests("POST", "/2/tweets")[0].json(), {"text": "the fungus wins every time"})
+
     def test_a_reply_records_its_format(self):
         me(self.x)
         self.x.route("GET", "/2/tweets/55", {"data": {"id": "55", "text": "@teenydroid hi", "author_id": "9"}})
@@ -80,12 +87,13 @@ class ProducerTagsTest(TagsTest):
 
     def test_the_other_producers_and_none(self):
         texts = ("the lighthouse keeper took a day off", "a canal boat that sells only soup",
-                 "the oldest tortoise had a birthday", "a library that lends out umbrellas")
-        for i, producer in enumerate(("brief", "peer-quote", "legacy", None)):
+                 "the oldest tortoise had a birthday", "a library that lends out umbrellas",
+                 "a sleepy computer found its charger")
+        for i, producer in enumerate(("brief", "peer-quote", "embryo", "legacy", None)):
             self.at(T0 + i * 6 * 3600)
             self.x.route("POST", "/2/tweets", {"data": {"id": f"20{i}"}}, status=201)
             publish.post({"anchor": f"brief:{i}", "text": texts[i], **({"producer": producer} if producer else {})})
-        self.assertEqual([r["producer"] for r in self.ledger()], ["brief", "peer-quote", "legacy", None])
+        self.assertEqual([r["producer"] for r in self.ledger()], ["brief", "peer-quote", "embryo", "legacy", None])
 
     def test_a_bad_producer_tag_is_an_error_and_nothing_is_sent(self):
         for bad in ({"producer": "mind"}, {"storyline": "Not A Key"}, {"shape": "x" * 41}, {"pitch_id": "has spaces"},
