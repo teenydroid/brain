@@ -70,13 +70,14 @@ function txOf(answer: unknown): ConvertQuote["tx"] {
   };
 }
 
-/** The flat fee in the native coin the provider's answer states (deBridge's `fixFee`), as raw wei, when it states one. */
+/** The flat fee in the native coin the provider's answer states (deBridge's `fixFee`), as raw wei, when it states one. A stated fee that is not a whole number of wei refuses the quote: reading it as "no fee" would leave a native-input bridge's value unbounded above. */
 function feeOf(answer: unknown): string | undefined {
   if (!isRecord(answer)) return undefined;
   const fee = answer.fixFee;
   if (fee === undefined || fee === null) return undefined;
   const parsed = bigintOf(String(fee));
-  return parsed === undefined ? undefined : parsed.toString();
+  if (parsed === undefined) throw fail("the provider's quote states a flat fee (`fixFee`) that is not a whole number of wei; the quote was refused");
+  return parsed.toString();
 }
 
 export function convertMethods(rt: Runtime): RpcMethods {

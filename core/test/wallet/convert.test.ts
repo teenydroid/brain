@@ -472,4 +472,19 @@ describe("a provider's transaction is checked against the confirmed amount befor
     expect(sent).toHaveLength(1);
     expect(parseEvm(sent[0]!).value).toBe(amount + BigInt(FEE));
   });
+
+  it("refuses the quote when the provider states a flat fee that is not a whole number of wei", async () => {
+    // A stated fee the core cannot parse must not be read as "no fee": for a native-input bridge that would
+    // leave the transaction's value unbounded above.
+    for (const fixFee of ["-5", "1.5", "abc"]) {
+      const h = makeHarness();
+      await setupWallet(h);
+      const { sent } = mockEvm(h.net);
+      const amount = "5000000000000000";
+      await expect(
+        bridge(h, { tx: { to: DLN, data: "0x12", value: "9000000000000000" }, fixFee }, { srcChainTokenIn: ZERO, srcChainTokenInAmount: amount }),
+      ).rejects.toThrow(/flat fee/);
+      expect(sent).toHaveLength(0);
+    }
+  });
 });
