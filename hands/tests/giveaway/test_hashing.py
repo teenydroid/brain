@@ -106,7 +106,34 @@ class DrawOrderTest(unittest.TestCase):
         self.assertEqual(got, {"slot": fake.expected(), "blockhash": fake.blockhash(fake.expected())})
         self.assertNotIn("sendTransaction", fake.calls)
 
-    def test_no_seed_before_a_block_past_the_deadline_is_final(self):
+    def test_a_long_skipped_run_after_the_first_block_past_the_deadline_keeps_it(self):
+        """The first produced slot at or after the deadline stays the
+        seed even when every slot after it up to the tip is skipped: the
+        search once set low = middle across that gap and returned the tip."""
+        from teeny_hands.wallet import solana
+
+        times = {100: 999, 120: 1001, 200: 1010}
+
+        def fake_rpc(method, params):
+            if method == "getSlot":
+                return 200
+            if method == "getBlocks":
+                start, end = params[0], params[1]
+                return [s for s in times if start <= s <= min(end, 200)]
+            if method == "getBlockTime":
+                if params[0] not in times:
+                    raise ValueError("slot skipped")
+                return times[params[0]]
+            if method == "getBlock":
+                return {"blockhash": solana.b58encode(hashlib.sha256(f"block-{params[0]}".encode()).digest())}
+            raise AssertionError(f"unexpected RPC {method}")
+
+        original = draw.rpc
+        draw.rpc = fake_rpc
+        self.addCleanup(setattr, draw, "rpc", original)
+        got = draw.seed_slot(1000.0)
+        self.assertEqual(got["slot"], 120)
+        self.assertEqual(got["blockhash"], solana.b58encode(hashlib.sha256(b"block-120").digest()))
         fake = FakeSolana(tip=12000)
         original = draw.rpc
         draw.rpc = fake
