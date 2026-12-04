@@ -69,6 +69,24 @@ class CheckOfferTest(unittest.TestCase):
             self.assertFalse(ok)
             self.assertTrue(any("README" in m for m in missing), missing)
 
+    def test_a_page_or_readme_that_is_not_utf8_is_a_missing_answer_not_a_crash(self):
+        # read_text raises UnicodeDecodeError (a ValueError, not OSError) on
+        # bytes that are not UTF-8; the tool promises one JSON object and
+        # exit 1 when anything is missing, never a traceback.
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "offer.md"
+            page.write_bytes(b"\xff\xfe not utf-8")
+            readme = Path(tmp) / "README.md"
+            shutil.copy(REPO / "README.md", readme)
+            ok, missing = check_offer.check_offer(page, readme)
+            self.assertFalse(ok)
+            self.assertTrue(any("cannot read offer page" in m for m in missing), missing)
+            shutil.copy(REPO / "docs" / "offer.md", page)
+            readme.write_bytes(b"\xff\xfe not utf-8")
+            ok, missing = check_offer.check_offer(page, readme)
+            self.assertFalse(ok)
+            self.assertTrue(any("cannot read README" in m for m in missing), missing)
+
     def test_the_sample_report_labels_add_up_to_its_records(self):
         import re
         page = (REPO / "docs" / "offer.md").read_text(encoding="utf-8")

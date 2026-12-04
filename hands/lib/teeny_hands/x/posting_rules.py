@@ -136,10 +136,10 @@ QUOTE_COLUMNS = {"quote_author": "TEXT", "quote_handle": "TEXT"}
 STUDIO_COLUMNS = {"producer": "TEXT", "storyline": "TEXT", "shape": "TEXT", "pitch_id": "TEXT"}
 #: The producers a post may name. `studio` is bin/studio; `brief` the
 #: told-to post (hands/brief post); `peer-quote` the outward quote
-#: (`peer-suggest`); `legacy` (or no producer at all, NULL) every older path:
-#: the replaced playbooks under STUDIO=0, the mind's own post_x, firsts,
-#: votes, giveaways.
-PRODUCERS = ("studio", "brief", "peer-quote", "legacy")
+#: (`peer-suggest`); `embryo` an original written by the public fine-tune;
+#: `legacy` (or no producer at all, NULL) every older path: the replaced
+#: playbooks under STUDIO=0, the mind's own post_x, firsts, votes, giveaways.
+PRODUCERS = ("studio", "brief", "peer-quote", "embryo", "legacy")
 STUDIO_FIELDS = tuple(STUDIO_COLUMNS)
 _STORYLINE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 _PITCH_ID = re.compile(r"^[A-Za-z0-9:_.-]{1,120}$")

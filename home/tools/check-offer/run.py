@@ -36,14 +36,14 @@ def check_offer(page_path, readme_path):
     missing = []
     try:
         page = Path(page_path).read_text(encoding="utf-8")
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         return False, [f"cannot read offer page {page_path}: {e}"]
     for section in REQUIRED_SECTIONS:
         if section not in page:
             missing.append(f"offer page is missing {section!r}")
     try:
         readme = Path(readme_path).read_text(encoding="utf-8")
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         return False, missing + [f"cannot read README {readme_path}: {e}"]
     if "docs/offer.md" not in readme:
         missing.append("README does not link to docs/offer.md")

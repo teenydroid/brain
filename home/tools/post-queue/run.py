@@ -443,7 +443,7 @@ def cmd_stats(flags, pos, at):
                         result == "refused"
                         and e.get("status") in ("parked", "needs-rewrite")))):
                     counts["no_slot_lost"] += 1
-            if result == "refused" and event.get("reason") == "no-slot":
+            if result == "carried" and event.get("reason") == "no-slot":
                 counts["no_slot_refused"] += 1
             if result == "posted" and days is not None and when is not None:
                 ready = parse_time(e.get("ready") or e.get("added"))

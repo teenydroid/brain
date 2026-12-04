@@ -101,6 +101,12 @@ def _not_a_public_name(host: str) -> bool:
     try:
         ipaddress.ip_address(host.strip("[]"))
     except ValueError:
+        # Browsers also read 127.1, 0177.0.0.1 and 0x7f.1 as IPv4
+        # addresses, which ip_address rejects and _HOST accepts. A public
+        # name never ends in a numeric or hex label, so refuse those too.
+        last = host.rsplit(".", 1)[-1]
+        if last.isdigit() or re.fullmatch(r"0x[0-9a-f]*", last):
+            return True
         return not _HOST.match(host)
     return True
 

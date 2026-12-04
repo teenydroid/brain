@@ -101,7 +101,18 @@ class PostQueueTest(unittest.TestCase):
         _, stats = self.run_tool("stats", "--days", "7", "--now", T2)
         self.assertEqual(stats["carried"], 1)
         self.assertEqual(stats["waiting"], 1)
-        self.assertEqual(stats["no_slot_refused"], 0)
+        self.assertEqual(stats["no_slot_refused"], 1)
+
+    def test_no_slot_refused_counts_only_cap_refusals(self):
+        carried = self.add("notes/carried-twice.md")
+        self.run_tool("refused", carried["id"], "--reason", "cap", "--now", T1)
+        self.run_tool("refused", carried["id"], "--reason", "cap", "--now", T2)
+        other = self.add("notes/refused-other.md")
+        self.run_tool("refused", other["id"], "--reason", "other", "--now", T1)
+        self.run_tool("refused", other["id"], "--reason", "gap", "--now", T2)
+        _, stats = self.run_tool("stats", "--days", "7", "--now", T3)
+        self.assertEqual(stats["no_slot_refused"], 2)
+        self.assertEqual(stats["refused"], 2)
 
     def test_legacy_entry_without_new_fields_still_loads_and_runs(self):
         legacy = {"id": "legacy01", "ref": "notes/legacy.md", "priority": 4,
