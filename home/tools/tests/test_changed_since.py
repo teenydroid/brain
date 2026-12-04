@@ -48,7 +48,8 @@ class ChangedSinceTest(unittest.TestCase):
 
     def due(self, at):
         code, result, error = self.call("queue", "--due", "--now", at)
-        self.assertEqual((code, error), (0, ""))
+        self.assertEqual(error, "")
+        self.assertEqual(code, 0 if result["due"] else 1)
         return result
 
     def test_identical_output_backs_off_to_twelve_hours(self):
@@ -77,6 +78,25 @@ class ChangedSinceTest(unittest.TestCase):
         self.read(T0)
         self.assertFalse(self.due("2026-12-03T07:59:59Z")["due"])
         self.assertTrue(self.due(T1)["due"])
+
+    def test_not_due_exit_status_prevents_a_shell_dispatch_read(self):
+        self.call("dispatches", "--min-gap", "2h", "--now", T0)
+        environment = dict(os.environ, CHANGED_SINCE_DIR=self.directory)
+        script = (
+            f'if {sys.executable} {TOOL} dispatches --due --now 2026-12-03T07:00:00Z; '
+            'then printf dispatch-read; fi'
+        )
+        result = subprocess.run(["sh", "-c", script], capture_output=True, env=environment, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(b"dispatch-read", result.stdout)
+        self.assertIn(b'"due": false', result.stdout)
+        script = (
+            f'if {sys.executable} {TOOL} dispatches --due --now {T1}; '
+            'then printf dispatch-read; fi'
+        )
+        result = subprocess.run(["sh", "-c", script], capture_output=True, env=environment, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"dispatch-read", result.stdout)
 
     def test_missing_and_corrupt_state_are_due(self):
         self.assertTrue(self.due(T0)["due"])

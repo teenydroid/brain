@@ -123,7 +123,9 @@ def command_due(directory, name, at):
     next_at = state["next_at"] if state else None
     append_log(directory, {"at": fmt_time(at), "name": name, "kind": "due", "due": due})
     emit(name=name, due=due, next_at=next_at, reason=None if state else "missing_or_corrupt_state")
-    return 0
+    # A not-due result is a normal skip, but must stop a shell `if` from
+    # running the producer and advancing the backoff before the next check.
+    return 0 if due else 1
 
 
 def command_read(directory, name, flags, at):
