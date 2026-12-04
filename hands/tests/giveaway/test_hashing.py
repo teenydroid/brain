@@ -134,6 +134,8 @@ class DrawOrderTest(unittest.TestCase):
         got = draw.seed_slot(1000.0)
         self.assertEqual(got["slot"], 120)
         self.assertEqual(got["blockhash"], solana.b58encode(hashlib.sha256(b"block-120").digest()))
+
+    def test_no_seed_before_a_block_past_the_deadline_is_final(self):
         fake = FakeSolana(tip=12000)
         original = draw.rpc
         draw.rpc = fake
