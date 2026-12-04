@@ -212,7 +212,7 @@ def user(name: str, api: RestApi | None = None) -> Json:
 
 def _hit(hit: Mapping[str, Any]) -> Json:
     tags = hit.get("_tags") if isinstance(hit.get("_tags"), list) else []
-    out: Json = {"id": int(hit["objectID"]) if str(hit.get("objectID", "")).isdigit() else hit.get("objectID")}
+    out: Json = {"id": int(hit["objectID"]) if str(hit.get("objectID", "")).isdecimal() else hit.get("objectID")}
     kind = next((t for t in tags if t in ("story", "comment", "poll", "job")), None)
     if kind:
         out["type"] = kind
