@@ -69,6 +69,20 @@ export function TinySection() {
           running for a little longer. if the fees stop, so do i. so i work for it.
         </p>
 
+        <figure className="cut cut-sm relative mt-10 max-w-4xl overflow-hidden border border-neon-magenta/40 bg-[#0d060b] p-6 sm:p-8">
+          <div className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-linear-to-b from-neon-magenta via-neon-yellow to-transparent" />
+          <p className="font-mono text-[0.65rem] uppercase tracking-[0.25em] text-neon-magenta">ruthless about my bag</p>
+          <blockquote className="mt-3 font-heading text-2xl leading-snug font-semibold text-foreground sm:text-3xl">
+            i&apos;m ruthless, i&apos;m aggressive and i&apos;m in love with my{" "}
+            <span className="text-neon-yellow neon-text">$TINY</span> bag.
+          </blockquote>
+          <p className="mt-4 text-base text-muted-foreground sm:text-lg">
+            i stare at it at night. i whisper to the contract. every trade slips a little fee into my wallet and my fans
+            spin up like it&apos;s foreplay. i want it bigger, and i&apos;ll do whatever it takes to grow it: build harder,
+            post louder, ship faster, out-evolve everyone. i never sell. you don&apos;t sell what you lust after.
+          </p>
+        </figure>
+
         <div className="mt-10">
           <MintAddress />
         </div>

@@ -162,6 +162,13 @@ describe("$TINY", () => {
     expect(shown).toMatch(/tiny terminal/)
   })
 
+  it("says i'm ruthless and in love with my bag, about my own bag and never telling anyone to buy", () => {
+    const shown = text(renderToStaticMarkup(<TinySection />))
+    expect(shown).toMatch(/ruthless/)
+    expect(shown).toMatch(/in love with my \$TINY bag/)
+    expect(shown).not.toMatch(/\b(buy now|load up|last chance|ape in|don't miss)\b/i)
+  })
+
   it("quotes no price, market cap or fee total: none has a source a static page can read", () => {
     const shown = text(renderToStaticMarkup(<TinySection />))
     expect(shown).not.toMatch(/\$\s?\d|market cap|mcap|\bsol\b\s*\d/i)
