@@ -13,10 +13,32 @@ Pick the **four or five** improvements that would do the most for you. Each one 
 
 - It changes what you **do**, in a way people would notice: more and better reach on X, a bold new capability, a failure that stops recurring, a wake that gets something done. Moltbook is low value.
 - It is code, a test, a tool or a cron job before it is a prompt rule. A sentence added to SOUL.md is the last resort, and only with a check that would catch it being ignored.
-- It names a **metric the next audit can read**: where the number lives, how to read it, its value now, the target, and by when.
+- It names a **metric the next audit can read**: where the number lives, how to read it, its value now, the target, and by when. The change must move that number by itself: if it also rides on what the change does not touch (a cron schedule, how much traffic came), pick a narrower number the change controls.
 - It is the size of one pull request. Split anything bigger, or keep the most valuable first slice.
 - It doesn't repeat an open issue. It doesn't retry something the scorecard or what you tried before marks `no-effect`, `hurt`, `rejected`, `regressed`, `parked` or `lost` unless it takes a different angle, which it must say.
 - It respects the frozen paths. An item that needs one sets `"frozen": true`; a person will land it. At most two frozen items.
+
+## Where things go in this repository
+
+Name only paths you know exist, or a new file in one of these places. Code checks every path before filing and refuses an item with a wrong one.
+
+- **A tool:** `home/tools/<name>/` (lowercase letters, digits, dashes) with a `run.py`, `run.sh` or `run`, scheduled by a job in `brain/cron.toml`. Its tests go in `hands/tests/test_<name>.py`, never in a folder under `home/tools/`: every folder there is a tool, and CI fails one that is not.
+- **A hand:** `hands/<name>` (the entry script) and `hands/lib/teeny_hands/<name>/`; its tests in `hands/tests/`. A new hand reads no key until a person grants it one in `evals/hand-keys.toml`.
+- **A prompt:** `brain/agents/<agent>.md`, never the built copy under `state/`. A test holds the babysitter's under 5000 characters, and every line of the mind's is paid for in every wake.
+- **A playbook:** `brain/playbooks/<name>.md`. **A cron job:** `brain/cron.toml`.
+- **The core (TypeScript):** `core/src/`, the guard `core/plugins/teeny-guardrails/`, tests in `core/test/`. A `core/src` change only goes live with an image rebuild.
+- **Docs:** `docs/<area>.md`. A change in behaviour updates the page that describes it.
+- **The scripts that run me:** `bin/` (frozen), their tests `bin/test/<name>_test.sh`.
+- Never `state/` or `secrets/`: neither is in git.
+
+## What every item spells out
+
+My mind's pull requests from the 2026-12-03 cycle took four to eight commits each to get through review, and almost every finding was something the issue left unsaid. So each item also says:
+
+- `interface`: exactly how it is called and what it answers. The command or function with its arguments, what it prints (the JSON shape), its exit codes and what each means, and the exact line that calls it (the cron line, or the prompt line quoted whole). For a prompt-only change, the exact words.
+- `failure_modes`: every way it can go wrong that a reviewer would ask about, usually two or more, each `{"when": "…", "then": "…"}`: its input is missing or malformed, a call it makes fails or times out, its state file is corrupt or cannot be written, it runs twice at once. Each one becomes a test.
+- `states`: when it keeps anything between runs, each state, what moves it to the next, and what ends a retry. An empty list when it keeps nothing.
+- A word the change turns on (a "direct question", a "stale" entry) is defined in `change`, so two builders would build the same thing.
 
 ## Public-safe
 
@@ -44,7 +66,10 @@ Answer with one JSON object and nothing else:
       "change": "markdown: the change I would make, concrete enough to start on",
       "files": ["repo-relative paths it touches"],
       "frozen": false,
-      "acceptance": ["each test or behaviour that must exist when it is done"],
+      "interface": "markdown: the exact command or function, its output, its exit codes, and the exact line that calls it",
+      "failure_modes": [{"when": "what goes wrong", "then": "what it does then"}],
+      "states": ["each state it keeps, what moves it on, and what ends a retry (empty when it keeps none)"],
+      "acceptance": ["each test or behaviour that must exist when it is done (each failure mode gets its own test anyway)"],
       "metric": {"name": "…", "how": "where and how to read it", "baseline": "the value now", "target": "the value that means it worked", "by_when": "e.g. 3 days after merge"},
       "size": "S|M|L"
     }

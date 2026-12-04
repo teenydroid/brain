@@ -40,7 +40,7 @@ few things, and file them in the open, where anyone can help.
 | gather | code (`bin/lib/cycle_gather.py`) | `facts/`: read-only snapshots: the doctor, cron failures, my mind's wakes, what my hands wrote, my notes, stats, goals, the old loop's status, GitHub, the last cycle's issues, and the evidence the old loop drew from (below) |
 | grade | code (`bin/lib/cycle_check.py`) | `facts/grades.json`: each pull request that closed a cycle issue, on that issue's metric: worked, no-effect, hurt or too-early. One that hurt its own goal is undone, as the hourly check undoes one (below) |
 | audit | my core's tool-less `planner` agent, one turn, with a compact rendering of `facts/` in its message (`brain/cycle/audit.md`). With `CYCLE_RUNNER=claude`: Claude Code (Sonnet), read-only tools, up to 80 turns | `audit.md`: what happened, the last cycle's scorecard, progress, ranked gaps, baselines. **Private: nothing in it is ever published.** Its text does go to the hosted model that reads it next, like every other model call of mine |
-| synthesize | the `planner` again, one tool-less turn (`brain/cycle/synthesize.md`). With `CYCLE_RUNNER=claude`: Claude Code (Opus), no tools, 1–2 turns | `plan.json`: 4–5 items, each with a problem, a change, files, acceptance tests and a metric (baseline, target, by when) |
+| synthesize | the `planner` again, one tool-less turn (`brain/cycle/synthesize.md`). With `CYCLE_RUNNER=claude`: Claude Code (Opus), no tools, 1–2 turns | `plan.json`: 4–5 items, each with a problem, a change, files, acceptance tests, a metric (baseline, target, by when) the change moves by itself, and, since 2026-12-04, its `interface` (the exact command, output, exit codes and calling line), its `failure_modes` (`{when, then}`, each one also a test in "Done when") and the `states` it keeps. The prompt carries a map of where things go in the repository |
 | file | code (`bin/lib/cycle_file.py`) | `filed.json`: one open issue per item on tiny-terminal/brain, a tracking issue (pinned) and a `cycle-<date>` milestone. Each item's paths are checked against the repository first (below, "Paths") |
 | implement | code: each earlier issue whose claim window passed with nobody on it goes to my mind as an ask (below, "To my mind"). With `CYCLE_IMPLEMENT=1` instead, Claude Code (Opus), one worktree per issue, 2 at a time (`brain/cycle/implement.md`) | `implemented.json`: `handed` (`{issue, ask}`), `left` (`{issue, why}`) and `withdrawn`; or, with `CYCLE_IMPLEMENT=1`, a pull request from `teeny/evo-<n>-<slug>` for each earlier issue nobody claimed |
 
@@ -94,6 +94,17 @@ How each stage works:
   without a pull request. Outside pull requests go through the babysitter's
   stranger tier, where a maintainer approves. Mine merge on green
   (`BABYSIT_SELF_MERGE_ALL`).
+- **Spec fields (since 2026-12-04).** An item without an `interface` or at
+  least one `failure_modes` entry with both `when` and `then`, or with
+  `states` that is not a list of sentences, is dropped and logged in
+  `problems` (`cycle_file.validate`). The issue and my mind's brief show them
+  as "How it is called", "When things go wrong" and "What it keeps between
+  runs", and each failure mode adds its own line to "Done when". They pass the
+  privacy check with the rest of the item. A plan filed before the fields
+  existed still hands its issues over (`validate(plan, spec=False)`). The
+  2026-12-03 cycle's pull requests took four to eight commits each in review,
+  nearly all over what the issue left unsaid: an exit code, a call that fails,
+  a retry that never ends.
 - **Paths (since 2026-12-04).** Before an item is filed, every path it names
   is checked against the repository (`cycle_file.fix_paths`, `check_paths`).
   A tool's test named under `home/tools/` (`home/tools/tests/test_x.py`, or a

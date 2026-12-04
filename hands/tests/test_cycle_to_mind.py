@@ -47,6 +47,9 @@ def item(**over):
         "change": "Add the quote mentions to the reply queue in `bin/x-replies`.",
         "files": ["brain/playbooks/x-reply.md"],
         "frozen": False,
+        "interface": "`bin/x-replies` queues each quote mention as a reply job; it prints one JSON line per run.",
+        "failure_modes": [{"when": "the mentions call fails", "then": "the run queues nothing and says why"}],
+        "states": [],
         "acceptance": ["a test shows a quote mention reaches the reply queue"],
         "metric": {"name": "quote replies", "how": "hands/stats report", "baseline": "3/41", "target": "20/41",
                    "by_when": "3 days after merge"},
@@ -180,6 +183,13 @@ class HandOverTest(unittest.TestCase):
     def test_an_issue_the_plan_does_not_have_is_skipped(self):
         got = {"issues": [{"title": "not in the plan", "number": 5}]}
         self.assertEqual(hand_over(FakeLayers(), got), [{"issue": 5, "skipped": "not in the plan"}])
+
+    def test_an_issue_filed_before_the_spec_fields_is_still_handed_over(self):
+        old = {k: v for k, v in item().items() if k not in ("interface", "failure_modes", "states")}
+        layers = FakeLayers()
+        out = cycle_file.hand_over({"issues": [{"title": old["title"], "number": 870}]}, {"items": [old]}, REPO_NAME,
+                                   layers, at=lambda: "2026-12-04T06:30:00Z")
+        self.assertEqual([h.get("ask") for h in out], [100])
 
     def test_cycle_to_mind_0_turns_it_off(self):
         with mock.patch.dict(os.environ, {"CYCLE_TO_MIND": "0"}):
