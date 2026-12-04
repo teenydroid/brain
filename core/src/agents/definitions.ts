@@ -29,6 +29,8 @@ export interface AgentDef {
   /** The system prompt as the core would send it, SOUL.md first when the agent keeps identity. */
   prompt: string;
   sandboxMode?: string;
+  /** `sandbox_filesystem_only`: the sandbox jails files, not the network (mind.toml). */
+  sandboxFilesystemOnly: boolean;
   subagentAllowlist: string[];
   scheduledWorkspace?: string;
   /** `browser_view_only`: the agent's browser may open and read pages, nothing else. */
@@ -122,6 +124,7 @@ export function loadAgentDef(brainDir: string, tomlFile: string): AgentDef {
     tools: Array.isArray(tools) ? tools.map(String) : [],
     prompt: [identity, body].filter(Boolean).join("\n\n"),
     sandboxMode: typeof d.sandbox_mode === "string" ? d.sandbox_mode : undefined,
+    sandboxFilesystemOnly: d.sandbox_filesystem_only === true,
     subagentAllowlist: Array.isArray(subagents.allowlist) ? subagents.allowlist.map(String) : [],
     scheduledWorkspace: typeof d.scheduled_workspace === "string" ? d.scheduled_workspace : undefined,
     browserViewOnly: d.browser_view_only === true,
