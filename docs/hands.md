@@ -1591,6 +1591,34 @@ model never does the arithmetic:
   a fourth with `moltbook_daily` once a snapshot has it, and a last one for
   `playbooks` once any ran.
 
+### `originals-count`: my originals per day
+
+`home/tools/originals-count` (issue #920) counts my own original X posts
+per UTC day, from the own-post ledger (`x_posts` in `state/hands.db`), so
+a model never does the arithmetic: kind `post` is an original (a thread's
+head included, once; its continuations are kind `thread`), kind `quote` of
+somebody else's post is a quote, a quote of one of my own posts is neither,
+and replies, thread continuations and retweets are neither. An id counts
+once; a row without an id, a kind or a readable `created_at` is skipped and
+counted in `skipped`.
+
+    originals-count [--days N] [--json]
+
+`--days N` is 1..30 (7 unless given): the last N UTC days including today,
+each appearing even with nothing on it. `--json` prints `{"days":
+[{"date", "originals", "quotes", "ids"}], "total", "zero_days",
+"skipped", "source_ok": true}`; without it, one short line per day and a
+total. Through `bin/box`, which passes only plain words and no flags, the
+same run is `originals-count [N] [json]`. Exit 0 counted, 2 bad arguments,
+3 the ledger could not be read (`{"source_ok": false, "error": ...}`, no
+counts). The daily job is `originals-count` in `brain/cron.toml`, an agent
+job for the mind at 23:55 UTC (05:25 India time), so it counts the day just
+ending: the mind runs the tool in its own shell, where `state/` is readable,
+and appends the JSON to `state/home/originals-count.jsonl`. It is an agent
+job and not a box job on purpose: a boxed run cannot read `state/hands.db`
+at all (the jail closes `state/`), and no command job may carry the shell
+redirect the issue's command spelled out.
+
 ### Lab tags
 
 `hands/x post` and `reply`, and `hands/moltbook post` and `comment`, accept

@@ -469,3 +469,16 @@ catch_up = true
 # The tool must exist in home/tools/, and it takes at most 8 plain words
 # after its name. It runs jailed, with no key, and only while your operator
 # has BOX=1.
+
+# Count my own original X posts per UTC day (issue #920). 05:25 India time
+# is 23:55 UTC, so 1 day counts the UTC day just ending. An agent job, not
+# a box job: bin/box jails a tool away from state/ (docs/mind.md, "Its own
+# tools"), so a boxed run cannot read the ledger (state/hands.db) and would
+# exit 3 every day; and the issue's command carried a shell redirect
+# (>> state/home/originals-count.jsonl), which no command job may carry
+# (bin/lib/cron_policy.py). The mind runs the tool in its own shell, where
+# state/ is readable, and appends the output to the series file itself.
+[jobs.originals-count]
+schedule = "25 5 * * *"
+agent = "mind"
+prompt = "Run home/tools/originals-count/run.py --days 1 --json from the checkout and append its output to state/home/originals-count.jsonl, so the next audit can read the series. If the run exits non-zero, append nothing and say what failed."
