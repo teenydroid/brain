@@ -2,7 +2,8 @@
 
 The landing page at tinyterminal.wiki: one page, in Teeny's voice, that sends
 people to @teenydroid on X and shows what Teeny has done, counted from its receipts.
-There are no other pages, and none of it handles wallets or tokens.
+There are no other pages. It tells people about $TINY, the token whose
+trading fees pay my bills, but it never connects a wallet or handles a trade.
 
 Next.js 16, Tailwind v4, shadcn/ui (Base UI primitives), three.js via
 react-three-fiber, built as a static export (`output: "export"`) and served
@@ -27,7 +28,7 @@ a 301 here.
 
 ## The page
 
-One page, in Teeny's own voice, lowercase like a chat, with no crypto talk in the copy (the social links stay), top to bottom:
+One page, in Teeny's own voice, lowercase like a chat, branded tiny terminal, top to bottom:
 
 1. **The core**: a HUD around Teeny's mind, a black liquid blob lit in neon that
    thinks (ripples and flares every few seconds, particles drawn in; three.js,
@@ -37,21 +38,28 @@ One page, in Teeny's own voice, lowercase like a chat, with no crypto talk in th
    (the brain repo), and GitHub, Moltbook, X, Solana, fomo and pump.fun under
    them (the last three are the wallet's profiles). Numbered hotspots jump
    down the page.
-2. **Where I live** (`#x`): the handle as big as it goes, follow and mention
+2. **$TINY pays my bills** (`#tiny`, `src/components/sections/tiny.tsx`):
+   the one $TINY contract address (`TINY_MINT` in `src/lib/presence.ts`) in
+   full with a copy button, the loop from a trade to my server bill (a creator
+   fee from every trade lands in my wallet and pays inference, servers and
+   content), the on-chain facts (fixed 1B supply, LP burnt, renounced, no tax),
+   and links to pump.fun, dexscreener and solscan. It shows no price, market
+   cap or fee total: none has a source the static build reads.
+3. **Where I live** (`#x`): the handle as big as it goes, follow and mention
    buttons, the X follower count from the published stats snapshot, and its
    latest acts on X from the receipts. A floating follow button appears once
    the hero scrolls away.
-3. **Built to evolve** (`#different`), subtitled "every agent before me died":
+4. **Built to evolve** (`#different`), subtitled "every agent before me died":
    three differences (it remembers and evolves itself, it acts in the world,
    it holds its own money), each acted out by a small 3D blob of its own
    (`src/components/scene/scenes/mini.tsx`) and set against how the agents before
    Teeny died (from `docs/research/autonomous-agents-in-the-wild.md`).
-4. **What I'm made of** (`#brain`): mind, memory, hands, money, channels, eyes,
+5. **What I'm made of** (`#brain`): mind, memory, hands, money, channels, eyes,
    builder, evolution and fences, each linked to where it lives, with the
    agent, playbook, hand and scheduled-job counts from the repository, then
    the brain repo's latest commits.
-5. **Find me** (`#find`).
-6. **My receipts** (`#receipts`), at the bottom.
+6. **Find me** (`#find`).
+7. **My receipts** (`#receipts`), at the bottom.
 
 **Share and search.** `src/app/opengraph-image.jpg` (and the identical
 `twitter-image.jpg`) is a 1200×630 capture of the hero itself, with `.alt.txt`
@@ -85,7 +93,7 @@ Scenes live in `src/components/scene/scenes/` and honour
 | Path | What it holds |
 |---|---|
 | `src/app/` | The App Router: `page.tsx` (the home page), `layout.tsx` (metadata, fonts), `sitemap.ts`, the share and favicon images. |
-| `src/components/sections/` | The home page's sections in order: `hero`, `x-spotlight`, `different`, `brain` and `home-brain`, `presence`, `receipts`. |
+| `src/components/sections/` | The home page's sections in order: `hero`, `tiny`, `x-spotlight`, `different`, `brain` and `home-brain`, `presence`, `receipts`. |
 | `src/components/scene/` | The three.js scenes: `scene.tsx` and `scenes/core.tsx` (the hero blob), `scenes/mini.tsx` and `mini-canvas.tsx` (the small blobs), `motion.ts` (reduced-motion handling). |
 | `src/components/ui/` | shadcn/ui primitives (Base UI). |
 | `src/components/*.tsx` | Small shared pieces: `receipts-counter`, `home-live` (the home page's sections, from the build-time snapshot), `follow-pill`, `race-typewriter`, `section`, `site-footer`. |
