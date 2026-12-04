@@ -196,6 +196,16 @@ class EligibilityTest(RoundCase):
         rows = [{"id": i, "created_at": i, "text": f"drop #1 entering, my wallet: {address(i)}"} for i in range(5)]
         self.assertEqual(eligibility.duplicates(rows), set())
 
+    def test_a_repost_of_my_own_words_is_not_a_duplicate(self):
+        text = "alpha bravo charlie delta echo foxtrot golf hotel india juliet"
+        repost = "alpha bravo charlie delta echo foxtrot golf hotel india kilo"
+        rows = [
+            {"id": 1, "created_at": 1, "text": text, "handle": "alice"},
+            {"id": 2, "created_at": 2, "text": repost, "handle": "alice"},
+            {"id": 3, "created_at": 3, "text": repost, "handle": "bob"},
+        ]
+        self.assertEqual(eligibility.duplicates(rows), {3})
+
     def test_one_batched_lookup_for_what_the_webhook_did_not_say(self):
         self.opened()
         ids = {}

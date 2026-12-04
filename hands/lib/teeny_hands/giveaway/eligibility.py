@@ -103,17 +103,20 @@ def content_words(text: str) -> set[str]:
 
 
 def duplicates(entries: Iterable[Mapping[str, Any]]) -> set[int]:
-    """Entry ids whose reply is a near-duplicate of an earlier entry's (by
-    created_at, then id). The first of a cluster keeps its place."""
-    seen: list[set[str]] = []
+    """Entry ids whose reply is a near-duplicate of an earlier entry's by
+    another account (by created_at, then id). The first of a cluster keeps
+    its place."""
+    seen: list[tuple[str, set[str]]] = []
     out: set[int] = set()
     for entry in sorted(entries, key=lambda e: (e["created_at"], e["id"])):
         words = content_words(entry["text"])
         if len(words) < DUPLICATE_MIN_WORDS:
             continue
-        if any(len(words & old) / len(words | old) >= NEAR_DUPLICATE for old in seen):
+        handle = str(entry["handle"]).lower()
+        if any(handle != old_handle and len(words & old) / len(words | old) >= NEAR_DUPLICATE
+               for old_handle, old in seen):
             out.add(entry["id"])
-        seen.append(words)
+        seen.append((handle, words))
     return out
 
 
