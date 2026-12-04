@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -1469,6 +1470,89 @@ class UnfinishedTest(SitterScratch):
         for odd in ("no", 0, 1, []):
             with self.assertRaises(sitter._Bad, msg=odd):
                 sitter._checked({**good, "final": odd}, sitter.job())
+
+
+class LoopedTest(SitterScratch):
+    """#895, 2026-12-04 on the box: seven babysitter runs in a row found the
+    red check, then each repeated one grep until the guard stopped it as a
+    loop. Each was a fresh run with the same brief, never told the one before
+    had looped, and nothing counted the loops as tries. One run's early
+    `wait`, written without `"final": false`, was then carried out as a
+    decision and parked the pull request for six hours."""
+
+    CALL = '{"command":"grep -rn \\"def tool\\" repo/hands/tests/test_box.py"}'
+
+    def loop(self, agent="babysitter", secs=60.0, **over):
+        """A loop line as the guard writes it, SECS after now."""
+        path = self.root / "state" / "mind" / "loops.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        at = datetime.fromtimestamp(hand.now() + secs, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        line = {"at": at, "agent": agent, "run": "r", "status": "loop", "tool": "exec", "calls": 5, "call": self.CALL,
+                **over}
+        with path.open("a") as fh:
+            fh.write(json.dumps(line) + "\n")
+
+    def test_a_looped_run_is_a_try_and_the_next_brief_says_what_it_kept_calling(self):
+        self.lay(**RED)
+        laid = sitter.job()["job"]
+        self.edit({"brain/SOUL.md": "# soul\nhalf way\n"})
+        self.report("wait", final=False, reason="the red check is home/tools/tests; moving it next")
+        self.loop()
+        self.later(120)
+        self.assertEqual(sitter.collect(), {"number": 7, "failed": "looped"})
+        self.assertEqual(sitter.job()["job"], laid)
+        looped = self.brief()["last_run_looped"]
+        self.assertEqual((looped["tool"], looped["calls"], looped["call"], looped["runs_looped"]),
+                         ("exec", 5, self.CALL, 1))
+        self.assertIn("Do not make that call again", looped["note"])
+        # its edits and its notes are kept for the next run
+        self.assertEqual((self.repo / "brain/SOUL.md").read_text(), "# soul\nhalf way\n")
+        self.assertIn("moving it next", json.loads(self.report_path.read_text())["reason"])
+        # the same loop is not counted twice
+        self.assertEqual(sitter.collect(), {"number": 7, "waiting": "report", "unfinished": True})
+        self.assertEqual(self.verbs().count("sitter_failed"), 1)
+
+    def test_a_wait_written_before_the_loop_is_notes_not_a_decision(self):
+        self.lay(**RED)
+        self.report("wait", reason="started; reading the red hands check")
+        self.loop()
+        self.later(120)
+        self.assertEqual(sitter.collect(), {"number": 7, "failed": "looped"})
+        self.assertNotIn("sitter_wait", self.verbs())
+        self.assertFalse(self.report_path.exists())
+        self.assertEqual(self.brief()["last_run_looped"]["notes"], "started; reading the red hands check")
+        # a later run's own wait is carried out
+        self.report("wait", reason="it needs a person: the test belongs under hands/")
+        self.later(60)
+        self.assertEqual(sitter.collect(), {"number": 7, "decision": "wait"})
+
+    def test_runs_that_keep_looping_are_left_to_the_operator(self):
+        self.lay(**RED)
+        for n in range(sitter.MAX_TRIES):
+            self.loop()
+            self.later(120)
+            out = sitter.collect()
+            self.assertEqual(out.get("left"), True if n == sitter.MAX_TRIES - 1 else None, out)
+        self.assertIsNone(sitter.job())
+        self.assertIn("sitter_left", self.verbs())
+
+    def test_a_decision_the_run_made_before_it_looped_is_carried_out(self):
+        self.lay()
+        self.report("merge")
+        self.loop()
+        self.later(120)
+        self.assertNotEqual(sitter.collect().get("failed"), "looped")
+        self.assertNotIn("sitter_failed", self.verbs())
+
+    def test_other_agents_loops_and_loops_before_the_job_are_not_its(self):
+        self.lay(**RED)
+        self.loop(agent="mind")
+        self.loop(secs=-60)
+        with (self.root / "state" / "mind" / "loops.jsonl").open("a") as fh:
+            fh.write("not json\n")
+        self.later(120)
+        self.assertEqual(sitter.collect(), {"number": 7, "waiting": "report"})
+        self.assertNotIn("last_run_looped", self.brief())
 
 
 class CloseCandidateTest(SitterScratch):

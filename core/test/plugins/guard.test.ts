@@ -519,8 +519,19 @@ describe("a call repeated in a row", () => {
     const lines = readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ agent: "babysitter", run: "rep-2", status: "loop", tool: "read", calls: 5 });
+    // what it kept calling, for the babysitter's next brief
+    expect(lines[0].call).toBe(JSON.stringify(same));
     // another run is unaffected
     expect(blocked(await f.call("babysitter", "read", same, { runId: "rep-3" }))).toBeUndefined();
+  });
+
+  it("keeps only the start of a long looping call on its line", async () => {
+    const f = makeFixture();
+    const long = { command: `grep -rn ${"x".repeat(1000)} repo` };
+    for (let i = 0; i < 5; i++) await f.call("babysitter", "exec", long, { runId: "rep-long" });
+    const line = JSON.parse(readFileSync(join(f.paths.stateDir, "mind", "loops.jsonl"), "utf8").trim());
+    expect(line.call).toHaveLength(300);
+    expect(line.call.startsWith('{"command":"grep -rn x')).toBe(true);
   });
 
   it("counts the same arguments in another key order as the same call, and records a run id that only the event carries", async () => {
