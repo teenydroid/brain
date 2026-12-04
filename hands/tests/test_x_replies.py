@@ -75,10 +75,10 @@ class ThreadBlock(Scratch):
     def test_the_thread_shows_everyone_in_it_and_what_teeny_already_said(self):
         self.conn.execute("INSERT INTO x_posts (id, kind, text, created_at) VALUES ('100', 'post', 'gm, day 70 cake is baking', ?)",
                           (NOW - 86400,))
-        self.mention(101, "@teenydroid why do you always call me Ricky, Teeny ? it's Tricky", at=NOW - 3600)
+        self.mention(101, "@tinyterminal_ why do you always call me Ricky, Teeny ? it's Tricky", at=NOW - 3600)
         self.own_reply(900, 101, "my memory has the attention span of a usb port. tricky. burned in", at=NOW - 3500)
-        self.mention(102, "@teenydroid @callmetricky lmao he got you", who="honeybdger88", at=NOW - 600)
-        self.mention(103, "@teenydroid you did it again", at=NOW - 60)
+        self.mention(102, "@tinyterminal_ @callmetricky lmao he got you", who="honeybdger88", at=NOW - 600)
+        self.mention(103, "@tinyterminal_ you did it again", at=NOW - 60)
         lines = recall.thread("100")
         text = "\n".join(lines)
         self.assertEqual(lines[0], "## the thread on X (oldest first)")
@@ -90,17 +90,17 @@ class ThreadBlock(Scratch):
         self.assertLess(text.index("Ricky"), text.index("lmao"), "oldest first")
 
     def test_held_and_unscreened_posts_stay_out(self):
-        self.mention(101, "@teenydroid a fine question?")
-        self.mention(102, "@teenydroid something the guard held", status="held")
-        self.mention(103, "@teenydroid not screened yet", status="unscreened")
+        self.mention(101, "@tinyterminal_ a fine question?")
+        self.mention(102, "@tinyterminal_ something the guard held", status="held")
+        self.mention(103, "@tinyterminal_ not screened yet", status="unscreened")
         text = "\n".join(recall.thread("100"))
         self.assertIn("fine question", text)
         self.assertNotIn("guard held", text)
         self.assertNotIn("not screened", text)
 
     def test_a_withheld_root_stays_out_too(self):
-        self.mention(100, "@teenydroid the held root", who="rooter", conv="100", status="held")
-        self.mention(101, "@teenydroid a fine question?")
+        self.mention(100, "@tinyterminal_ the held root", who="rooter", conv="100", status="held")
+        self.mention(101, "@tinyterminal_ a fine question?")
         text = "\n".join(recall.thread("100"))
         self.assertIn("fine question", text)
         self.assertNotIn("held root", text)
@@ -111,40 +111,40 @@ class ThreadBlock(Scratch):
         self.conn.executescript(cache._SCHEMA)
         self.conn.execute("INSERT INTO x_cache (key, kind, value, stored_at, expires_at) VALUES ('post:100', 'post', ?, ?, ?)",
                           ('{"text": "an unscreened cached root", "authorUsername": "x"}', NOW, NOW + 999))
-        self.mention(101, "@teenydroid a fine question?")
+        self.mention(101, "@tinyterminal_ a fine question?")
         self.assertNotIn("unscreened cached root", "\n".join(recall.thread("100")))
-        self.mention(100, "@teenydroid the screened root", who="rooter", conv="100", status="skipped")
+        self.mention(100, "@tinyterminal_ the screened root", who="rooter", conv="100", status="skipped")
         self.own_reply(900, 100, "my answer to the root")
         text = "\n".join(recall.thread("100"))
         self.assertIn("screened root", text)
         self.assertIn("my answer to the root", text)
 
     def test_a_post_is_kept_whole_for_the_turn(self):
-        self.mention(101, "@teenydroid " + "word " * 80 + "actually it is Tricky")
+        self.mention(101, "@tinyterminal_ " + "word " * 80 + "actually it is Tricky")
         self.assertIn("actually it is Tricky", "\n".join(recall.thread("100")))
 
     def test_a_waiting_author_survives_the_author_limit(self):
-        self.mention(101, "@teenydroid old question", who="waiter", at=NOW - 9000)
+        self.mention(101, "@tinyterminal_ old question", who="waiter", at=NOW - 9000)
         for i, who in enumerate(("a", "b", "c")):
-            self.mention(110 + i, "@teenydroid hi", who=who, status="skipped", at=NOW - 100 + i)
+            self.mention(110 + i, "@tinyterminal_ hi", who=who, status="skipped", at=NOW - 100 + i)
         self.assertNotIn("waiter", recall.thread_authors("100"))
         self.assertIn("waiter", recall.thread_authors("100", first=["waiter"]))
         self.assertIn("## who @waiter", x_replies.context("100"))
 
     def test_a_long_thread_shows_its_newest_and_says_how_many_it_left_out(self):
         for i in range(30):
-            self.mention(200 + i, f"@teenydroid post number {i}", at=NOW - 3000 + i)
+            self.mention(200 + i, f"@tinyterminal_ post number {i}", at=NOW - 3000 + i)
         lines = recall.thread("100")
         self.assertIn(f"- ({30 - recall.THREAD_MAX} earlier posts in it not shown)", lines)
         self.assertIn("post number 29", "\n".join(lines))
         self.assertNotIn("post number 0\"", "\n".join(lines))
 
     def test_the_block_adds_who_they_are_what_teeny_said_lately_and_its_worn_words(self):
-        self.mention(50, "@teenydroid gm robot", conv="50", at=NOW - 86400 * 2)
+        self.mention(50, "@tinyterminal_ gm robot", conv="50", at=NOW - 86400 * 2)
         self.own_reply(901, 50, "gm. receipts on chain, ledger open", at=NOW - 86400 * 2 + 60)
         for n in range(3):
             self.own_reply(910 + n, 50, f"receipts again {n}, the ledger is open", at=NOW - 3000 + n)
-        self.mention(101, "@teenydroid why do you always call me Ricky?")
+        self.mention(101, "@tinyterminal_ why do you always call me Ricky?")
         block = x_replies.context("100")
         self.assertIn("## the thread on X", block)
         self.assertIn("## who @callmetricky is to you", block)
@@ -154,8 +154,8 @@ class ThreadBlock(Scratch):
         self.assertIn("receipts", block.split("## words you have worn out")[1])
 
     def test_whoever_waits_for_an_answer_comes_first_and_worn_words_before_the_people(self):
-        self.mention(101, "@teenydroid why do you always call me Ricky?", who="callmetricky", status="offered", at=NOW - 3600)
-        self.mention(102, "@teenydroid lol", who="honeybdger88", status="skipped", at=NOW - 60)
+        self.mention(101, "@tinyterminal_ why do you always call me Ricky?", who="callmetricky", status="offered", at=NOW - 3600)
+        self.mention(102, "@tinyterminal_ lol", who="honeybdger88", status="skipped", at=NOW - 60)
         for n in range(3):
             self.own_reply(910 + n, 102, f"receipts again {n}, the ledger is open", at=NOW - 3000 + n)
         block = x_replies.context("100")
@@ -163,7 +163,7 @@ class ThreadBlock(Scratch):
         self.assertLess(block.index("## words you have worn out"), block.index("## who @callmetricky"))
 
     def test_anything_but_an_x_id_gets_nothing(self):
-        self.mention(101, "@teenydroid hi")
+        self.mention(101, "@tinyterminal_ hi")
         for bad in ("", "abc", "100; rm -rf /", "1" * 30):
             self.assertEqual(x_replies.context(bad), "")
 
@@ -181,7 +181,7 @@ class Answering(Scratch):
         turn, seen = self.turns('{"reply": "my memory is a usb port. tricky. burned in now"}')
         sent = []
         got = x_replies.answer({"id": "101", "conversation_id": "100", "author_username": "callmetricky",
-                                "text": "@teenydroid why do you always call me Ricky, Teeny ? it's Tricky"},
+                                "text": "@tinyterminal_ why do you always call me Ricky, Teeny ? it's Tricky"},
                                turn=turn, send=lambda to, text: (sent.append((to, text)) or (0, {"id": "999"})))
         self.assertEqual(seen[0][0], "100", "the session is the conversation's")
         self.assertIn("it's Tricky", seen[0][1], "the whole mention goes into the turn")
@@ -314,11 +314,11 @@ class Answering(Scratch):
 
 class Waiting(Scratch):
     def test_one_mention_per_conversation_the_most_worth_answering_first(self):
-        self.mention(101, "@teenydroid gm", conv="100")
-        self.mention(102, "@teenydroid what is your plan for the cake this week?", conv="100")
+        self.mention(101, "@tinyterminal_ gm", conv="100")
+        self.mention(102, "@tinyterminal_ what is your plan for the cake this week?", conv="100")
         # three people, so the one-reply-a-day-in-their-threads rule (#765) is not what limits it
-        self.mention(201, "@teenydroid gm", who="early", conv="200")
-        self.mention(301, "@teenydroid hello there, what do you run on?", who="curious", conv="300")
+        self.mention(201, "@tinyterminal_ gm", who="early", conv="200")
+        self.mention(301, "@tinyterminal_ hello there, what do you run on?", who="curious", conv="300")
         got = x_replies.waiting(limit=5)
         self.assertEqual([m["conversation_id"] for m in got].count("100"), 1)
         first = {m["conversation_id"]: m["id"] for m in got}
@@ -326,7 +326,7 @@ class Waiting(Scratch):
         self.assertEqual(len(got), 3)
 
     def test_an_answered_mention_is_not_offered_again(self):
-        self.mention(101, "@teenydroid why do you call me Ricky?")
+        self.mention(101, "@tinyterminal_ why do you call me Ricky?")
         self.conn.execute("INSERT INTO x_replies (in_reply_to, claimed_at, reply_id, replied_at) VALUES ('101', 1, '900', 1)")
         self.conn.commit()
         self.assertEqual(x_replies.waiting(), [])
@@ -338,7 +338,7 @@ class Waiting(Scratch):
             conv = f"p{i}"
             self.conn.execute("INSERT INTO x_posts (id, kind, text, created_at) VALUES (?, 'post', 'gm', ?)",
                               (conv, NOW - 86400))
-        self.mention(i, "@teenydroid what do you run on?", who=who, conv=conv or str(i))
+        self.mention(i, "@tinyterminal_ what do you run on?", who=who, conv=conv or str(i))
         self.conn.execute("UPDATE x_mentions SET created_at = ? WHERE id = ?",
                           (time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(NOW - hours * 3600)), str(i)))
         self.conn.commit()
@@ -381,7 +381,7 @@ class Waiting(Scratch):
         self.assertEqual(x_replies.run(), {"ok": True, "skipped": "X_REPLIES is off"})
 
     def test_a_run_records_what_became_of_each(self):
-        self.mention(101, "@teenydroid why do you call me Ricky?")
+        self.mention(101, "@tinyterminal_ why do you call me Ricky?")
         real = x_replies.answer
         x_replies.answer = lambda m: {"id": m["id"], "outcome": "replied"}
         try:
@@ -395,8 +395,8 @@ class Waiting(Scratch):
     def test_a_full_cold_share_leaves_cold_mentions_waiting_and_selects_a_direct_question(self):
         from unittest import mock
 
-        self.mention(101, "@teenydroid @someone what about this?", who="cold", conv="100", in_reply_to="99")
-        self.mention(201, "@teenydroid what model are you?", who="warm", conv="200")
+        self.mention(101, "@tinyterminal_ @someone what about this?", who="cold", conv="100", in_reply_to="99")
+        self.mention(201, "@tinyterminal_ what model are you?", who="warm", conv="200")
         self.conn.executemany(
             "INSERT INTO x_posts (id, kind, text, created_at) VALUES (?, 'reply', 'ok', ?)",
             [(str(900 + i), NOW - 300 + i) for i in range(3)])
@@ -412,7 +412,7 @@ class Waiting(Scratch):
     def test_an_unavailable_identity_does_not_skip_a_cold_mention(self):
         from unittest import mock
 
-        self.mention(101, "@teenydroid @someone what about this?", who="cold", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone what about this?", who="cold", conv="100", in_reply_to="99")
         self.conn.executemany(
             "INSERT INTO x_posts (id, kind, text, created_at) VALUES (?, 'reply', 'ok', ?)",
             [(str(900 + i), NOW - 300 + i) for i in range(3)])
@@ -464,7 +464,7 @@ class ReplyRules(Scratch):
 
     def sent(self, mid, reply_id, at, who="ghost", conv=None, in_reply_to="5"):
         """A reply of mine, sent at AT, to WHO's mention MID in their own thread."""
-        self.mention(mid, "@teenydroid @someone true", who=who, conv=conv or f"c{mid}", status="replied", at=at - 60,
+        self.mention(mid, "@tinyterminal_ @someone true", who=who, conv=conv or f"c{mid}", status="replied", at=at - 60,
                      in_reply_to=in_reply_to)
         self.conn.execute("INSERT INTO x_replies (in_reply_to, claimed_at, reply_id, replied_at) VALUES (?, ?, ?, ?)",
                           (str(mid), at, str(reply_id), at))
@@ -478,7 +478,7 @@ class ReplyRules(Scratch):
 
     def test_a_cold_account_gets_no_reply_in_someone_elses_thread(self):
         self.cold()
-        self.mention(101, "@teenydroid @someone big if true", who="Ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="Ghost", conv="100", in_reply_to="99")
         self.assertEqual(x_replies.waiting(limit=5), [])
         self.assertEqual(len(self.marks), 1)
         mid, status, note = self.marks[0]
@@ -487,32 +487,32 @@ class ReplyRules(Scratch):
 
     def test_an_account_that_answered_once_is_not_cold(self):
         self.cold()
-        self.mention(52, "@teenydroid haha fair", who="ghost", conv="c51", status="replied", at=NOW - 3 * 86400 + 600)
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(52, "@tinyterminal_ haha fair", who="ghost", conv="c51", status="replied", at=NOW - 3 * 86400 + 600)
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 
     def test_an_older_post_that_reached_me_after_my_reply_is_not_an_answer(self):
         # The hourly fallback can bring in a post written before my reply.
         self.cold()
-        self.mention(52, "@teenydroid earlier thought", who="ghost", conv="c51", status="replied",
+        self.mention(52, "@tinyterminal_ earlier thought", who="ghost", conv="c51", status="replied",
                      at=NOW - 3 * 86400 + 600, posted=NOW - 3 * 86400 - 3600)
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual(x_replies.waiting(limit=5), [])
         self.assertTrue(self.marks[0][2].startswith("cold-account:"), self.marks)
 
     def test_a_post_written_after_my_reply_is_an_answer(self):
         self.cold()
-        self.mention(52, "@teenydroid haha fair", who="ghost", conv="c51", status="replied",
+        self.mention(52, "@tinyterminal_ haha fair", who="ghost", conv="c51", status="replied",
                      at=NOW - 3 * 86400 + 600, posted=NOW - 3 * 86400 + 300)
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
 
     def test_a_mention_whose_parent_is_unknown_is_never_skipped(self):
         # Rows stored before the parent was kept: whose post they answer is unknown.
         self.cold()
         self.sent(71, 971, NOW - 600)
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 
@@ -521,15 +521,15 @@ class ReplyRules(Scratch):
         # so whose thread it is in can't be told.
         self.cold()
         self.sent(71, 971, NOW - 600)
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv=None, in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv=None, in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 
     def test_an_answer_with_no_conversation_that_names_my_reply_counts(self):
         self.cold()
-        self.mention(52, "@teenydroid haha fair", who="ghost", conv=None, status="replied", in_reply_to="951",
+        self.mention(52, "@tinyterminal_ haha fair", who="ghost", conv=None, status="replied", in_reply_to="951",
                      at=NOW - 3 * 86400 + 600, posted=NOW - 3 * 86400 + 300)
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
 
     def test_a_like_seen_once_still_counts_when_a_later_checkpoint_could_not_read_it(self):
@@ -538,7 +538,7 @@ class ReplyRules(Scratch):
                           (NOW - 5 * 86400 + 3600,))
         self.conn.execute("INSERT INTO x_post_metrics (post_id, checkpoint, at, likes) VALUES ('961', 24, ?, NULL)",
                           (NOW - 4 * 86400,))
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 
@@ -547,9 +547,9 @@ class ReplyRules(Scratch):
         # little earlier, and the answer came in between.
         sent_at = NOW - 3 * 86400
         self.cold()
-        self.mention(52, "@teenydroid haha fair", who="ghost", conv="c51", status="replied", in_reply_to="951",
+        self.mention(52, "@tinyterminal_ haha fair", who="ghost", conv="c51", status="replied", in_reply_to="951",
                      at=sent_at - 2, posted=sent_at - 3)
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
 
     def test_a_like_on_a_reply_counts_as_an_answer(self):
@@ -559,19 +559,19 @@ class ReplyRules(Scratch):
         self.cold()
         self.conn.execute("INSERT INTO x_post_metrics (post_id, checkpoint, at, likes) VALUES ('961', 1, ?, 1)",
                           (NOW - 4 * 86400,))
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
 
     def test_replies_older_than_the_window_do_not_make_an_account_cold(self):
         self.sent(51, 951, NOW - 3 * 86400)
         self.sent(61, 961, NOW - 20 * 86400)
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
 
     def test_a_second_reply_in_someone_elses_thread_the_same_utc_day_is_skipped(self):
         self.sent(51, 951, NOW - 600, who="busy")
-        self.mention(101, "@teenydroid @someone and another thing", who="busy", conv="100", in_reply_to="99")
-        self.mention(201, "@teenydroid what do you run on?", who="newcomer", conv="200", in_reply_to="199")
+        self.mention(101, "@tinyterminal_ @someone and another thing", who="busy", conv="100", in_reply_to="99")
+        self.mention(201, "@tinyterminal_ what do you run on?", who="newcomer", conv="200", in_reply_to="199")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["201"])
         mid, status, note = self.marks[0]
         self.assertEqual((mid, status), ("101", "skipped"))
@@ -580,21 +580,21 @@ class ReplyRules(Scratch):
     def test_yesterdays_reply_does_not_count_for_today(self):
         start_of_day = NOW - (NOW % 86400)
         self.sent(51, 951, start_of_day - 60, who="busy")
-        self.mention(101, "@teenydroid @someone and another thing", who="busy", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone and another thing", who="busy", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
 
     def test_a_reply_under_my_own_post_today_does_not_count_against_their_thread(self):
         self.conn.execute("INSERT INTO x_posts (id, kind, text, created_at) VALUES ('c51', 'post', 'gm', ?)", (NOW - 86400,))
         self.sent(51, 951, NOW - 600, who="busy", in_reply_to="c51")
-        self.mention(101, "@teenydroid @someone and another thing", who="busy", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone and another thing", who="busy", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
 
     def test_under_my_own_post_neither_rule_applies(self):
         self.cold()
         self.sent(71, 971, NOW - 600)
         self.conn.execute("INSERT INTO x_posts (id, kind, text, created_at) VALUES ('100', 'post', 'gm', ?)", (NOW - 86400,))
-        self.mention(101, "@teenydroid still here", who="ghost", conv="100", in_reply_to="100")
-        self.mention(102, "@teenydroid deeper in it", who="ghost", conv="300", in_reply_to="299")
+        self.mention(101, "@tinyterminal_ still here", who="ghost", conv="100", in_reply_to="100")
+        self.mention(102, "@tinyterminal_ deeper in it", who="ghost", conv="300", in_reply_to="299")
         self.conn.execute("INSERT INTO x_posts (id, kind, text, created_at) VALUES ('300', 'post', 'gm', ?)", (NOW - 86400,))
         got = sorted(m["id"] for m in x_replies.waiting(limit=5))
         self.assertEqual(got, ["101", "102"])
@@ -603,7 +603,7 @@ class ReplyRules(Scratch):
     def test_a_mention_answering_my_reply_is_never_skipped(self):
         self.cold()
         self.sent(71, 971, NOW - 600)
-        self.mention(101, "@teenydroid wait what do you mean", who="ghost", conv="c71", in_reply_to="971")
+        self.mention(101, "@tinyterminal_ wait what do you mean", who="ghost", conv="c71", in_reply_to="971")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 
@@ -612,20 +612,20 @@ class ReplyRules(Scratch):
         # conversation is itself. Not someone else's thread, though cold.
         self.cold()
         self.sent(71, 971, NOW - 600)
-        self.mention(101, "@teenydroid what are you, exactly?", who="ghost", conv="101")
+        self.mention(101, "@tinyterminal_ what are you, exactly?", who="ghost", conv="101")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 
     def test_two_mentions_from_one_account_in_others_threads_get_one_reply_a_run(self):
-        self.mention(101, "@teenydroid @someone one thing", who="busy", conv="100", in_reply_to="99")
-        self.mention(201, "@teenydroid @other another thing", who="busy", conv="200", in_reply_to="199")
+        self.mention(101, "@tinyterminal_ @someone one thing", who="busy", conv="100", in_reply_to="99")
+        self.mention(201, "@tinyterminal_ @other another thing", who="busy", conv="200", in_reply_to="199")
         got = [m["id"] for m in x_replies.waiting(limit=5)]
         self.assertEqual(len(got), 1, got)
         self.assertEqual(self.marks, [], "the second waits offered for the next run, not skipped")
 
     def test_the_one_left_waiting_is_skipped_next_run_once_the_first_was_sent(self):
-        self.mention(101, "@teenydroid @someone one thing", who="busy", conv="100", in_reply_to="99")
-        self.mention(201, "@teenydroid @other another thing", who="busy", conv="200", in_reply_to="199")
+        self.mention(101, "@tinyterminal_ @someone one thing", who="busy", conv="100", in_reply_to="99")
+        self.mention(201, "@tinyterminal_ @other another thing", who="busy", conv="200", in_reply_to="199")
         first = x_replies.waiting(limit=5)[0]["id"]
         other = "201" if first == "101" else "101"
         self.conn.execute("UPDATE x_mentions SET status = 'replied' WHERE id = ?", (first,))
@@ -637,8 +637,8 @@ class ReplyRules(Scratch):
         self.assertEqual([(mid, note.split(":")[0]) for mid, _, note in self.marks], [(other, "daily-per-account")])
 
     def test_the_one_left_waiting_gets_its_turn_next_run_when_the_first_was_not_sent(self):
-        self.mention(101, "@teenydroid @someone one thing", who="busy", conv="100", in_reply_to="99")
-        self.mention(201, "@teenydroid @other another thing", who="busy", conv="200", in_reply_to="199")
+        self.mention(101, "@tinyterminal_ @someone one thing", who="busy", conv="100", in_reply_to="99")
+        self.mention(201, "@tinyterminal_ @other another thing", who="busy", conv="200", in_reply_to="199")
         first = x_replies.waiting(limit=5)[0]["id"]
         other = "201" if first == "101" else "101"
         self.conn.execute("UPDATE x_mentions SET status = 'skipped' WHERE id = ?", (first,))
@@ -647,14 +647,14 @@ class ReplyRules(Scratch):
     def test_unreadable_metrics_skip_nothing(self):
         self.cold()
         self.conn.execute("DROP TABLE x_post_metrics")
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         self.assertEqual([m["id"] for m in x_replies.waiting(limit=5)], ["101"])
         self.assertEqual(self.marks, [])
 
     def test_each_rule_has_a_setting_and_0_turns_it_off(self):
         self.cold()
         self.sent(71, 971, NOW - 600)
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
         (Path(self.tmp.name) / "secrets" / "teeny.env").write_text(
             "MIND=1\nX_REPLY_COLD_AFTER=0\nX_REPLY_THEIR_THREAD_PER_AUTHOR_DAY=0\n")
         hand._ENV_CACHE = None
@@ -670,8 +670,8 @@ class ReplyRules(Scratch):
 
     def test_a_skipped_mention_never_reaches_a_turn_and_the_run_records_why(self):
         self.cold()
-        self.mention(101, "@teenydroid @someone big if true", who="ghost", conv="100", in_reply_to="99")
-        self.mention(201, "@teenydroid what do you run on?", who="newcomer", conv="200", in_reply_to="199")
+        self.mention(101, "@tinyterminal_ @someone big if true", who="ghost", conv="100", in_reply_to="99")
+        self.mention(201, "@tinyterminal_ what do you run on?", who="newcomer", conv="200", in_reply_to="199")
         turns = []
         real = x_replies.answer
         x_replies.answer = lambda m: turns.append(m["id"]) or {"id": m["id"], "outcome": "replied"}
