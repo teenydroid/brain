@@ -93,6 +93,19 @@ def _produced_from(start: int, tip: int) -> int | None:
     return None
 
 
+def _last_produced(start: int, end: int) -> int | None:
+    """The last produced (finalized) slot in [start, end], or None."""
+    found = None
+    at = start
+    while at <= end:
+        stop = min(at + WINDOW, end)
+        blocks = rpc("getBlocks", [at, stop, FINALIZED]) or []
+        if blocks:
+            found = int(max(blocks))
+        at = stop + 1
+    return found
+
+
 def _time(slot: int) -> int:
     value = rpc("getBlockTime", [slot])
     if not isinstance(value, int):
@@ -137,8 +150,7 @@ def seed_slot(deadline: float) -> dict[str, Any]:
             # after the deadline is either below middle or high itself,
             # and middle is not a produced slot, so it cannot stand in
             # for one. The last produced slot below middle decides which.
-            before = rpc("getBlocks", [max(0, low), middle - 1, FINALIZED]) or [] if middle > 0 else []
-            prev = int(max(before)) if before else None
+            prev = _last_produced(max(0, low), middle - 1) if middle > 0 else None
             if prev is None or prev <= low:
                 break  # nothing produced between low and high but high
             if _time(prev) >= deadline:
