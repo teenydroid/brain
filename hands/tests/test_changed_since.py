@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "home" / "tools" / "changed-since" / "run.py"
 SPEC = importlib.util.spec_from_file_location("changed_since", TOOL)
 changed_since = importlib.util.module_from_spec(SPEC)
