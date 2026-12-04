@@ -86,10 +86,10 @@ class ReadsTest(Scratch):
         self.x.route(
             "GET",
             "/2/users/me",
-            {"data": {"id": "2094854245468000256", "username": "teenydroid", "public_metrics": {"followers_count": 321}}},
+            {"data": {"id": "2094854245468000256", "username": "tinyterminal_", "public_metrics": {"followers_count": 321}}},
         )
         identity = XApi.from_settings().identity()
-        self.assertEqual(identity, {"id": "2094854245468000256", "username": "teenydroid", "followers": 321})
+        self.assertEqual(identity, {"id": "2094854245468000256", "username": "tinyterminal_", "followers": 321})
         seen = self.x.requests("GET", "/2/users/me")[0]
         self.assertTrue(seen.is_oauth(), "signed as the account even with a bearer")
         self.assertEqual(seen.query["user.fields"], "username,public_metrics")
@@ -238,7 +238,7 @@ class WireTest(unittest.TestCase):
 
     def test_keeps_the_post_a_reply_answers(self):
         # #765: the reply rules need the parent to tell my threads from others'
-        posts = model.to_posts([{"id": "9", "text": "@teenydroid yes", "conversation_id": "1",
+        posts = model.to_posts([{"id": "9", "text": "@tinyterminal_ yes", "conversation_id": "1",
                                  "referenced_tweets": [{"type": "quoted", "id": "4"}, {"type": "replied_to", "id": "8"}]}], None)
         self.assertEqual((posts[0]["inReplyToId"], posts[0]["quotedId"]), ("8", "4"))
         self.assertNotIn("inReplyToId", model.to_posts([{"id": "2", "text": "gm"}], None)[0])
