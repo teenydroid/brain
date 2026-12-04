@@ -1591,6 +1591,25 @@ model never does the arithmetic:
   a fourth with `moltbook_daily` once a snapshot has it, and a last one for
   `playbooks` once any ran.
 
+### Originals per day: `home/tools/originals-count`
+
+`home/tools/originals-count/run.py [--days N] [--until DATE|yesterday]` counts
+my original X posts for each UTC day (N from 1 to 30, default 7). An original
+is an `x.post`, or an `x.quote` of someone else's post (also counted under
+`quotes`). Replies, the rest of a thread, likes and quotes of my own posts are
+not originals. Each post is counted once, on the UTC day of its time.
+
+It reads my public receipts in `tiny-terminal/diary` (no key, through
+`$TEENY_CLI fetch` when boxed). Receipts are pushed at 09:00 and 21:00 UTC, so
+a day counts as `complete` only once a published receipt is newer than the
+day's end. Until then the day shows `originals: null` with `so_far`, never a
+zero that looks real. `total` and `zero_days` count complete days only. If a
+read fails, times out (30 s) or returns malformed data, it exits 3 with
+`source_ok: false` and no counts. Bad arguments exit 2.
+
+The `originals-count` job in `brain/cron.toml` runs it at 09:30 UTC for
+yesterday and appends one line to `state/home/work/originals-count.jsonl`.
+
 ### Lab tags
 
 `hands/x post` and `reply`, and `hands/moltbook post` and `comment`, accept
