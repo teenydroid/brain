@@ -111,6 +111,20 @@ class CatalogTest(Scratch):
         for private in ("Anonymous", "!!secret", "AbCd1234", '"US"'):
             self.assertNotIn(private, text)
 
+    def test_out_of_range_numbers_from_the_api_do_not_crash_or_leak_infinity(self):
+        # JSON numbers can arrive out of range (1e999 reads as infinity, a
+        # 400-digit integer overflows float): an age that cannot be read is
+        # omitted, and a huge reply count still draws as a spark.
+        self.catalog("x",
+                     op(1, com="the moon is a hard drive and it is almost full",
+                        replies=10 ** 400, time=float("-inf")),
+                     op(2, com="the moon landing was staged in a television studio",
+                        replies=1, time=10 ** 400))
+        got = reads.catalog("x", 10)
+        self.assertEqual([t["no"] for t in got["threads"]], [1, 2])
+        self.assertTrue(all("age_hours" not in t for t in got["threads"]))
+        self.assertEqual(len(reads.sparks("x", 1, seed="s")["sparks"]), 1)
+
     def test_a_premise_carrying_a_slur_never_leaves_the_hand(self):
         self.catalog("x", op(1, com="the government is hiding a nazi moon base under the ice"),
                      op(2, com="the government is hiding a second moon behind the first one"))

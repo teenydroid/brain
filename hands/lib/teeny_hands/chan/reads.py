@@ -155,7 +155,14 @@ def raw_catalog(board: str, api: RestApi | None = None) -> list[Mapping[str, Any
 def _age_hours(at: Any) -> float | None:
     if isinstance(at, bool) or not isinstance(at, (int, float)):
         return None
-    return round(max(0.0, hand.now() - at) / HOUR, 1)
+    try:
+        at = float(at)
+    except OverflowError:
+        return None
+    if not math.isfinite(at):
+        return None
+    age = round(max(0.0, hand.now() - at) / HOUR, 1)
+    return age if math.isfinite(age) else None
 
 
 def premise(thread: Mapping[str, Any]) -> str:
@@ -247,7 +254,9 @@ def thread(board: Any, no: Any, max_posts: int, api: RestApi | None = None) -> J
 
 def _weight(spark: Json) -> float:
     """Livelier threads are likelier, but a quiet one can still come up."""
-    return 1.0 + math.log1p(max(0, spark.get("replies") or 0))
+    # Capped: a reply count past a million weighs the same, and an
+    # out-of-range count from the API must not overflow the draw.
+    return 1.0 + math.log1p(min(max(0, spark.get("replies") or 0), 1_000_000))
 
 
 def sparks(boards_value: str | None, max_results: int, seed: str | None = None, per_board: int = POOL,
