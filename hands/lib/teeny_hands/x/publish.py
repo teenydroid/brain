@@ -155,7 +155,15 @@ def post(body: Any, x: XApi | None = None, *, approved: bool = False) -> Json:
         voiced_from, text = text, _voiced(text, kind)
     if not approved:
         rules.check_voice(text, kind)
-        text = _guarded(text, kind, context={"anchor": anchor})
+        # The hold keeps what the draft was: its anchor, and whether it
+        # carried media, so a re-screen never sends a picture or GIF draft
+        # out as words only (rescreen.py, _x_body).
+        guard_context: dict[str, Any] = {"anchor": anchor}
+        if media_ids:
+            guard_context["media_ids"] = media_ids
+        if gif_id:
+            guard_context["gif_id"] = gif_id
+        text = _guarded(text, kind, context=guard_context)
     rules.check_length(text)
     # A quote of somebody else's post is outward: it goes to their community.
     quoted = None

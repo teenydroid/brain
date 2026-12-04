@@ -26,7 +26,10 @@ done had the judge answered:
   stored text of an X original). A fresh `clean` sends it through its hand
   (`hands/moltbook post` or `comment`, `hands/x post`), which runs the
   guard again and keeps every posting rule; the hold is `cleared` with
-  where it went. A real verdict is written on the hold, which keeps
+  where it went. An X original that carried media is never sent: the hold
+  keeps the media ids, not the picture or GIF, so sending it would publish
+  the words without what they were written for; it expires instead, and
+  Teeny drafts afresh. A real verdict is written on the hold, which keeps
   holding. Another failure leaves it for the next run. A re-send the
   hand refuses (its gap, its caps, already answered), a post when Teeny
   has posted on Moltbook since the hold, or one the guard holds again
@@ -230,12 +233,15 @@ def _resend_reddit(held: dict[str, Any]) -> str:
 def _x_body(held: dict[str, Any]) -> dict[str, Any] | None:
     """The hands/x post body to send a held X original again, or None when
     the hold does not say enough: a reply (the tick's to send again), a
-    thread head (one text of several, never a post on its own), or a quote
-    (its own lane, left to expire as before). The anchor is kept when the
-    hold names one. The hold carries no media, so a re-sent draft goes out
-    as its words only."""
+    thread head (one text of several, never a post on its own), a quote
+    (its own lane, left to expire as before), or a draft that carried
+    media (the hold keeps the ids, not the picture or GIF, so sending it
+    would publish the words without what they were written for: it expires,
+    and Teeny drafts afresh). The anchor is kept when the hold names one."""
     context = held["context"]
     if context.get("post_kind") != "post" or "thread_index" in context:
+        return None
+    if context.get("media_ids") or context.get("gif_id"):
         return None
     body: dict[str, Any] = {"text": held["text"]}
     anchor = context.get("anchor")

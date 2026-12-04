@@ -164,3 +164,28 @@ class NotResentTest(RescreenXBase):
         self.assertEqual(self.core.calls, [])
         self.assertEqual(self.x.writes(), [])
         self.assertEqual(holds.get(held.hold_id)["status"], "expired")
+
+    def test_an_x_original_with_media_held_by_an_outage_expires_unsent(self):
+        # A re-send would go out as words only: the hold carries no media,
+        # so a draft that had a picture is never sent late. It expires, and
+        # Teeny drafts afresh.
+        held = gate.check_outbound("gm frens, the tide is in", context={"media_ids": ["123"]})
+        self.assertEqual(held.kind, "hold")
+        self.judge_says(CLEAN)
+        out = self.run_at(LATER)
+        self.assertEqual((out["checked"], out["expired"], out["sent"]), (1, 1, 0))
+        self.assertEqual(self.core.calls, [])
+        self.assertEqual(self.x.writes(), [])
+        self.assertEqual(holds.get(held.hold_id)["status"], "expired")
+
+    def test_an_x_original_with_a_gif_held_by_an_outage_expires_unsent(self):
+        # Same as a picture: a GIF is not in the hold either, so the draft
+        # is never sent as words only.
+        held = gate.check_outbound("gm frens, the tide is in", context={"gif_id": "tenor123"})
+        self.assertEqual(held.kind, "hold")
+        self.judge_says(CLEAN)
+        out = self.run_at(LATER)
+        self.assertEqual((out["checked"], out["expired"], out["sent"]), (1, 1, 0))
+        self.assertEqual(self.core.calls, [])
+        self.assertEqual(self.x.writes(), [])
+        self.assertEqual(holds.get(held.hold_id)["status"], "expired")
