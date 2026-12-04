@@ -6,6 +6,12 @@ async function run(f: Fixture, agent: string, command: string, extra: Record<str
   return f.call(agent, "exec", { command, ...extra });
 }
 
+/** Makes the mind's home a repository of its own, so git there works on it and not on the checkout's root. */
+function ownRepo(f: Fixture): Fixture {
+  write(join(f.home, ".git", "HEAD"), "ref: refs/heads/main\n");
+  return f;
+}
+
 describe("exec allowlist: python for the mind's own models", () => {
   it("runs /opt/ml's python by exactly that path, in its home, with its script read-checked", async () => {
     const f = makeFixture();
@@ -204,7 +210,7 @@ describe("exec allowlist: the mind", () => {
   });
 
   it("build tools are allowed by name; git cannot be pointed at a program or config, URLs are not paths", async () => {
-    const f = makeFixture();
+    const f = ownRepo(makeFixture());
     expect(blocked(await run(f, "mind", "git clone https://github.com/a/b work/b"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "git clone -q -b fix-c-thing https://github.com/a/b work/b"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "git clone -qbmain --depth 1 https://github.com/a/b work/b"))).toBeUndefined();
@@ -277,10 +283,46 @@ describe("exec: the other agents", () => {
     const f = makeFixture();
     expect(blocked(await run(f, "babysitter", "hands/stats top"))).toMatch(/not an allowed program/);
     expect(blocked(await run(f, "babysitter", "bin/teeny pulse"))).toMatch(/not an allowed program/);
-    expect(blocked(await run(f, "babysitter", "git status"))).toBeUndefined();
+    expect(blocked(await run(f, "babysitter", "git status"))).toMatch(/repository at .* which this agent may not change/);
     expect(blocked(await run(f, "babysitter", "cat pr.json"))).toBeUndefined();
     expect(blocked(await run(f, "babysitter", "cat ../../home/x"))).toMatch(/may read/);
     expect(blocked(await run(f, "babysitter", "cat ../home/../../../state/home/work/a.txt"))).toMatch(/may read/); // the mind's home
+  });
+
+  it("git never reaches the checkout from a folder with no .git of its own", async () => {
+    // 2026-12-04 05:24: the babysitter ran `git -C repo-<job> checkout teeny/mind-cycle-883` in its job's copy, which
+    // has no .git (its git dir is outside the jail), so git used the live checkout's and switched production to it.
+    const f = makeFixture();
+    const job = join(f.root, "state", "sitter", "home", "repo-a1");
+    write(join(job, "README.md"));
+    for (const c of ["git -C repo-a1 checkout teeny/mind-cycle-883", "git -C repo-a1 status", "git -C repo-a1 diff",
+                     "git -C repo-a1 commit -m x", "git -C repo-a1 stash", "git -C repo-a1 fetch origin",
+                     "git -C repo-a1 merge origin/main", "git -C repo-a1 reset --hard"]) {
+      expect(blocked(await run(f, "babysitter", c)), c).toMatch(new RegExp(`repository at ${f.root}, which this agent may not change`));
+    }
+    expect(blocked(await run(f, "babysitter", "git checkout main", { workdir: job }))).toMatch(/may not change/);
+    // Nor by pointing git at the checkout's .git, or by walking there first.
+    for (const c of [`GIT_DIR=${f.root}/.git git -C repo-a1 status`, `env GIT_DIR=${f.root}/.git git status`,
+                     `cd ${f.root} && git checkout main`, `git -C ${f.root} checkout main`]) {
+      expect(blocked(await run(f, "babysitter", c)), c).toBeDefined();
+    }
+    // A repository that lies inside the agent's own folders is its to use, and clone and init make one there.
+    write(join(f.root, "state", "sitter", "home", "mine", ".git", "HEAD"), "ref: refs/heads/main\n");
+    expect(blocked(await run(f, "babysitter", "git -C mine status"))).toBeUndefined();
+    expect(blocked(await run(f, "babysitter", "git -C mine checkout -b x"))).toBeUndefined();
+    expect(blocked(await run(f, "babysitter", "git clone https://github.com/a/b b2"))).toBeUndefined();
+    expect(blocked(await run(f, "babysitter", "git init fresh"))).toBeUndefined();
+    expect(blocked(await run(f, "babysitter", "git version"))).toBeUndefined();
+  });
+
+  it("a .git file counts by the git dir it names: one in the checkout's .git is the checkout's", async () => {
+    const f = makeFixture();
+    const home = join(f.root, "state", "sitter", "home");
+    write(join(home, "wt", ".git"), `gitdir: ${f.root}/.git/worktrees/wt\n`);
+    expect(blocked(await run(f, "babysitter", "git -C wt status"))).toMatch(new RegExp(`repository at ${f.root}, which`));
+    write(join(home, "sub", ".git"), "gitdir: ../mine/.git/modules/sub\n");
+    write(join(home, "mine", ".git", "HEAD"), "ref: refs/heads/main\n");
+    expect(blocked(await run(f, "babysitter", "git -C sub status"))).toBeUndefined();
   });
 
   it("the operator and the evolver have no shell at all", async () => {
@@ -337,7 +379,7 @@ describe("review findings: exec", () => {
   });
 
   it("4. git's global options cannot hide the subcommand or run a program", async () => {
-    const f = makeFixture();
+    const f = ownRepo(makeFixture());
     for (const c of [
       "git -C . config core.sshCommand 'sh x'",
       "git -C . config alias.x '!id'",
@@ -388,7 +430,7 @@ describe("review findings: exec", () => {
   });
 
   it("4c. git clone -c cannot set config after the subcommand", async () => {
-    const f = makeFixture();
+    const f = ownRepo(makeFixture());
     for (const c of [
       "git clone -c core.sshCommand=id https://github.com/a/b work/b",
       "git clone -ccore.sshCommand=id https://github.com/a/b work/b",

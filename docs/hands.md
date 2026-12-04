@@ -639,7 +639,12 @@ brain).
 1. **queue** (the sweep, after the audits): a candidate that is red, in
    conflict, behind, has an open review thread, or is green and undecided is
    checked out at its exact head in `state/sitter/home/repo-<job>`
-   (`build/sitterclone.py`; its git directory is outside the jail). With any
+   (`build/sitterclone.py`; its git directory is outside the jail, so the
+   copy has no `.git` and the agent runs no git in it: the guard refuses any
+   git command whose repository, found as git finds it by walking up, is not
+   one the agent may write, since from `repo-<job>` that is the live
+   checkout; on 2026-12-04 `git -C repo-<job> checkout` switched production
+   to a pull request's branch for an hour). With any
    fix to make (threads to answer included), `main` is merged in too when the
    head is behind it, conflict markers left for the agent; not for a merge
    decision alone. `checks` lists the repository's own fast checks for the
