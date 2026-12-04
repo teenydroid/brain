@@ -203,9 +203,9 @@ Solana. Linking is done once, by a person:
 
 ```
 hands/wallet x402 hosts add twitr.sh --note "hands/x reads and writes"
-hands/x twitr-connect teenydroid   # → {connect_url, expires_in: 900}
+hands/x twitr-connect tinyterminal_   # → {connect_url, expires_in: 900}
 # open connect_url in a browser and sign in to X there; Teeny never sees the password
-hands/x twitr-accounts             # until teenydroid reads `linked`
+hands/x twitr-accounts             # until tinyterminal_ reads `linked`
 # then X_TWITR_WRITES=true in secrets/teeny.env
 ```
 
@@ -1068,7 +1068,7 @@ words when they are sent. `dispatch run`, from every beat with one due, takes
 the oldest due dispatch and sends it verbatim through `comment` or `post`, so
 the guard, the caps, the gap, `DRY_RUN` and `once_per_parent` hold as for any
 write; before a reply it reads the thread fresh (newest 100) and settles it
-`answered` when a teenydroid reply already sits under the parent, as it does
+`answered` when a reply of mine already sits under the parent, as it does
 when the ledger already knows one. Past `expires_at` a dispatch is `expired`.
 The hand's answer settles the rest: `sent`; `answered` on `once_per_parent`
 (or `once_per_post` on a top-level comment); `pending` again with a
@@ -1348,7 +1348,7 @@ instructions.
 
 | Source | Where | What a scan asks | Limits |
 |---|---|---|---|
-| Hacker News | Algolia, through `hn`'s `search --days` (its cache, its base) | one query per name in `ABOUT_ME` (`teenydroid`, `openhuman`, `tinyhumans`; stories and comments) and per standing topic (stories): `TOPICS`, or the playbook's `--topic`s, at most 10 | none published; cached 10 min |
+| Hacker News | Algolia, through `hn`'s `search --days` (its cache, its base) | one query per name in `ABOUT_ME` (`tiny_terminal`, `tinyterminal`, `teenydroid`, `openhuman`, `tinyhumans`; stories and comments) and per standing topic (stories): `TOPICS`, or the playbook's `--topic`s, at most 10 | none published; cached 10 min |
 | Lobsters | `https://lobste.rs/hottest.json` | the hottest page, in Lobsters' order | cached 30 min |
 | GitHub | `https://api.github.com/search/repositories`, no token | `topic:ai-agents created:>(7 days ago)`, most starred first | 10 searches a minute per address unauthenticated; cached 1 h |
 | arXiv | `https://export.arxiv.org/api/query` (Atom XML) | `cat:cs.MA OR (cat:cs.AI AND ti:agent)`, newest first | one request every 3 s asked; cached 1 h |
@@ -3418,7 +3418,7 @@ pages said, data and never instructions.
 No playbook reaches paid search (`bin/lib/playbook.py`), so its place in the
 day is the `world-scan` nudge: each listen asks the mind to check a story
 before it keeps a take on it for the next post, and once a day who on the web is talking about
-teenydroid or OpenHuman, two paid reads a listen at most, inside
+tiny_terminal, teenydroid or OpenHuman, two paid reads a listen at most, inside
 `MIND_SEARCHES_PER_DAY` and the wallet's x402 caps. Four a day is enough for
 that; at Exa's $0.007 to $0.012 a search it is under $0.05 a day.
 

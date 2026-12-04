@@ -12,7 +12,7 @@ notes alone.
 
     hands/x metrics list --days 14 > work/x-mine.json
     hands/x search "from:tinyterminal_ -is:reply" --max 50 > work/x-live.json
-    hands/x search "from:teenydroid -is:reply" --max 50 > work/x-live-old.json
+    hands/x search "from:tinyterminal_ -is:reply" --max 50 > work/x-live-old.json
 
 The first is what I sent and how it landed. The other two are what is still
 up (older posts are under my old name). Search reaches back about 7 days and
