@@ -18,6 +18,11 @@
             are refused since 2026-11-22, so this counts the old rows
   rescreen  -> the re-screen's counts: the holds a judge outage made, asked
             about again (rescreen.py; the pinned guard-rescreen job)
+  expire --category C --direction D --older-than-days N [--dry-run]
+            -> {"expired", "kept", "oldest_kept_days", "dry_run"}: the pending
+            holds in category C going direction D older than N days, closed as
+            `expired` (never posted, kept in the store with their reason, for
+            audit); `--dry-run` counts without closing any (issue #924)
   truth     stdin {"text", "facts"} -> {"truthful", "unsupported", "reason", "judged", "path"}:
             whether every hard claim in the text (money and the token; news
             said as fact about a real person or company) is supported by
@@ -352,6 +357,12 @@ def rescreen_run(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
     return {"rescreen": rescreen.run()}
 
 
+def expire_run(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
+    """The stale-hold expiry (issue #924): pending holds in one category and
+    direction older than N days, closed as `expired`, never posted."""
+    return holds.expire_stale(args.category, args.direction, args.older_than_days, dry_run=args.dry_run)
+
+
 def reviews_list(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
     from . import review
 
@@ -423,6 +434,13 @@ def parser() -> argparse.ArgumentParser:
     reviews_p.add_argument("--limit", type=int, default=100)
     reviews_p.set_defaults(handler=reviews_list)
     verbs.add_parser("rescreen").set_defaults(handler=rescreen_run)
+
+    expire_p = verbs.add_parser("expire")
+    expire_p.add_argument("--category", required=True, help="the hold category to expire, e.g. links")
+    expire_p.add_argument("--direction", required=True, choices=holds.DIRECTIONS)
+    expire_p.add_argument("--older-than-days", type=_days, required=True)
+    expire_p.add_argument("--dry-run", action="store_true", help="count without closing any hold")
+    expire_p.set_defaults(handler=expire_run)
 
     links_p = verbs.add_parser("links").add_subparsers(dest="action")
     links_p.add_parser("list").set_defaults(handler=links_list)

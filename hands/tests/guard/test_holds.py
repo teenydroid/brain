@@ -494,3 +494,98 @@ class DraftRefTest(support.Scratch):
         ):
             with self.subTest(context=context):
                 self.assertEqual(holds.draft_ref(context), ref)
+
+
+# The stale-hold expiry (issue #924): old pending outbound link holds are
+# closed as `expired`, never posted, and stay in the store for audit.
+BASE_NOW = 1789776000  # 2026-09-19T00:00:00Z, as test_stamps_holds_with_the_hand_clock pins it
+
+
+def gh_link_hold_at(age_days: float, **overrides):
+    """An outbound GitHub link hold written `age_days` before BASE_NOW."""
+    import os
+
+    os.environ["TEENY_NOW"] = str(BASE_NOW - age_days * 86400)
+    entry = dict(
+        direction="outbound",
+        kind="link",
+        context={"surface": "github", "repo": "tiny-terminal/brain", "number": 924},
+        category="links",
+        reason="not allowlisted",
+        by="links",
+        text="see https://example.com",
+        links=[{"link": "https://example.com", "reason": "not allowlisted"}],
+    )
+    entry.update(overrides)
+    try:
+        return holds.record(**entry)
+    finally:
+        os.environ["TEENY_NOW"] = str(BASE_NOW)
+
+
+class ExpireStaleTest(support.Scratch):
+    def setUp(self) -> None:
+        super().setUp()
+        import os
+
+        os.environ["TEENY_NOW"] = str(BASE_NOW)
+
+    def test_expires_only_old_pending_outbound_link_holds(self):
+        old = gh_link_hold_at(8)
+        young = gh_link_hold_at(2)
+        other_category = gh_link_hold_at(30, category="profanity", by="screen")
+        inbound = gh_link_hold_at(30, direction="inbound", kind="message")
+        decided = gh_link_hold_at(30)
+        holds.decide(decided["id"], "approved")
+
+        out = holds.expire_stale("links", "outbound", 7)
+        self.assertEqual(out, {"expired": 1, "kept": 1, "oldest_kept_days": 2.0, "dry_run": False})
+
+        expired = holds.get(old["id"])
+        self.assertEqual(expired["status"], "expired")
+        self.assertEqual(expired["reason"], "not allowlisted")
+        self.assertEqual(expired["text"], "see https://example.com")
+        self.assertIsNotNone(expired["decided_at"])
+        self.assertIn("never posted", expired["effect"])
+        self.assertEqual(holds.get(young["id"])["status"], "pending")
+        self.assertEqual(holds.get(other_category["id"])["status"], "pending")
+        self.assertEqual(holds.get(inbound["id"])["status"], "pending")
+        self.assertEqual(holds.get(decided["id"])["status"], "approved")
+        self.assertEqual([h["id"] for h in holds.list_holds(status="expired")], [old["id"]])
+
+    def test_an_expired_hold_is_never_posted(self):
+        old = gh_link_hold_at(8)
+        holds.expire_stale("links", "outbound", 7)
+        # No claim, no decision, no release can take it any more.
+        self.assertIsNone(holds.claim_release(old["id"]))
+        self.assertEqual(holds.review_hold(old["id"], "approved")["status"], "expired")
+        self.assertEqual(holds.counts()["expired"], 1)
+
+    def test_dry_run_counts_but_changes_nothing(self):
+        old = gh_link_hold_at(8)
+        young = gh_link_hold_at(2)
+        out = holds.expire_stale("links", "outbound", 7, dry_run=True)
+        self.assertEqual(out, {"expired": 1, "kept": 1, "oldest_kept_days": 2.0, "dry_run": True})
+        self.assertEqual(holds.get(old["id"])["status"], "pending")
+        self.assertEqual(holds.get(young["id"])["status"], "pending")
+        self.assertEqual(holds.list_holds(status="expired"), [])
+
+    def test_a_hold_exactly_at_the_cutoff_is_kept(self):
+        edge = gh_link_hold_at(7)
+        out = holds.expire_stale("links", "outbound", 7)
+        self.assertEqual(out, {"expired": 0, "kept": 1, "oldest_kept_days": 7.0, "dry_run": False})
+        self.assertEqual(holds.get(edge["id"])["status"], "pending")
+
+    def test_nothing_matching_expires_nothing(self):
+        self.assertEqual(
+            holds.expire_stale("links", "outbound", 7),
+            {"expired": 0, "kept": 0, "oldest_kept_days": 0.0, "dry_run": False},
+        )
+
+    def test_refuses_a_direction_or_age_it_does_not_know(self):
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("links", "sideways", 7)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("links", "outbound", 0)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("", "outbound", 7)

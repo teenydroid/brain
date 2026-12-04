@@ -455,6 +455,70 @@ def clear(hold_id: int, effect: str) -> dict[str, Any] | None:
     )
 
 
+# --- expiring stale holds (issue #924) -------------------------------------------
+
+# What a stale hold says once expired: kept in the store, with its reason,
+# for audit, and never posted.
+_STALE_EXPIRED = "expired: a pending {direction} {category} hold older than {days} days; never posted"
+
+
+def _at_seconds(at: str) -> float | None:
+    """An `at` stamp as seconds since the epoch, or None when it does not parse."""
+    try:
+        return datetime.datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def expire_stale(category: str, direction: str, older_than_days: int, dry_run: bool = False) -> dict[str, Any]:
+    """Closes the pending holds in `category` going `direction` that are older
+    than `older_than_days` days, as `expired`: they are never posted, and stay
+    in the store with their reason, for audit. Nothing else is touched: a hold
+    already decided, one in another category or direction, or one younger
+    than the cutoff stays as it is. The guarded update only moves holds still
+    pending, so an operator's decision taken while this runs wins.
+
+    Returns {"expired", "kept", "oldest_kept_days", "dry_run"}: how many were
+    closed, how many matching pending holds were kept and the oldest of those
+    in days (0.0 when none were kept), and whether this was a dry run (which
+    counts without closing any)."""
+    if not isinstance(category, str) or not category:
+        raise hand.HandError("category must be a non-empty string")
+    _one_of("direction", direction, DIRECTIONS)
+    if not isinstance(older_than_days, int) or isinstance(older_than_days, bool) or older_than_days < 1:
+        raise hand.HandError("older_than_days must be a whole number of at least 1")
+    cutoff = iso(hand.now() - older_than_days * 86400)
+    with _store() as conn, hand.transaction(conn):
+        kept_at = [
+            row[0]
+            for row in conn.execute(
+                "SELECT at FROM guard_holds WHERE status = 'pending' AND category = ? AND direction = ? AND at >= ?",
+                (category, direction, cutoff),
+            )
+        ]
+        oldest_kept_days = 0.0
+        ages = [
+            (hand.now() - seconds) / 86400 for seconds in (_at_seconds(at) for at in kept_at) if seconds is not None
+        ]
+        if ages:
+            oldest_kept_days = round(max(ages), 1)
+        if dry_run:
+            expired = conn.execute(
+                "SELECT count(*) FROM guard_holds WHERE status = 'pending' AND category = ? AND direction = ?"
+                " AND at < ?",
+                (category, direction, cutoff),
+            ).fetchone()[0]
+        else:
+            moved = conn.execute(
+                "UPDATE guard_holds SET status = 'expired', decided_at = ?, effect = ?"
+                " WHERE status = 'pending' AND category = ? AND direction = ? AND at < ?",
+                (_iso_now(), _STALE_EXPIRED.format(direction=direction, category=category, days=older_than_days),
+                 category, direction, cutoff),
+            )
+            expired = moved.rowcount
+    return {"expired": expired, "kept": len(kept_at), "oldest_kept_days": oldest_kept_days, "dry_run": dry_run}
+
+
 def counts() -> dict[str, int]:
     """How many holds are in each status. `releasing` (and `released`) are
     left out when there are none, so the counts read as they always did."""

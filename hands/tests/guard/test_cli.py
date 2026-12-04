@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 from . import support
 from teeny_hands.guard import holds
@@ -221,3 +222,51 @@ class SimilarityTest(Cli):
         self.assertEqual(repeats.similarity("new build https://a.example/1", "new build https://a.example/2"), 1.0)
         self.assertLess(repeats.similarity("the crab tracker found a hermit crab", "the crab tracker shipped today"),
                         repeats.NEAR_DUPLICATE)
+
+
+class ExpireTest(Cli):
+    """`hands/guard expire` (issue #924): the stale-hold expiry on the
+    command line, through the real executable."""
+
+    def link_hold(self, age_days: float):
+        now = int(time.time())
+        os.environ["TEENY_NOW"] = str(now - int(age_days * 86400))
+        held = holds.record(
+            direction="outbound",
+            kind="link",
+            context={"surface": "github", "repo": "tiny-terminal/brain", "number": 924},
+            category="links",
+            reason="not allowlisted",
+            by="links",
+            text="see https://example.com",
+            links=[{"link": "https://example.com", "reason": "not allowlisted"}],
+        )
+        os.environ["TEENY_NOW"] = str(now)
+        return held
+
+    def test_expires_old_outbound_link_holds(self):
+        old = self.link_hold(8)
+        self.link_hold(2)
+        code, out = self.guard("expire", "--category", "links", "--direction", "outbound", "--older-than-days", "7")
+        self.assertEqual(
+            (code, out),
+            (0, {"ok": True, "expired": 1, "kept": 1, "oldest_kept_days": 2.0, "dry_run": False}),
+        )
+        self.assertEqual(holds.get(old["id"])["status"], "expired")
+
+    def test_dry_run_reports_without_expiring(self):
+        old = self.link_hold(8)
+        code, out = self.guard("expire", "--category", "links", "--direction", "outbound", "--older-than-days", "7",
+                               "--dry-run")
+        self.assertEqual(
+            (code, out),
+            (0, {"ok": True, "expired": 1, "kept": 0, "oldest_kept_days": 0.0, "dry_run": True}),
+        )
+        self.assertEqual(holds.get(old["id"])["status"], "pending")
+
+    def test_a_bad_direction_or_age_is_an_error(self):
+        self.assertEqual(self.guard("expire", "--category", "links", "--direction", "sideways",
+                                    "--older-than-days", "7")[0], 1)
+        self.assertEqual(self.guard("expire", "--category", "links", "--direction", "outbound",
+                                    "--older-than-days", "0")[0], 1)
+        self.assertEqual(self.guard("expire", "--category", "links", "--direction", "outbound")[0], 1)
