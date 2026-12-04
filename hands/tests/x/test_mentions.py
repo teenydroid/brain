@@ -20,7 +20,7 @@ MENTIONS = "/2/users/1000/mentions"
 def tagged(text: str) -> str:
     """Most fixtures are mentions that tag the account, the only kind X takes a
     reply to (`mentions.replyable`); the not-replyable cases say so explicitly."""
-    return text if "@teenydroid" in text else "@teenydroid " + text
+    return text if "@tinyterminal_" in text else "@tinyterminal_ " + text
 
 
 def page(*posts: tuple[str, str, str], newest: str | None = None) -> dict:
@@ -167,9 +167,9 @@ class RequestsTest(IngestTest):
             "GET",
             MENTIONS,
             page(
-                ("13", "9", "@teenydroid make a tool that renames my screenshots"),
+                ("13", "9", "@tinyterminal_ make a tool that renames my screenshots"),
                 ("12", "7", "gm teeny"),
-                ("11", "8", "@teenydroid can you build me a pomodoro timer?"),
+                ("11", "8", "@tinyterminal_ can you build me a pomodoro timer?"),
             ),
         )
         mentions.ingest()
@@ -217,11 +217,11 @@ class CostTest(IngestTest):
         self.assertTrue(seen.is_oauth(), "read on the app bearer: billed at the full post rate")
 
     def test_replying_to_an_ingested_mention_does_not_read_it_again(self):
-        self.x.route("GET", MENTIONS, page(("11", "8", "@teenydroid wen moon")))
+        self.x.route("GET", MENTIONS, page(("11", "8", "@tinyterminal_ wen moon")))
         mentions.ingest()
         from teeny_hands.x import cache
 
-        self.assertEqual(cache.reads().get_post("11")["text"], "@teenydroid wen moon")
+        self.assertEqual(cache.reads().get_post("11")["text"], "@tinyterminal_ wen moon")
         self.assertEqual(self.x.requests("GET", "/2/tweets/11"), [])
 
 
@@ -318,8 +318,8 @@ class ReplyableTest(IngestBase):
     def test_a_mention_with_no_tag_in_its_text_is_skipped_not_offered(self):
         from teeny_hands import stimuli
 
-        self.x.route("GET", MENTIONS, raw_page(("13", "9", "@someone @teenydroid wen moon"), ("12", "7", "gm friend"),
-                                                ("11", "8", "@teenydroidfan hello")))
+        self.x.route("GET", MENTIONS, raw_page(("13", "9", "@someone @tinyterminal_ wen moon"), ("12", "7", "gm friend"),
+                                                ("11", "8", "@tinyterminal_fan hello")))
         out = mentions.ingest()
         self.assertEqual(out["offered"], 1)
         self.assertEqual(self.statuses(), {"11": "skipped", "12": "skipped", "13": "offered"})
@@ -341,9 +341,9 @@ class ReplyableTest(IngestBase):
     def test_the_backlog_verb_skips_only_the_unreplyable_offered_ones_and_closes_their_stimuli(self):
         from teeny_hands import stimuli
 
-        self.offered("1", "@teenydroid yes")
+        self.offered("1", "@tinyterminal_ yes")
         self.offered("2", "no tag here")
-        self.offered("3", "@x @y then @TeenyDroid at the end")
+        self.offered("3", "@x @y then @TinyTerminal_ at the end")
         for ref in ("1", "2", "3"):
             stimuli.add("x", "mention", ref, "t", who="ana")
         self.assertEqual(mentions.skip_unreplyable(), {"skipped": 1})
@@ -351,15 +351,24 @@ class ReplyableTest(IngestBase):
         self.assertEqual([s["ref"] for s in stimuli.pending()], ["1", "3"])
         self.assertEqual(mentions.skip_unreplyable(), {"skipped": 0}, "nothing left to do the second time")
 
+    def test_a_mention_of_the_renamed_account_is_replyable_with_no_handle_set(self):
+        # Regression, 2026-12-04: after the rename every "@tinyterminal_ ..."
+        # reply was skipped as "not replyable: no tag in text" because the
+        # handle still read teenydroid. With X_BOT_USERNAME unset, the default
+        # must be the account's current name, and the old name no longer counts.
+        self.assertIsNone(hand.setting("X_BOT_USERNAME"))
+        self.assertTrue(mentions.replyable(hand.db(), "@tinyterminal_ gm robot"))
+        self.assertFalse(mentions.replyable(hand.db(), "@teenydroid gm robot"))
+
     def test_the_rule_is_the_one_the_reply_gate_uses(self):
-        for text in ("@teenydroid hi", "x @TEENYDROID", "(@teenydroid)", "@teenydroidx", "mail me@teenydroid.com", "no tag"):
-            self.assertEqual(mentions.replyable(hand.db(), text), rules.tags_account(text, "teenydroid"), text)
+        for text in ("@tinyterminal_ hi", "x @TINYTERMINAL_", "(@tinyterminal_)", "@tinyterminal_x", "mail me@tinyterminal_.com", "no tag"):
+            self.assertEqual(mentions.replyable(hand.db(), text), rules.tags_account(text, "tinyterminal_"), text)
 
     def test_marking_a_mention_closes_its_waiting_stimulus(self):
         from teeny_hands import stimuli
 
-        self.offered("1", "@teenydroid yes")
-        self.offered("2", "@teenydroid also yes")
+        self.offered("1", "@tinyterminal_ yes")
+        self.offered("2", "@tinyterminal_ also yes")
         for ref in ("1", "2"):
             stimuli.add("x", "mention", ref, "t", who="ana")
         mentions.mark("1", "skipped", "not worth it")

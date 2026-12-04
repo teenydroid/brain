@@ -21,6 +21,13 @@ _EMAIL = re.compile(r"\b[\w.%+-]+@[\w.-]+\.[^\W\d_]{2,}\b")
 _IPV6 = re.compile(r"\b(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}\b"
                    r"|\b(?:[0-9A-Fa-f]{1,4}:)*[0-9A-Fa-f]{1,4}::(?:[0-9A-Fa-f]{1,4}:)*[0-9A-Fa-f]{0,4}(?![0-9A-Za-z])"
                    r"|(?<![0-9A-Za-z_])::[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*\b")
+#: An IPv6 literal that ends in a dotted quad (::ffff:192.0.2.1,
+#: 2001:db8::192.0.2.1, or six groups then the quad). It goes first and
+#: whole: left to _IPV6, the hex-looking first octet ("192") is taken as
+#: the last group and the rest of the quad (".0.2.1") leaks.
+_IPV6_QUAD = re.compile(r"(?<![0-9A-Za-z_:])(?:(?:[0-9A-Fa-f]{1,4}:){6}"
+                        r"|(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?::(?:[0-9A-Fa-f]{1,4}:)*)"
+                        r"(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
 _KEYISH = re.compile(r"\b(?:sk|pk|ghp|gho|github_pat|xox[a-z]?|AKIA)[-_A-Za-z0-9]{6,}|[A-Za-z0-9_-]{32,}")
 
 
@@ -28,6 +35,7 @@ def scrub(text: str, max_chars: int = MAX_CHARS) -> str:
     line = " ".join(str(text).split())
     line = _URL.sub("[url]", line)
     line = _EMAIL.sub("[address]", line)
+    line = _IPV6_QUAD.sub("[host]", line)
     line = _IPV6.sub("[host]", line)
     line = _HOST.sub("[host]", line)
     line = _KEYISH.sub("[redacted]", line)

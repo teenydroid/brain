@@ -244,6 +244,11 @@ class DripsplanTest(unittest.TestCase):
     def test_a_trailing_newline_is_not_part_of_a_slug(self):
         self.assertIsNone(config._SLUG.match("owner/repo\n"))
 
+    def test_a_trailing_newline_is_not_part_of_an_address(self):
+        for entry in ("0x" + "1" * 40 + "\n", "0x" + "0" * 40 + "\n"):
+            with self.assertRaises(config.ConfigError):
+                config.validate({"entries": [entry], "weights": [100]})
+
     def test_real_slugs_still_pass(self):
         for entry in ("owner/.github", "a/b", "a-b/c.d_e", "A/B", "a--b/c",
                       "a" * 39 + "/r", "a/" + "r" * 100, "a/x.git.txt"):

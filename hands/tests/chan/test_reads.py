@@ -74,12 +74,12 @@ class PlainTextTest(Scratch):
         self.assertEqual(
             reads.plain("[2001:DB8:85A3:0:0:8A2E:192.0.2.1]:80"),
             "[[host]]:80")
-        # A compressed embedded form already goes: the quad and the prefix
-        # are taken out separately, so the marker doubles.
+        # A compressed embedded form goes whole, with nothing of the quad
+        # left behind.
         self.assertEqual(reads.plain("host ::ffff:192.0.2.1 here"),
-                         "host [host]:[host] here")
+                         "host [host] here")
         self.assertEqual(reads.plain("host 2001:db8::192.0.2.1 here"),
-                         "host [host][host] here")
+                         "host [host] here")
         # A clock time is not an address and must survive.
         self.assertEqual(reads.plain("meet at 12:34:56 today"),
                          "meet at 12:34:56 today")
