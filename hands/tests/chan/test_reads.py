@@ -80,6 +80,10 @@ class PlainTextTest(Scratch):
                          "host [host]:[host] here")
         self.assertEqual(reads.plain("host 2001:db8::192.0.2.1 here"),
                          "host [host][host] here")
+        # The bare leading form goes whole too: "::" is part of the
+        # literal, not punctuation around the quad.
+        self.assertEqual(reads.plain("host ::192.0.2.1 here"),
+                         "host [host][host] here")
         # A clock time is not an address and must survive.
         self.assertEqual(reads.plain("meet at 12:34:56 today"),
                          "meet at 12:34:56 today")

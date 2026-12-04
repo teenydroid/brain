@@ -23,8 +23,24 @@ class ScrubTest(unittest.TestCase):
         # ".0.2.1" standing (chan test_reads caught it at plain() level).
         self.assertEqual(scrub("host ::ffff:192.0.2.1 here"),
                          "host [host]:[host] here")
+        # A compressed prefix that ends at "::" before a quad is taken out
+        # too: leaving "2001:db8::" standing exposed the network prefix.
         self.assertEqual(scrub("host 2001:db8::192.0.2.1 here"),
-                         "host 2001:db8::[host] here")
+                         "host [host][host] here")
+        # The bare leading form has no hex groups at all: "::" is still
+        # part of the literal and goes with the quad.
+        self.assertEqual(scrub("host ::192.0.2.1 here"),
+                         "host [host][host] here")
+
+    def test_a_full_ipv6_with_an_embedded_quad_goes_whole(self):
+        # Six hex groups then a dotted quad is the standard IPv4-embedded
+        # shape: the whole literal goes as one marker, not just the quad.
+        self.assertEqual(scrub("host 2001:db8:0:0:0:0:192.0.2.1 down"),
+                         "host [host] down")
+        self.assertEqual(scrub("server 2001:db8:85a3:0:0:8a2e:192.0.2.1 ok"),
+                         "server [host] ok")
+        self.assertEqual(scrub("[2001:DB8:85A3:0:0:8A2E:192.0.2.1]:80"),
+                         "[[host]]:80")
 
     def test_clock_times_and_scope_separators_survive(self):
         self.assertEqual(scrub("meet at 12:34:56 today"),
