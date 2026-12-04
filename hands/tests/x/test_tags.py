@@ -43,6 +43,12 @@ class TagsTest(Scratch):
             publish.post({"anchor": "hn:1", "text": "gm", "format": "GM!!"})
         self.assertEqual(self.x.writes(), [])
 
+    def test_a_superscript_experiment_id_is_an_error_and_nothing_is_sent(self):
+        # "²".isdigit() is True but int("²") raises ValueError; it must be a HandError.
+        with self.assertRaises(hand.HandError):
+            publish.post({"anchor": "hn:1", "text": "gm", "experiment": "²"})
+        self.assertEqual(self.x.writes(), [])
+
     def test_an_old_ledger_gains_the_columns_and_keeps_its_rows(self):
         conn = hand.db()
         conn.executescript(
