@@ -346,8 +346,13 @@ def cmd_stats(flags, pos, at):
         if hours < 0:
             return fail(f"--hours must not be negative, got {raw!r}")
     cutoff = at - datetime.timedelta(hours=hours)
-    rows = [r for r in read_log(log)
-            if isinstance(r, dict) and (parse_time(r.get("at")) or cutoff) >= cutoff]
+    rows = []
+    for r in read_log(log):
+        # Only a row with a readable time inside the window counts: one
+        # with no usable "at", or dated after --now, is skipped.
+        when = parse_time(r.get("at")) if isinstance(r, dict) else None
+        if when is not None and cutoff <= when <= at:
+            rows.append(r)
     counts = {"hours": hours, "checks_made": 0, "skipped": 0, "changed": 0, "unchanged": 0}
     for row in rows:
         if row.get("changed") is None:

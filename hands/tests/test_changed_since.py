@@ -148,6 +148,19 @@ class ChangedSinceTest(unittest.TestCase):
         again = self.stats(now=T2)
         self.assertEqual(again, result)
 
+    def test_stats_skips_future_rows_and_rows_with_an_unreadable_time(self):
+        self.check("dispatch-queue", QUEUE_SAME, T0)
+        self.check("dispatch-queue", QUEUE_SAME, T1)
+        with open(self.log, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": "2026-12-09T00:00:00Z", "name": "x", "due": True, "changed": True}) + "\n")
+            f.write(json.dumps({"at": "not a time", "name": "x", "due": True, "changed": True}) + "\n")
+            f.write(json.dumps({"name": "x", "due": True, "changed": True}) + "\n")
+            f.write(json.dumps({"at": 12, "name": "x", "due": True, "changed": True}) + "\n")
+        result = self.stats(now=T2)
+        self.assertEqual(result["checks_made"], 2)
+        self.assertEqual(result["changed"], 1)
+        self.assertEqual(result["unchanged"], 1)
+
     def test_stats_on_a_missing_log_is_all_zero(self):
         result = self.stats()
         self.assertEqual(result, {"hours": 48, "checks_made": 0, "skipped": 0,
