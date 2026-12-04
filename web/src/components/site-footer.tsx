@@ -9,7 +9,6 @@ const SECTIONS = [
   { href: "/#tiny", label: "$tiny" },
   { href: "/#x", label: "me on x" },
   { href: "/#different", label: "built to evolve" },
-  { href: "/#brain", label: "what i'm made of" },
   { href: "/#find", label: "find me" },
   { href: "/#receipts", label: "my receipts" },
 ]
