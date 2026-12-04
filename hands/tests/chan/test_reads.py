@@ -67,6 +67,10 @@ class PlainTextTest(Scratch):
             "x_[host] ok")
         self.assertEqual(
             reads.plain("ip=a2001:db8:0:0:0:0:192.0.2.1."), "ip=a[host].")
+        # A letter glued to the end must not hide the six groups.
+        self.assertEqual(
+            reads.plain("host 2001:db8:0:0:0:0:192.0.2.1a down"),
+            "host [host]a down")
         self.assertEqual(
             reads.plain("[2001:DB8:85A3:0:0:8A2E:192.0.2.1]:80"),
             "[[host]]:80")

@@ -62,8 +62,11 @@ _IPV6 = re.compile(r"\b(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}\b"
 #: six hex groups then a dotted quad. scrub eats the quad first, so _IPV6
 #: never sees the whole address and the six groups leak; take it out
 #: before scrub runs. No leading \b: a letter or underscore in front
-#: ("a2001:...", "_2001:...") must not hide the groups.
-_EMBEDDED = re.compile(r"(?:[0-9A-Fa-f]{1,4}:){6}(?:\d{1,3}\.){3}\d{1,3}\b")
+#: ("a2001:...", "_2001:...") must not hide the groups. No trailing \b
+#: either: a letter glued to the end ("...192.0.2.1a") must not hide them;
+#: the boundary refuses only a longer digit or a dot followed by a digit,
+#: so "...192.0.2.1." and "[...]:80" still go.
+_EMBEDDED = re.compile(r"(?:[0-9A-Fa-f]{1,4}:){6}(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
 #: A board's standing threads ("/hor/ - Horror General", "/ng/ - Nobody
 #: General"): a hangout reposted every few days, never a premise.
 _GENERAL = re.compile(r"(^/\w+/\s*-|\bgeneral\b|\bthread\b|#\d+)", re.IGNORECASE)
