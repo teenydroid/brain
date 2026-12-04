@@ -39,7 +39,7 @@ export function XSpotlight({ stats, receipts }: { stats: Stats; receipts: Receip
                 target="_blank"
                 rel="noreferrer"
                 data-text={X.handle}
-                className="glitch neon-text block font-heading text-5xl font-bold tracking-tight break-all text-neon-yellow sm:text-7xl lg:text-8xl"
+                className="glitch neon-text block pb-2 font-heading text-4xl leading-[1.2] font-bold tracking-tight break-all text-neon-yellow sm:text-6xl xl:text-7xl"
               >
                 {X.handle}
               </a>
