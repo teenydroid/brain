@@ -87,11 +87,28 @@ def count(conn: sqlite3.Connection, vote: Mapping[str, Any]) -> Json:
             " WHERE conversation_id = ? AND id != ? AND seen_at >= ? AND seen_at <= ? ORDER BY seen_at",
             (vote["post_id"], vote["post_id"], vote["opened_at"], vote["closes_at"]),
         ).fetchall()
-        for r in rows:
-            if r["status"] in ("unscreened", "held", "skipped"):
+        live = [r for r in rows if r["status"] not in ("unscreened", "held", "skipped")]
+        # The author id is the account. A row with both an id and a username says
+        # whose username it is, so a row with only the username can be given that
+        # id. A username that rows tie to two different ids (a handle that changed
+        # hands) proves nothing, and its name-only rows stay a ballot of their own.
+        owners: dict[str, set[str]] = {}
+        for r in live:
+            aid = str(r["author_id"] or "").strip()
+            name = str(r["author_username"] or "").strip().lower()
+            if aid and name:
+                owners.setdefault(name, set()).add(aid)
+        for r in live:
+            aid = str(r["author_id"] or "").strip()
+            name = str(r["author_username"] or "").strip().lower()
+            if name == me:
                 continue
-            who = str(r["author_id"] or "").strip() or str(r["author_username"] or "").strip().lower()
-            if not who or str(r["author_username"] or "").lower() == me:
+            if aid:
+                who = aid
+            elif name:
+                ids = owners.get(name, set())
+                who = next(iter(ids)) if len(ids) == 1 else name
+            else:
                 continue
             picked = choice(str(r["text"]), len(options))
             if picked is not None:
