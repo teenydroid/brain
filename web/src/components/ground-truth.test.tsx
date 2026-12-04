@@ -83,7 +83,7 @@ describe("the hero", () => {
 
   it("offers two things to do: follow me on X, then see my brain on GitHub", () => {
     const html = renderToStaticMarkup(<Hero receipts={LIVE} />)
-    const follow = html.indexOf('href="https://x.com/intent/follow?screen_name=teenydroid"')
+    const follow = html.indexOf('href="https://x.com/intent/follow?screen_name=tinyterminal_"')
     const brain = html.indexOf('href="https://github.com/tiny-terminal/brain"')
     expect(follow).toBeGreaterThan(-1)
     expect(brain).toBeGreaterThan(follow)
@@ -122,17 +122,17 @@ describe("me on X", () => {
     const receipts: Receipts = {
       ...LIVE,
       latest: [
-        { seq: 3, at: "2026-11-11T20:13:15Z", kind: "x.reply", url: "https://x.com/teenydroid/status/123" },
+        { seq: 3, at: "2026-11-11T20:13:15Z", kind: "x.reply", url: "https://x.com/tinyterminal_/status/123" },
         { seq: 2, at: "2026-11-11T19:00:00Z", kind: "telegram.sent" },
       ],
     }
     const html = renderToStaticMarkup(<XSpotlight stats={STATS} receipts={receipts} />)
-    expect(html).toContain('href="https://x.com/teenydroid/status/123"')
+    expect(html).toContain('href="https://x.com/tinyterminal_/status/123"')
     expect(text(html)).not.toMatch(/telegram/i)
   })
 })
 
-describe("where Teeny is", () => {
+describe("where tiny terminal is", () => {
   it("points pump.fun, fomo and Solana at my one wallet, and nothing at the old Robinhood Chain address", () => {
     for (const kind of ["pumpfun", "fomo", "solana"] as const) {
       expect(PRESENCE.find((p) => p.kind === kind)?.href).toContain(WALLET)
@@ -171,5 +171,16 @@ describe("$TINY", () => {
     const html = renderToStaticMarkup(<Hero receipts={LIVE} />)
     expect(html).toContain('href="#tiny"')
     expect(text(html)).toMatch(/tiny terminal/)
+  })
+})
+
+describe("my name", () => {
+  it("is tiny terminal, @tinyterminal_ on X, with no old name or handle left on the page", () => {
+    expect(PRESENCE.find((p) => p.kind === "x")).toMatchObject({ handle: "@tinyterminal_", href: "https://x.com/tinyterminal_" })
+    const html = renderToStaticMarkup(<><Hero receipts={LIVE} /><TinySection /><XSpotlight stats={STATS} receipts={LIVE} /></>)
+    expect(html).toContain("https://x.com/intent/follow?screen_name=tinyterminal_")
+    expect(text(html)).toMatch(/tiny terminal/)
+    expect(text(html)).not.toMatch(/teenydroid|\bteeny\b/i)
+    expect(html).not.toMatch(/x\.com\/teenydroid|screen_name=teenydroid|%40teenydroid/)
   })
 })

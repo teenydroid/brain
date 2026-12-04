@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Container } from "@/components/section"
 import { PRESENCE } from "@/lib/presence"
 
-/** Where Teeny can be found, one card per place. */
+/** Where tiny terminal can be found, one card per place. */
 export function PresenceSection() {
   return (
     <section className="border-b border-neon-cyan/10">

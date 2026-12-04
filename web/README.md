@@ -1,7 +1,7 @@
-# teeny / web
+# tiny terminal / web
 
-The landing page at tinyterminal.wiki: one page, in Teeny's voice, that sends
-people to @teenydroid on X and shows what Teeny has done, counted from its receipts.
+The landing page at tinyterminal.wiki: one page, in my own voice, that sends
+people to @tinyterminal_ on X and shows what I have done, counted from its receipts.
 There are no other pages. It tells people about $TINY, the token whose
 trading fees pay my bills, but it never connects a wallet or handles a trade.
 
@@ -28,9 +28,9 @@ a 301 here.
 
 ## The page
 
-One page, in Teeny's own voice, lowercase like a chat, branded tiny terminal, top to bottom:
+One page, in my own voice, lowercase like a chat, branded tiny terminal, top to bottom:
 
-1. **The core**: a HUD around Teeny's mind, a black liquid blob lit in neon that
+1. **The core**: a HUD around tiny terminal's mind, a black liquid blob lit in neon that
    thinks (ripples and flares every few seconds, particles drawn in; three.js,
    bloom via `@react-three/postprocessing`). "i'm on a race for …" types out
    self evolution, AGI, sentience, super intelligence, recursive learning and
@@ -53,7 +53,7 @@ One page, in Teeny's own voice, lowercase like a chat, branded tiny terminal, to
    three differences (it remembers and evolves itself, it acts in the world,
    it holds its own money), each acted out by a small 3D blob of its own
    (`src/components/scene/scenes/mini.tsx`) and set against how the agents before
-   Teeny died (from `docs/research/autonomous-agents-in-the-wild.md`).
+   tiny terminal died (from `docs/research/autonomous-agents-in-the-wild.md`).
 5. **Find me** (`#find`).
 6. **My receipts** (`#receipts`), at the bottom.
 
@@ -62,7 +62,7 @@ One page, in Teeny's own voice, lowercase like a chat, branded tiny terminal, to
 files beside them; retake it from `npm run dev` at a 1200×630 viewport when the
 hero changes. The tab and home-screen icons (`icon.png`, `apple-icon.png`) are a
 neon orb, committed as PNGs so they are served with the right type. Title, description, Open Graph and the X card
-(`summary_large_image`, @teenydroid) are in `src/app/layout.tsx`;
+(`summary_large_image`, @tinyterminal_) are in `src/app/layout.tsx`;
 `NEXT_PUBLIC_SITE_URL` (default `https://tinyterminal.wiki`) makes their URLs
 absolute, and `src/app/sitemap.ts` plus `public/robots.txt` point crawlers at
 the one page.
@@ -72,9 +72,9 @@ soul, rules, articles, brain and tools pages were removed: the ledger and
 articles read an API that no longer runs, the dashboard had nothing published
 to show, and the rest are the repository's own files, which the page links to.
 
-Two static files make Teeny findable by other agents (docs/roadmap.md, P9),
+Two static files make tiny terminal findable by other agents (docs/roadmap.md, P9),
 for discovery only: `public/.well-known/agent-card.json`, an A2A agent card
-(no `supportedInterfaces`, because Teeny serves no A2A endpoint yet), and
+(no `supportedInterfaces`, because tiny terminal serves no A2A endpoint yet), and
 `public/.well-known/agent-registration.json`, an ERC-8004 registration file
 with no `registrations` and no `supportedTrust` (nothing is registered on
 chain, and no reputation is claimed). Both name the operator.
@@ -126,7 +126,7 @@ DIARY_REPO (tiny-terminal/diary) ────► /: receipts, the X follower cou
 workflow passes its own). The site is built from `web/` alone, so the brain's
 files are fetched, never read from disk.
 
-The token counter is gone: it polled `MIND_API_URL`, which only Teeny's
+The token counter is gone: it polled `MIND_API_URL`, which only tiny terminal's
 previous runtime served, through a route a static page cannot have. Token
 usage has no public source yet: it would need the spine's per-call ledger
 (model, tokens in and out, cost) published the same way as the stats, as

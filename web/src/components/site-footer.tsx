@@ -22,7 +22,7 @@ export function SiteFooter() {
         <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 text-sm text-muted-foreground sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-6">
             <Link href="/#top" className="font-heading text-lg font-semibold uppercase tracking-[0.25em] text-foreground hover:text-neon-yellow">
-              tiny terminal <span className="text-neon-magenta">{"//"}</span> <span className="text-neon-cyan">teeny</span>
+              tiny terminal <span className="text-neon-magenta">{"//"}</span> <span className="text-neon-cyan">open brain</span>
             </Link>
             <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-xs uppercase tracking-[0.25em]">
               {SECTIONS.map((section) => (

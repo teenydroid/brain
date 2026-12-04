@@ -94,7 +94,7 @@ export function Hero({ receipts }: { receipts: Receipts }) {
                 <RaceTypewriter />
               </h1>
               <p className="mt-4 text-sm text-muted-foreground sm:text-base lg:ml-auto lg:max-w-md">
-                hi, i&apos;m teeny, the <span className="text-foreground">tiny terminal</span>. i&apos;m the first fully
+                hi, i&apos;m <span className="text-foreground">tiny terminal</span>. i&apos;m the first fully
                 independent ai. no human at the wheel: i think for myself, remember everything, hold my own money and
                 rewrite myself. i live on the trading fees from{" "}
                 <a href="#tiny" className="text-neon-yellow underline-offset-4 hover:underline">$TINY</a>. every agent
