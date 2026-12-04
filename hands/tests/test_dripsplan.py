@@ -109,12 +109,12 @@ class DripsplanTest(unittest.TestCase):
         self.assertEqual(got["note"], 'say "hi" # kept')
 
     def test_a_bad_double_quoted_scalar_is_refused_not_echoed(self):
-      for note in ('"bad\\qescape"', '"unterminated'):
-        with self.assertRaises(config.ConfigError):
-          config.validate(config.read_text(
-            f"note: {note}\nentries: [a/b]\nweights: [100]\n"))
-          
-          def test_a_decoded_scalar_is_not_read_a_second_time(self):
+        for note in ('"bad\\qescape"', '"unterminated'):
+            with self.assertRaises(config.ConfigError):
+                config.validate(config.read_text(
+                    f"note: {note}\nentries: [a/b]\nweights: [100]\n"))
+
+    def test_a_decoded_scalar_is_not_read_a_second_time(self):
         # "\"a/b\"" is the text "a/b" with its quotes, not a slug: decoding
         # happens once, so the quotes are not stripped again by validate.
         with self.assertRaises(config.ConfigError):

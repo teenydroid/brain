@@ -54,7 +54,7 @@ def _scalar(raw):
         return decoded if isinstance(decoded, str) else text[1:-1]
     if text.startswith('"'):
         raise ConfigError([f"unterminated double-quoted scalar: {text!r}"])
-        return text
+    return text
 
 
 def _value(text):
