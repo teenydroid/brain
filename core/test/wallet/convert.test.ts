@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { base58 } from "@scure/base";
 import { Keypair, MessageV0, PublicKey, SystemProgram, VersionedTransaction } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
+import { checkProviderSimulation, WRAPPED_SOL_MINT } from "../../src/wallet/solana-chain.js";
 import { signatureIsValid, TOKEN_PROGRAM } from "../../src/wallet/solana-program.js";
 import { BLOCKHASH, type Harness, json, makeHarness, mockEvm, mockSolana, parseEvm, policyConfig, setupWallet } from "./helpers.js";
 
@@ -158,6 +159,19 @@ describe("a Solana provider transaction is simulated before it is signed", () =>
     const quote = (await h.call("web3_swap_quote", { chainId: "7565164", tokenIn: "11111111111111111111111111111111", tokenInAmount: "100000000", tokenOut: SOL_USDC })) as { quoteId: string };
     await expect(h.call("web3_swap_execute", { quoteId: quote.quoteId, confirmed: true })).rejects.toThrow(/fails in simulation/);
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("checkProviderSimulation bounds", () => {
+  const report = (native: bigint, debits: Array<{ mint: string; amountRaw: string }> = []) => ({ debits, nativeDebitLamports: native.toString(), tokenAccounts: [] });
+  it("refuses a native input that also debits the confirmed amount again as wrapped SOL", () => {
+    const both = report(100_000_000n, [{ mint: WRAPPED_SOL_MINT, amountRaw: "100000000" }]);
+    expect(() => checkProviderSimulation(both, { amountRaw: 100_000_000n })).toThrow(/twice/);
+    expect(() => checkProviderSimulation(report(100_000_000n), { amountRaw: 100_000_000n })).not.toThrow();
+  });
+  it("refuses an inflated provider-stated flat fee instead of widening the limit by it", () => {
+    expect(() => checkProviderSimulation(report(1_000_000_000n), { amountRaw: 100_000_000n, nativeFeeRaw: 900_000_000n })).toThrow(/flat fee/);
+    expect(() => checkProviderSimulation(report(115_000_000n), { amountRaw: 100_000_000n, nativeFeeRaw: 15_000_000n })).not.toThrow();
   });
 });
 

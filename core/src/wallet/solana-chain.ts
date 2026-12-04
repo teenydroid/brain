@@ -12,6 +12,8 @@ import { MAX_NATIVE_DEBIT_LAMPORTS, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, decodeTra
 
 export const LAMPORTS_DECIMALS = 9;
 export const USDC_DECIMALS = 6;
+/** The most flat fee (lamports) a provider's own answer may add to what a transaction may take: 0.05 SOL. */
+export const MAX_PROVIDER_FEE_LAMPORTS = 50_000_000n;
 /** Wrapped SOL: the mint a native-input swap debits once the SOL is wrapped. */
 export const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
 
@@ -84,7 +86,12 @@ export function checkProviderSimulation(report: SimulationReport, expected: Prov
   if (report.err !== undefined && report.err !== null) {
     throw new Error("the quote's transaction fails in simulation; it was not sent");
   }
-  const nativeLimit = (expected.inputMint === undefined ? expected.amountRaw : 0n) + MAX_NATIVE_DEBIT_LAMPORTS + (expected.nativeFeeRaw ?? 0n);
+  const fee = expected.nativeFeeRaw ?? 0n;
+  // The provider states this fee itself, so it is bounded on its own: a compromised provider cannot widen the limit by inflating it.
+  if (fee > MAX_PROVIDER_FEE_LAMPORTS) {
+    throw new Error("the provider's flat fee is above what I accept for one transaction; it was not sent");
+  }
+  const nativeLimit = (expected.inputMint === undefined ? expected.amountRaw : 0n) + MAX_NATIVE_DEBIT_LAMPORTS + fee;
   if (BigInt(report.nativeDebitLamports) > nativeLimit) {
     throw new Error("the quote's transaction would take more SOL than the confirmed amount; it was not sent");
   }
@@ -93,7 +100,13 @@ export function checkProviderSimulation(report: SimulationReport, expected: Prov
     if (debit.mint !== allowedMint) {
       throw new Error(`the quote's transaction would debit mint ${debit.mint}, which is not the confirmed input; it was not sent`);
     }
-    if (BigInt(debit.amountRaw) > expected.amountRaw) {
+    // For a native input the confirmed amount is already spent as native SOL above: wrapped SOL taken on top would be a second
+    // spend, so it has no allowance of its own beyond what the native limit leaves.
+    if (expected.inputMint === undefined) {
+      if (BigInt(report.nativeDebitLamports) + BigInt(debit.amountRaw) > nativeLimit) {
+        throw new Error("the quote's transaction would take the confirmed SOL amount twice (native and wrapped); it was not sent");
+      }
+    } else if (BigInt(debit.amountRaw) > expected.amountRaw) {
       throw new Error("the quote's transaction would debit more of the input token than the confirmed amount; it was not sent");
     }
   }
