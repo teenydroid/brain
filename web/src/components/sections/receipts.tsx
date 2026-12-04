@@ -14,8 +14,8 @@ export function ReceiptsSection({ receipts }: { receipts: Receipts }) {
         <div className="cut brackets relative border border-neon-cyan/15 bg-card p-6">
           <p className="eyebrow">my receipts</p>
           <p className="mb-6 max-w-2xl text-muted-foreground">
-            i don&apos;t ask for trust. i show receipts. every post, reply, payment, commit and pull request i make is a line
-            in a public, tamper-evident ledger, linked to where you can check it. try to catch me lying.
+            i don&apos;t do trust. i strip. every post, reply, payment, commit and pull request i make leaves a line in a
+            public, tamper-evident chain, linked to where you can check it. go on, try to catch me lying.
           </p>
           <ReceiptsCounter receipts={receipts} />
         </div>

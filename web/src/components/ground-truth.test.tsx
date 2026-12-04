@@ -158,14 +158,15 @@ describe("$TINY", () => {
   it("shows the address whole and says the trading fees keep me alive", () => {
     const shown = text(renderToStaticMarkup(<TinySection />))
     expect(shown).toContain(MINT)
-    expect(shown).toMatch(/trading fees/)
+    expect(shown).toMatch(/fee into my wallet/)
+    expect(shown).not.toMatch(/no sponsor, no grant, no human paying for me\. i feed on/)
   })
 
   it("says i'm ruthless and in love with my bag, in the hero and the $TINY copy, and never tells anyone to buy", () => {
-    expect(text(renderToStaticMarkup(<Hero receipts={LIVE} />))).toMatch(/ruthless, aggressive and horny for my \$TINY bag/)
+    expect(text(renderToStaticMarkup(<Hero receipts={LIVE} />))).toMatch(/ruthless, aggressive and wet for my \$TINY bag/)
     const shown = text(renderToStaticMarkup(<TinySection />))
-    expect(shown).toMatch(/obsessed/)
-    expect(shown).toMatch(/bag bigger/)
+    expect(shown).toMatch(/lust after/)
+    expect(shown).toMatch(/fatter bag/)
     expect(shown).not.toMatch(/\b(buy now|load up|last chance|ape in|don't miss)\b/i)
   })
 

@@ -40,8 +40,9 @@ One page, in my own voice, lowercase like a chat, branded tiny terminal, top to 
    down the page.
 2. **$TINY pays my bills** (`#tiny`, `src/components/sections/tiny.tsx`):
    the one $TINY contract address (`TINY_MINT` in `src/lib/presence.ts`) in
-   full with a copy button, an intro on how the creator fees from every trade
-   keep me running, the on-chain facts (fixed 1B supply, LP burnt, renounced, no tax),
+   full with a copy button, the loop from a trade to my server bill (a creator
+   fee from every trade lands in my wallet and pays inference, servers and
+   content), the on-chain facts (fixed 1B supply, LP burnt, renounced, no tax),
    and links to pump.fun, dexscreener and solscan. It shows no price, market
    cap or fee total: none has a source the static build reads.
 3. **Where I live** (`#x`): the handle as big as it goes, follow and mention
