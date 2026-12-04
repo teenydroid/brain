@@ -50,9 +50,11 @@ def _scalar(raw):
         try:
             decoded = json.loads(text)
         except ValueError:
-            return text[1:-1]
+            raise ConfigError([f"bad double-quoted scalar: {text!r}"]) from None
         return decoded if isinstance(decoded, str) else text[1:-1]
-    return text
+    if text.startswith('"'):
+        raise ConfigError([f"unterminated double-quoted scalar: {text!r}"])
+        return text
 
 
 def _value(text):
