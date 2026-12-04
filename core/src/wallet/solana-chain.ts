@@ -8,9 +8,12 @@ import {
 } from "@solana/spl-token";
 import { type Keypair, PublicKey, SystemProgram, Transaction, VersionedTransaction } from "@solana/web3.js";
 import type { SolanaRpc } from "./rpc.js";
+import { MAX_NATIVE_DEBIT_LAMPORTS, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, decodeTransaction, simulate, type SimulationReport } from "./solana-program.js";
 
 export const LAMPORTS_DECIMALS = 9;
 export const USDC_DECIMALS = 6;
+/** Wrapped SOL: the mint a native-input swap debits once the SOL is wrapped. */
+export const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
 
 export function isSolanaAddress(text: string): boolean {
   try {
@@ -62,12 +65,49 @@ export async function sendTransaction(rpc: SolanaRpc, wire: Uint8Array): Promise
   return rpc.call<string>("sendTransaction", [Buffer.from(wire).toString("base64"), { encoding: "base64", preflightCommitment: "confirmed" }]);
 }
 
+/** What a provider's transaction may take from the signing account: the confirmed input, and nothing else. */
+export interface ProviderExpectation {
+  /** The input token's mint; undefined when the input is native SOL. */
+  inputMint?: string;
+  /** The confirmed input amount, in the input token's raw units (lamports for native SOL). */
+  amountRaw: bigint;
+  /** The flat fee in lamports the provider's answer stated (deBridge's `fixFee`), when it stated one. */
+  nativeFeeRaw?: bigint;
+}
+
+/**
+ * Refuse unless the simulation succeeded and takes no more than EXPECTED: no token debit beyond the confirmed
+ * input (wrapped SOL stands in for a native input), and no SOL beyond the confirmed input plus the flat fee the
+ * provider stated and the usual room for the network fee and rent.
+ */
+export function checkProviderSimulation(report: SimulationReport, expected: ProviderExpectation): void {
+  if (report.err !== undefined && report.err !== null) {
+    throw new Error("the quote's transaction fails in simulation; it was not sent");
+  }
+  const nativeLimit = (expected.inputMint === undefined ? expected.amountRaw : 0n) + MAX_NATIVE_DEBIT_LAMPORTS + (expected.nativeFeeRaw ?? 0n);
+  if (BigInt(report.nativeDebitLamports) > nativeLimit) {
+    throw new Error("the quote's transaction would take more SOL than the confirmed amount; it was not sent");
+  }
+  const allowedMint = expected.inputMint ?? WRAPPED_SOL_MINT;
+  for (const debit of report.debits) {
+    if (debit.mint !== allowedMint) {
+      throw new Error(`the quote's transaction would debit mint ${debit.mint}, which is not the confirmed input; it was not sent`);
+    }
+    if (BigInt(debit.amountRaw) > expected.amountRaw) {
+      throw new Error("the quote's transaction would debit more of the input token than the confirmed amount; it was not sent");
+    }
+  }
+}
+
 /**
  * Sign a provider's transaction (LI.FI or deBridge, hex of the wire bytes):
  * the signer must be its fee payer and its first required signer. The
- * blockhash is refreshed first, since a quote can sit for a while.
+ * blockhash is refreshed first, since a quote can sit for a while. The
+ * refreshed transaction is then simulated and refused unless what it takes
+ * from the signing account is no more than EXPECTED, so a provider's
+ * transaction is signed only for what was confirmed.
  */
-export async function signProviderTransaction(rpc: SolanaRpc, signer: Keypair, wire: Uint8Array): Promise<Uint8Array> {
+export async function signProviderTransaction(rpc: SolanaRpc, signer: Keypair, wire: Uint8Array, expected: ProviderExpectation): Promise<Uint8Array> {
   const tx = VersionedTransaction.deserialize(wire);
   const message = tx.message;
   const payer = message.staticAccountKeys[0];
@@ -76,6 +116,24 @@ export async function signProviderTransaction(rpc: SolanaRpc, signer: Keypair, w
     throw new Error("the quote's transaction needs signers other than the signing account");
   }
   message.recentBlockhash = await latestBlockhash(rpc);
+  const unsigned = tx.serialize();
+  // Measure every token account the signer holds, not only the ones the message names statically: a provider's
+  // transaction loads the rest through address lookup tables, and a debit there is still the signer's money.
+  const accountKeys = [...decodeTransaction(unsigned).accountKeys];
+  for (const program of [TOKEN_PROGRAM, TOKEN_2022_PROGRAM]) {
+    const answer = await rpc.call<{ value?: Array<{ pubkey?: string }> }>("getTokenAccountsByOwner", [
+      signer.publicKey.toBase58(),
+      { programId: program },
+      { encoding: "base64", commitment: "confirmed" },
+    ]);
+    if (!Array.isArray(answer.value)) throw new Error("getTokenAccountsByOwner returned no value list");
+    for (const row of answer.value) {
+      if (typeof row.pubkey !== "string") throw new Error("getTokenAccountsByOwner row has no pubkey");
+      accountKeys.push(new PublicKey(row.pubkey).toBytes());
+    }
+  }
+  const report = await simulate(rpc, unsigned, signer.publicKey.toBytes(), accountKeys);
+  checkProviderSimulation(report, expected);
   tx.sign([signer]);
   return tx.serialize();
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { base58 } from "@scure/base";
 import { Keypair, MessageV0, PublicKey, SystemProgram, VersionedTransaction } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
-import { signatureIsValid } from "../../src/wallet/solana-program.js";
+import { signatureIsValid, TOKEN_PROGRAM } from "../../src/wallet/solana-program.js";
 import { BLOCKHASH, type Harness, json, makeHarness, mockEvm, mockSolana, parseEvm, policyConfig, setupWallet } from "./helpers.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,6 +30,14 @@ async function own(h: Harness, chain: string): Promise<string> {
   return status.accounts.find((a) => a.chain === chain)!.address;
 }
 
+function tokenAccount(mint: string, owner: string, amount: bigint): string {
+  const data = Buffer.alloc(165);
+  Buffer.from(new PublicKey(mint).toBytes()).copy(data, 0);
+  Buffer.from(new PublicKey(owner).toBytes()).copy(data, 32);
+  data.writeBigUInt64LE(amount, 64);
+  return data.toString("base64");
+}
+
 describe("a Solana swap through deBridge", () => {
   it("quotes with the wallet's own addresses filled in, and signs the provider's transaction with a fresh blockhash", async () => {
     const h = makeHarness();
@@ -53,6 +61,7 @@ describe("a Solana swap through deBridge", () => {
     expect(quote2.quote.tokenOut.amount).toBe("9000000");
     expect(sent).toHaveLength(0);
     const result = (await h.call("web3_swap_execute", { quoteId: quote2.quoteId, confirmed: true })) as { transactionHash: string };
+    expect(h.net.rpcCalls("simulateTransaction")).toHaveLength(1);
     const tx = VersionedTransaction.deserialize(sent[0]!);
     expect(tx.message.recentBlockhash).toBe(BLOCKHASH);
     expect(signatureIsValid(tx.message.staticAccountKeys[0]!.toBytes(), tx.message.serialize(), tx.signatures[0]!)).toBe(true);
@@ -69,11 +78,86 @@ describe("a Solana swap through deBridge", () => {
       (u) => u.includes("dln.debridge.finance"),
       () => json({ tx: { data: solanaTx(Keypair.generate().publicKey.toBase58()) } }),
     );
-    const quote = (await h.call("web3_swap_quote", { chainId: "7565164", tokenIn: "a", tokenInAmount: "1", tokenOut: "b" })) as { quoteId: string };
+    const quote = (await h.call("web3_swap_quote", { chainId: "7565164", tokenIn: "11111111111111111111111111111111", tokenInAmount: "1", tokenOut: SOL_USDC })) as { quoteId: string };
     await expect(h.call("web3_swap_execute", { quoteId: quote.quoteId, confirmed: true })).rejects.toThrow(/does not name the signing account as its fee payer/);
     expect(sent).toHaveLength(0);
     const ledger = (await h.call("wallet_ledger_list", { limit: 3 })) as Array<Record<string, unknown>>;
     expect(ledger[0]).toMatchObject({ status: "in_doubt" });
+  });
+});
+
+describe("a Solana provider transaction is simulated before it is signed", () => {
+  it("refuses a native-input transaction whose simulation takes more SOL than was confirmed", async () => {
+    const h = makeHarness();
+    await setupWallet(h);
+    const { sent } = mockSolana(h.net);
+    const me = await own(h, "solana");
+    h.net.onHttp(
+      (u) => u.includes("dln.debridge.finance"),
+      () => json({ tokenIn: { address: "11111111111111111111111111111111", amount: "100000000" }, tokenOut: { address: SOL_USDC, amount: "9000000" }, tx: { data: solanaTx(me) } }),
+    );
+    // The simulation drains 0.5 SOL from the fee payer, five times the 0.1 SOL that was confirmed.
+    h.net.onRpc("simulateTransaction", (params) => {
+      const addresses = (params[1] as { accounts: { addresses: string[] } }).accounts.addresses;
+      return {
+        context: { slot: 1 },
+        value: { err: null, accounts: addresses.map(() => ({ lamports: 2_000_000_000, data: ["", "base64"] })), unitsConsumed: 1000 },
+      };
+    });
+    const quote = (await h.call("web3_swap_quote", { chainId: "7565164", tokenIn: "11111111111111111111111111111111", tokenInAmount: "100000000", tokenOut: SOL_USDC })) as { quoteId: string };
+    await expect(h.call("web3_swap_execute", { quoteId: quote.quoteId, confirmed: true })).rejects.toThrow(/more SOL than the confirmed amount/);
+    expect(sent).toHaveLength(0);
+    const ledger = (await h.call("wallet_ledger_list", { limit: 3 })) as Array<Record<string, unknown>>;
+    expect(ledger[0]).toMatchObject({ status: "in_doubt" });
+  });
+
+  it("refuses a token-input transaction whose simulation debits more of the input token than was confirmed", async () => {
+    const h = makeHarness();
+    await setupWallet(h);
+    const { sent } = mockSolana(h.net);
+    const me = await own(h, "solana");
+    const ata = Keypair.generate().publicKey.toBase58();
+    h.net.onHttp(
+      (u) => u.includes("dln.debridge.finance"),
+      () => json({ tokenIn: { address: SOL_USDC, amount: "10000000" }, tokenOut: { address: "11111111111111111111111111111111", amount: "90000000" }, tx: { data: solanaTx(me) } }),
+    );
+    h.net.onRpc("getTokenAccountsByOwner", (params) => {
+      const program = (params[1] as { programId: string }).programId;
+      return {
+        context: { slot: 1 },
+        value: program === TOKEN_PROGRAM ? [{ pubkey: ata, account: { data: [tokenAccount(SOL_USDC, me, 50_000_000n), "base64"] } }] : [],
+      };
+    });
+    // The simulation debits 20 USDC from the wallet's account; 10 USDC was confirmed.
+    h.net.onRpc("simulateTransaction", (params) => {
+      const addresses = (params[1] as { accounts: { addresses: string[] } }).accounts.addresses;
+      return {
+        context: { slot: 1 },
+        value: {
+          err: null,
+          accounts: addresses.map((a) => (a === ata ? { lamports: 2_039_280, data: [tokenAccount(SOL_USDC, me, 30_000_000n), "base64"] } : { lamports: 2_500_000_000, data: ["", "base64"] })),
+          unitsConsumed: 1000,
+        },
+      };
+    });
+    const quote = (await h.call("web3_swap_quote", { chainId: "7565164", tokenIn: SOL_USDC, tokenInAmount: "10000000", tokenOut: "11111111111111111111111111111111" })) as { quoteId: string };
+    await expect(h.call("web3_swap_execute", { quoteId: quote.quoteId, confirmed: true })).rejects.toThrow(/more of the input token than the confirmed amount/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses a transaction that fails in simulation", async () => {
+    const h = makeHarness();
+    await setupWallet(h);
+    const { sent } = mockSolana(h.net);
+    const me = await own(h, "solana");
+    h.net.onHttp(
+      (u) => u.includes("dln.debridge.finance"),
+      () => json({ tokenIn: { address: "11111111111111111111111111111111", amount: "100000000" }, tokenOut: { address: SOL_USDC, amount: "9000000" }, tx: { data: solanaTx(me) } }),
+    );
+    h.net.onRpc("simulateTransaction", () => ({ context: { slot: 1 }, value: { err: { InstructionError: [0, "Custom"] }, accounts: null, unitsConsumed: 1000 } }));
+    const quote = (await h.call("web3_swap_quote", { chainId: "7565164", tokenIn: "11111111111111111111111111111111", tokenInAmount: "100000000", tokenOut: SOL_USDC })) as { quoteId: string };
+    await expect(h.call("web3_swap_execute", { quoteId: quote.quoteId, confirmed: true })).rejects.toThrow(/fails in simulation/);
+    expect(sent).toHaveLength(0);
   });
 });
 

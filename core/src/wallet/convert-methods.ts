@@ -6,9 +6,11 @@
 // buy.py) checks every quote and holds its own caps before it ever asks for
 // an execute. What the core adds is plumbing it can verify itself: a quote is
 // single-use and expires, the transaction is signed only by the wallet's own
-// primary account for a chain the wallet supports, and every attempt is
-// written to the ledger (kinds swap/bridge/dapp, never counted against the
-// transfer caps) before anything is signed.
+// primary account for a chain the wallet supports, a Solana transaction is
+// simulated before it is signed and takes no more from the signing account
+// than the confirmed input and the flat fee the provider's own answer stated,
+// and every attempt is written to the ledger (kinds swap/bridge/dapp, never
+// counted against the transfer caps) before anything is signed.
 import { createHash } from "node:crypto";
 import type { CoreContext, RpcMethods } from "../server/types.js";
 import { evmPrivateKey, solanaKeypair } from "./derive.js";
@@ -27,6 +29,8 @@ import { bigintOf, hexToBytes, newId, requireConfirmed, requireStr } from "./uti
 
 /** The id the wallet module (after deBridge) gives Solana. */
 const SOLANA_CHAIN_ID = "7565164";
+/** How the wallet module names native SOL as a swap or bridge input (hands/wallet chains.py SOL_NATIVE). */
+const SOL_NATIVE = "11111111111111111111111111111111";
 /**
  * The contracts hands/wallet (chains.py DEBRIDGE_EVM_CONTRACTS) lets an approval name without a quote of ours
  * naming them: DlnSource, and the deBridge router a same-chain swap goes through. LI.FI's spender is never
@@ -59,6 +63,16 @@ function txOf(answer: unknown): ConvertQuote["tx"] {
     ...(typeof tx.data === "string" ? { data: tx.data } : {}),
     ...(tx.value !== undefined ? { value: String(tx.value) } : {}),
   };
+}
+
+/** The flat fee in the native coin the provider's answer states (deBridge's `fixFee`), as raw units, when it states one. A stated fee that is not a whole number refuses the quote: reading it as "no fee" would leave a native-input transaction's debit unbounded above. */
+function feeOf(answer: unknown): string | undefined {
+  if (!isRecord(answer)) return undefined;
+  const fee = answer.fixFee;
+  if (fee === undefined || fee === null) return undefined;
+  const parsed = bigintOf(String(fee));
+  if (parsed === undefined) throw fail("the provider's quote states a flat fee (`fixFee`) that is not a whole number; the quote was refused");
+  return parsed.toString();
 }
 
 export function convertMethods(rt: Runtime): RpcMethods {
@@ -111,6 +125,7 @@ export function convertMethods(rt: Runtime): RpcMethods {
     }
     if (body.slippage === undefined || body.slippage === null || body.slippage === "") body.slippage = "auto";
     const answer = await backendAnswer(ctx.env, rt.deps, { kind: "swap", body });
+    const fee = feeOf(answer);
     const quote = store(
       ctx,
       {
@@ -118,6 +133,7 @@ export function convertMethods(rt: Runtime): RpcMethods {
         signingChain: chain.signingChain,
         ...(chain.evmChainId !== undefined ? { evmChainId: chain.evmChainId } : {}),
         tx: txOf(answer),
+        ...(fee !== undefined ? { nativeFeeRaw: fee } : {}),
         summary: {
           fromToken: String(body.tokenIn ?? ""),
           toToken: String(body.tokenOut ?? ""),
@@ -136,6 +152,7 @@ export function convertMethods(rt: Runtime): RpcMethods {
     const chain = chainOf(text(body.srcChainId));
     const requestedFor = walletNow(ctx);
     const answer = await backendAnswer(ctx.env, rt.deps, { kind: "bridge", body });
+    const fee = feeOf(answer);
     const quote = store(
       ctx,
       {
@@ -143,6 +160,7 @@ export function convertMethods(rt: Runtime): RpcMethods {
         signingChain: chain.signingChain,
         ...(chain.evmChainId !== undefined ? { evmChainId: chain.evmChainId } : {}),
         tx: txOf(answer),
+        ...(fee !== undefined ? { nativeFeeRaw: fee } : {}),
         summary: {
           fromToken: String(body.srcChainTokenIn ?? ""),
           toToken: String(body.dstChainTokenOut ?? ""),
@@ -350,7 +368,19 @@ async function signAndSend(rt: Runtime, ctx: CoreContext, quote: ConvertQuote): 
       if (!data) throw fail("the quote's transaction carries no data");
       const keypair = solanaKeypair(seed, account.derivationPath);
       const rpc = rt.solana(ctx);
-      const wire = await sol.signProviderTransaction(rpc, keypair, hexToBytes(data));
+      // A provider's Solana transaction is simulated before it is signed, and refused unless what it takes from
+      // the signing account is no more than the confirmed input (plus the flat fee the provider's answer stated).
+      const confirmed = bigintOf(quote.summary.amountRaw);
+      if (confirmed === undefined) throw fail("the quote does not say how much was confirmed; it was not sent");
+      const fromToken = quote.summary.fromToken.trim();
+      const nativeInput = fromToken === SOL_NATIVE || fromToken === sol.WRAPPED_SOL_MINT;
+      if (!nativeInput && !sol.isSolanaAddress(fromToken)) throw fail("the quote does not name its input token; it was not sent");
+      const fee = quote.nativeFeeRaw === undefined ? undefined : bigintOf(quote.nativeFeeRaw);
+      const wire = await sol.signProviderTransaction(rpc, keypair, hexToBytes(data), {
+        ...(nativeInput ? {} : { inputMint: fromToken }),
+        amountRaw: confirmed,
+        ...(fee !== undefined ? { nativeFeeRaw: fee } : {}),
+      });
       return sol.sendTransaction(rpc, wire);
     }
     const network = evmNetworkByChainId(quote.evmChainId ?? -1);
