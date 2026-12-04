@@ -58,6 +58,15 @@ _EMAIL = re.compile(r"\b[\w.%+-]+@[\w.-]+\.[^\W\d_]{2,}\b")
 _IPV6 = re.compile(r"\b(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}\b"
                    r"|\b(?:[0-9A-Fa-f]{1,4}:)*[0-9A-Fa-f]{1,4}::(?:[0-9A-Fa-f]{1,4}:)*[0-9A-Fa-f]{0,4}(?![0-9A-Za-z])"
                    r"|(?<![0-9A-Za-z_])::[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*\b")
+#: An IPv6 literal with an embedded dotted quad (RFC 4291 section 2.2):
+#: six hex groups then a dotted quad. scrub eats the quad first, so _IPV6
+#: never sees the whole address and the six groups leak; take it out
+#: before scrub runs. No leading \b: a letter or underscore in front
+#: ("a2001:...", "_2001:...") must not hide the groups. No trailing \b
+#: either: a letter glued to the end ("...192.0.2.1a") must not hide them;
+#: the boundary refuses only a longer digit or a dot followed by a digit,
+#: so "...192.0.2.1." and "[...]:80" still go.
+_EMBEDDED = re.compile(r"(?:[0-9A-Fa-f]{1,4}:){6}(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
 #: A board's standing threads ("/hor/ - Horror General", "/ng/ - Nobody
 #: General"): a hangout reposted every few days, never a premise.
 _GENERAL = re.compile(r"(^/\w+/\s*-|\bgeneral\b|\bthread\b|#\d+)", re.IGNORECASE)
@@ -98,7 +107,7 @@ def plain(value: Any) -> str:
     parser.feed(value)
     parser.close()
     text = _REPLY_LINK.sub("", "".join(parser.parts))
-    lines = [_IPV6.sub("[host]", _EMAIL.sub("[address]", scrub(line, 10_000))) for line in text.split("\n")]
+    lines = [_IPV6.sub("[host]", _EMAIL.sub("[address]", scrub(_EMBEDDED.sub("[host]", line), 10_000))) for line in text.split("\n")]
     out: list[str] = []
     for line in lines:
         if line or (out and out[-1]):

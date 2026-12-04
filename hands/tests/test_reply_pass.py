@@ -64,7 +64,7 @@ class Scratch(unittest.TestCase):
         hand._ENV_CACHE = None
         self.tmp.cleanup()
 
-    def mention(self, i, status="offered", text="@teenydroid what is the plan this week?"):
+    def mention(self, i, status="offered", text="@tinyterminal_ what is the plan this week?"):
         from teeny_hands.x import mentions
         conn = mentions._db()
         conn.execute("INSERT INTO x_mentions (id, author_id, author_username, text, post, status, seen_at, updated_at)"
@@ -101,9 +101,9 @@ class Backlogs(Scratch):
 
 class OnlyAnswerable(Scratch):
     def test_the_candidates_are_only_mentions_x_will_take_a_reply_to(self):
-        self.mention(5, text="@teenydroid a real question for you?")
+        self.mention(5, text="@tinyterminal_ a real question for you?")
         self.mention(6, text="@friend @other what do you think? (never tagged the account)")
-        self.mention(7, text="@teenydroid gm")
+        self.mention(7, text="@tinyterminal_ gm")
         text = reply_pass.build()
         self.assertIn("X mentions waiting: 2", text)
         self.assertIn("- x 5 ", text)

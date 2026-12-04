@@ -45,7 +45,7 @@ def follow_event(kind: str, follower: dict, followed: dict, at: str = "2026-10-0
     }
 
 
-TEENY = user("1000", "teenydroid", followers=5502, verified=True)
+TEENY = user("1000", "tinyterminal_", followers=5502, verified=True)
 FREN = user("7", "fren", created_at="2020-01-02T03:04:05.000Z", followers=250)
 
 
@@ -57,7 +57,7 @@ def mention_event(post_id: str, author: dict) -> dict:
             "created_at": "2026-10-07T19:17:36.304Z",
             "filter": {"user_id": "1000"},
             "event_type": "post.mention.create",
-            "payload": {"id": post_id, "author_id": author["id"], "text": "hey @teenydroid", "conversation_id": post_id},
+            "payload": {"id": post_id, "author_id": author["id"], "text": "hey @tinyterminal_", "conversation_id": post_id},
             "includes": {"users": [author, TEENY]},
         }
     }
@@ -157,7 +157,7 @@ class AuthorFieldsTest(Deliveries):
         self.post({
             "for_user_id": "1000",
             "tweet_create_events": [{
-                "id_str": "802", "text": "@teenydroid gm",
+                "id_str": "802", "text": "@tinyterminal_ gm",
                 "user": {"id_str": "7", "screen_name": "fren", "followers_count": 12, "verified": False,
                          "created_at": "Wed Oct 10 20:19:24 +0000 2018"},
             }],
@@ -167,7 +167,7 @@ class AuthorFieldsTest(Deliveries):
 
     def test_a_delivery_without_them_leaves_them_null(self):
         self.post({"data": {"event_type": "post.reply.create", "filter": {"user_id": "1000"},
-                            "payload": {"id": "803", "author_id": "7", "text": "@teenydroid hi"}, "includes": {}}})
+                            "payload": {"id": "803", "author_id": "7", "text": "@tinyterminal_ hi"}, "includes": {}}})
         self.assertEqual(self.row("803"), {"author_created_at": None, "author_followers": None, "author_verified": None})
 
     def test_a_table_from_before_the_columns_gains_them_and_keeps_its_rows(self):
@@ -184,7 +184,7 @@ class AuthorFieldsTest(Deliveries):
 class SubscriptionsTest(Scratch):
     def setUp(self):
         super().setUp()
-        self.configure(X_BOT_USER_ID="1000", X_BOT_USERNAME="teenydroid")
+        self.configure(X_BOT_USER_ID="1000", X_BOT_USERNAME="tinyterminal_")
 
     def test_the_subscriptions_cover_posts_inbound_follows_and_dms(self):
         bodies = {b["event_type"]: b for b in webhook.subscription_requests("1000", "wh1")}

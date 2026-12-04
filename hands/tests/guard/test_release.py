@@ -57,7 +57,7 @@ class ReleaseTest(Scratch):
         me(self.x)
         # The post a held reply answered tagged the account (a reply answers
         # only somebody who engaged first: hands/x, rule `unsolicited`).
-        self.x.route("GET", "/2/tweets/77", {"data": {"id": "77", "text": "@teenydroid hi", "author_id": "9", "conversation_id": "77"}})
+        self.x.route("GET", "/2/tweets/77", {"data": {"id": "77", "text": "@tinyterminal_ hi", "author_id": "9", "conversation_id": "77"}})
         verdict = gate.check_outbound("what a retard", kind="reply", context={"post_id": "77"})
         out = release(verdict.hold_id)
         self.assertIn("a reply to 77", out["hold"]["effect"])

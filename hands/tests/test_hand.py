@@ -71,9 +71,10 @@ class XHandleTest(Scratch):
         self.assertEqual(hand.x_handle(), hand.DEFAULT_X_HANDLE)
         self.assertEqual(hand.x_handle({"X_BOT_USERNAME": " @ "}), hand.DEFAULT_X_HANDLE)
 
-    def test_the_default_waits_for_the_account_to_move(self):
-        # The account is renamed by a person; the default moves with it, not before.
-        self.assertEqual(hand.DEFAULT_X_HANDLE, "teenydroid")
+    def test_the_default_is_the_account_after_its_rename(self):
+        # The account moved from @teenydroid to @tinyterminal_ on 2026-12-04;
+        # a default left behind made every mention read as untagged.
+        self.assertEqual(hand.DEFAULT_X_HANDLE, "tinyterminal_")
 
     def test_a_callers_own_settings_are_read_instead_of_the_file(self):
         self.secrets("X_BOT_USERNAME=from-file\n")

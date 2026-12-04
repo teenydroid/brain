@@ -78,7 +78,7 @@ export interface ConvertQuote {
   evmChainId?: number;
   /** The unsigned transaction, as the provider gave it. */
   tx: { to?: string; data?: string; value?: string };
-  /** The flat fee in the native coin the provider's answer stated (deBridge's `fixFee`), raw wei, when it stated one. */
+  /** The flat fee in the native coin the provider's answer stated (deBridge's `fixFee`), in raw units (wei, or lamports on Solana), when it stated one. */
   nativeFeeRaw?: string;
   /** What a ledger row says about it. */
   summary: { fromToken: string; toToken: string; amountRaw: string; toAddress: string };
