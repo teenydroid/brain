@@ -94,16 +94,21 @@ def _produced_from(start: int, tip: int) -> int | None:
 
 
 def _last_produced(start: int, end: int) -> int | None:
-    """The last produced (finalized) slot in [start, end], or None."""
-    found = None
-    at = start
-    while at <= end:
-        stop = min(at + WINDOW, end)
-        blocks = rpc("getBlocks", [at, stop, FINALIZED]) or []
+    """The last produced (finalized) slot in [start, end], or None.
+
+    Scans WINDOW chunks backwards from `end` and returns on the first
+    non-empty chunk: produced slots are dense, so the answer is almost
+    always in the final chunk, and a forward scan would spend one RPC
+    call per chunk across the whole range.
+    """
+    at = end
+    while at >= start:
+        low = max(at - WINDOW, start)
+        blocks = rpc("getBlocks", [low, at, FINALIZED]) or []
         if blocks:
-            found = int(max(blocks))
-        at = stop + 1
-    return found
+            return int(max(blocks))
+        at = low - 1
+    return None
 
 
 def _time(slot: int) -> int:
