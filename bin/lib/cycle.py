@@ -9,12 +9,13 @@ Once a day, from the host:
                             one that hurt its own goal is undone (cycle_check.py)
   audit       audit.md      one turn reviews everything that happened
   synthesize  plan.json     one short turn names the 4-5 things most worth improving
-  file        filed.json    each becomes an open issue anyone may pick up, and an ask
-                            in my mind's inbox (cycle_file.py)
+  file        filed.json    each becomes an open issue anyone may pick up (cycle_file.py)
   implement   implemented.json
-                            off unless CYCLE_IMPLEMENT=1: my mind builds now. On,
-                            earlier cycles' issues nobody claimed: one agent each,
-                            a pull request from teeny/evo-<n>-<slug>
+                            earlier cycles' issues whose claim window passed with
+                            nobody on them and no pull request open: each goes to
+                            my mind's inbox as an ask (`hand_over_due`). With
+                            CYCLE_IMPLEMENT=1 instead, one agent each, a pull
+                            request from teeny/evo-<n>-<slug>
 
 Each stage writes one file in state/cycles/<date>/; a run resumes at the first
 stage whose file is missing. Every run leaves its heartbeat in
@@ -438,20 +439,14 @@ def stage_file(day: Path, date: str, ctx: Json) -> None:
     filed = cycle_file.file_plan(plan, date, REPO, ROOT, STATE / "hands.db",
                                  prev if prev.get("cycle") else None, gh=ctx["gh"], dry_run=ctx["dry_run"],
                                  partial=partial, save=lambda part: write_json(partial_path, part))
-    # Each issue goes to my mind as an ask, once (cycle_file.hand_over).
-    if cycle_file.to_mind_on():
-        layers = ctx.get("layers") or cycle_file.Layers(ROOT, STATE / "hands.db")
-        filed["handed"] = cycle_file.hand_over(filed, plan, REPO, layers, dry_run=ctx["dry_run"], partial=partial)
-    new = [h for h in filed.get("handed", []) if (h.get("ask") or h.get("would_hand")) and not h.get("already")]
-    told = (f"; to my mind: {len(new)} ({sum(1 for h in new if h.get('draft_only'))} draft-only), "
-            f"{sum(1 for h in filed.get('handed', []) if h.get('already'))} already handed")
+    # My mind hears of each issue only after its claim window (stage_implement, hand_over_due).
     if ctx["dry_run"]:
         write_json(day / "filed.dry.json", filed)
         say(f"file (dry run): {len(filed['issues'])} issue(s) in filed.dry.json, "
-            f"{len(filed['refused'])} refused, {len(filed['duplicates'])} duplicate(s)" + told)
+            f"{len(filed['refused'])} refused, {len(filed['duplicates'])} duplicate(s)")
         return
     write_json(day / "filed.json", filed)
-    say(f"file: issues {[i.get('number') for i in filed['issues']]}, tracking #{filed.get('tracking')}" + told)
+    say(f"file: issues {[i.get('number') for i in filed['issues']]}, tracking #{filed.get('tracking')}")
 
 
 _CLAIM = re.compile(r"\b(?:i'?ll|i will|let me|i'?m|i am|can i|could i|may i)\b.{0,40}?"
@@ -474,23 +469,26 @@ def _days_between(earlier: str, later: str) -> int | None:
         return None
 
 
-def claimable(issue: Json, now: float, me: str, today: str | None = None) -> str | None:
+def claimable(issue: Json, now: float, me: str, today: str | None = None, window: bool = True) -> str | None:
     """Why my agents must leave `issue` alone, or None when they may take it. `today` is
     the running cycle's date; with it, an issue labelled with its own cycle's date counts
-    its claim window in cycles (CLAIM_SLACK_HOURS)."""
+    its claim window in cycles (CLAIM_SLACK_HOURS). `window=False` asks only whether
+    someone has it: for an issue already handed to my mind."""
     labels = {l.get("name") for l in issue.get("labels") or []}
     if "evolve:frozen" in labels:
         return "frozen"
     if issue.get("assignees"):
         return "assigned"
     created = _iso(issue.get("createdAt"))
-    window = CLAIM_HOURS["good first issue" if "good first issue" in labels else "default"]
+    hours = CLAIM_HOURS["good first issue" if "good first issue" in labels else "default"]
     filed_in = _cycle_of(labels)
     cycles = _days_between(filed_in, today) if filed_in and today else None
-    if cycles is not None:
-        if created is None or cycles * 24 < window or now - created < (window - CLAIM_SLACK_HOURS) * 3600:
+    if not window:
+        pass  # handed already: only whether someone has it since
+    elif cycles is not None:
+        if created is None or cycles * 24 < hours or now - created < (hours - CLAIM_SLACK_HOURS) * 3600:
             return "in its claim window"
-    elif created is None or now - created < window * 3600:
+    elif created is None or now - created < hours * 3600:
         return "in its claim window"
     for c in issue.get("comments") or []:
         who = (c.get("author") or {}).get("login", "")
@@ -573,19 +571,68 @@ def implementing() -> bool:
     return os.environ.get("CYCLE_IMPLEMENT", "0").strip() == "1"
 
 
+def open_cycle_issues(gh: Callable[[list[str]], str]) -> list[Json]:
+    return json.loads(gh(["issue", "list", "--repo", REPO, "--state", "open", "--label", "evolve:cycle",
+                          "--limit", "100", "--json",
+                          "number,title,labels,assignees,createdAt,comments,closedByPullRequestsReferences"])
+                      or "[]")
+
+
+def hand_over_due(date: str, ctx: Json) -> Json:
+    """Hands my mind each open cycle issue whose claim window has passed with
+    nobody on it: not assigned, not claimed in a comment, no pull request
+    linked or open that names it. Until then it is anyone's, and my agents
+    stay off it (the issue says so). Each goes once (cycle_file.hand_over);
+    a frozen one goes draft-only. The brief is the issue's item in its own
+    cycle's plan.json (state/cycles/<cycle>/)."""
+    gh, me = ctx["gh"], os.environ.get("GITHUB_USER", "tiny-terminal")
+    layers = ctx.get("layers") or cycle_file.Layers(ROOT, STATE / "hands.db")
+    out: Json = {"cycle": date, "dry_run": ctx["dry_run"], "handed": [], "left": []}
+    for issue in sorted(open_cycle_issues(gh), key=lambda i: i["number"]):
+        n = issue["number"]
+        labels = [l for l in issue.get("labels") or [] if l.get("name") != "evolve:frozen"]
+        found = layers.handed(n)
+        if found:
+            # Handed, not built yet: a person who took it since keeps it, and my mind lets go.
+            if found[1] in ("pending", "picked"):
+                taken = claimable({**issue, "labels": labels}, ctx["now"], me, date, window=False) or (
+                    "a pull request is open" if linked_prs(gh, n) else None)
+                if taken:
+                    gone = {"issue": n, "ask": found[0], "withdrawn": taken}
+                    if not ctx["dry_run"]:
+                        layers.withdraw(found[0], f"a person took #{n} after it was handed over ({taken}): "
+                                                  "theirs to build, not mine")
+                    out.setdefault("withdrawn", []).append(gone)
+            continue
+        why = claimable({**issue, "labels": labels}, ctx["now"], me, date) or (
+            "a pull request is open" if linked_prs(gh, n) else None)
+        filed_in = _cycle_of({l.get("name") for l in labels})
+        if not why:
+            plan = read_json(CYCLES / filed_in / "plan.json") if filed_in else None
+            record = next((r for r in (read_json(CYCLES / filed_in / "filed.json", {}) or {}).get("issues", [])
+                           if r.get("number") == n), None) if filed_in else None
+            why = None if plan and record else "its cycle's plan.json or filed.json is gone"
+        if why:
+            out["left"].append({"issue": n, "why": why})
+            continue
+        out["handed"] += cycle_file.hand_over({"issues": [record]}, plan, REPO, layers, dry_run=ctx["dry_run"])
+    return out
+
+
 def stage_implement(day: Path, date: str, ctx: Json) -> None:
     if not implementing():
-        write_json(day / ("implemented.dry.json" if ctx["dry_run"] else "implemented.json"),
-                   {"cycle": date, "off": "CYCLE_IMPLEMENT is not 1: my mind builds what the cycle files",
-                    "dry_run": ctx["dry_run"]})
-        say("implement: off (CYCLE_IMPLEMENT=1 turns it on)")
+        out: Json = {"cycle": date, "off": "CYCLE_IMPLEMENT is not 1: my mind builds what the cycle files",
+                     "dry_run": ctx["dry_run"]}
+        if cycle_file.to_mind_on():
+            out.update(hand_over_due(date, ctx))
+        write_json(day / ("implemented.dry.json" if ctx["dry_run"] else "implemented.json"), out)
+        new = [h for h in out.get("handed", []) if h.get("ask") or h.get("would_hand")]
+        say(f"implement: off (CYCLE_IMPLEMENT=1 turns it on); to my mind: {[h['issue'] for h in new]}, "
+            f"{len(out.get('left', []))} still waiting")
         return
     gh = ctx["gh"]
     me = os.environ.get("GITHUB_USER", "tiny-terminal")
-    issues = json.loads(gh(["issue", "list", "--repo", REPO, "--state", "open", "--label", "evolve:cycle",
-                            "--limit", "100", "--json",
-                            "number,title,labels,assignees,createdAt,comments,closedByPullRequestsReferences"])
-                        or "[]")
+    issues = open_cycle_issues(gh)
     take, left = [], []
     for issue in sorted(issues, key=lambda i: i["number"]):
         why = claimable(issue, ctx["now"], me, ctx.get("date")) or ("a pull request is open" if linked_prs(gh, issue["number"])
@@ -690,6 +737,24 @@ def main(argv: list[str]) -> int:
     return 0 if result.get("ok") else 1
 
 
+def hand_over_hourly(dry_run: bool, gh: Callable[[list[str]], str] = cycle_file.gh_cli,
+                     now: float | None = None) -> Json:
+    """The hand-over of the daily run's implement stage (`hand_over_due`), each
+    hour too: an issue goes to my mind within the hour its claim window ends,
+    and an ask a person took since is withdrawn before my mind builds it. Its
+    failure is said, never the harm check's."""
+    if not cycle_file.to_mind_on():
+        return {"off": "CYCLE_TO_MIND=0"}
+    now = time.time() if now is None else now
+    date = time.strftime("%Y-%m-%d", time.gmtime(now))
+    try:
+        out = hand_over_due(date, {"gh": gh, "now": now, "dry_run": dry_run})
+    except Exception as exc:  # noqa: BLE001 - said in the check's answer; the next hour tries again
+        return {"error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+    return {"handed": [h["issue"] for h in out["handed"] if h.get("ask") or h.get("would_hand")],
+            "withdrawn": [w["issue"] for w in out.get("withdrawn", [])], "waiting": len(out["left"])}
+
+
 def check_main(dry_run: bool) -> int:
     """bin/cycle check: one hourly harm check (cycle_check.check), one at a
     time (state/cycles/check/.lock), apart from the daily run's lock."""
@@ -707,6 +772,7 @@ def check_main(dry_run: bool) -> int:
             result = {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
             if not dry_run and not cycle_check.evolve.dry_run():
                 cycle_check.heartbeat(False, result)
+        result["to_mind"] = hand_over_hourly(dry_run)
     print(json.dumps(result, default=str))
     return 0 if result.get("ok") else 1
 

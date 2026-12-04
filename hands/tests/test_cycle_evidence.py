@@ -565,16 +565,24 @@ class ImplementOffTest(unittest.TestCase):
         return calls, files
 
     def test_off_by_default(self):
+        # Off, no agent builds: the stage only reads the open issues, to hand my mind those past their
+        # claim window (cycle.hand_over_due; hands/tests/test_cycle_to_mind.py StageTest).
         with unittest.mock.patch.dict(os.environ):
             os.environ.pop("CYCLE_IMPLEMENT", None)
             calls, files = self.run_stage({})
-        self.assertEqual(calls, [])
+        self.assertEqual([c[:2] for c in calls], [["issue", "list"]])
         self.assertIn("CYCLE_IMPLEMENT", files["implemented.json"]["off"])
+        self.assertEqual(files["implemented.json"]["handed"], [])
 
     def test_off_in_a_dry_run_too(self):
         calls, files = self.run_stage({"CYCLE_IMPLEMENT": "0"}, dry_run=True)
-        self.assertEqual(calls, [])
+        self.assertEqual([c[:2] for c in calls], [["issue", "list"]])
         self.assertIn("implemented.dry.json", files)
+
+    def test_off_with_the_hand_over_off_reads_nothing(self):
+        calls, files = self.run_stage({"CYCLE_IMPLEMENT": "0", "CYCLE_TO_MIND": "0"})
+        self.assertEqual(calls, [])
+        self.assertNotIn("handed", files["implemented.json"])
 
     def test_on_when_asked(self):
         calls, files = self.run_stage({"CYCLE_IMPLEMENT": "1"}, dry_run=True)

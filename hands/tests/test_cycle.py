@@ -89,6 +89,45 @@ class ValidateTest(unittest.TestCase):
         self.assertEqual(cycle_file.validate({"items": ["x"]})[0], [])
 
 
+class PathTest(unittest.TestCase):
+    """Every path an item names fits this repository before it is filed."""
+
+    def test_a_tool_test_under_home_tools_moves_to_hands_tests_everywhere_it_is_named(self):
+        # #883 named home/tools/tests/test_changed_since.py; #895 followed it and CI went red.
+        bad = item(files=["home/tools/changed-since", "`home/tools/tests/test_changed_since.py`"],
+                   acceptance=["home/tools/tests/test_changed_since.py covers --due"],
+                   change="Add a test in home/tools/tests/test_changed_since.py.")
+        (got,), problems = cycle_file.validate({"items": [bad]})
+        self.assertEqual(got["files"], ["home/tools/changed-since", "hands/tests/test_changed_since.py"])
+        self.assertEqual(got["acceptance"], ["hands/tests/test_changed_since.py covers --due"])
+        self.assertIn("hands/tests/test_changed_since.py", got["change"])
+        self.assertEqual(problems, ["item 1: its test path home/tools/tests/test_changed_since.py moved to "
+                                    "hands/tests/test_changed_since.py: tests live in hands/tests/"])
+
+    def test_a_tests_folder_inside_a_tool_moves_too(self):
+        for named, home in [("home/tools/post-queue/tests/test_queue.py", "hands/tests/test_queue.py"),
+                            ("home/tools/post-queue/tests/", "hands/tests/test_post_queue.py"),
+                            ("home/tools/tests", "hands/tests/"),
+                            ("home/tools/post-queue/test/helpers.py", "hands/tests/test_helpers.py")]:
+            (got,), _ = cycle_file.validate({"items": [item(files=[named])]})
+            self.assertEqual(got["files"], [home], named)
+
+    def test_a_tool_whose_name_starts_with_test_is_left_alone(self):
+        (got,), problems = cycle_file.validate({"items": [item(files=["home/tools/tests-runner/run.py"])]})
+        self.assertEqual((got["files"], problems), (["home/tools/tests-runner/run.py"], []))
+
+    def test_what_fits_the_repository(self):
+        ok = [["hands/tests/test_changed_since.py"], ["home/tools/changed-since"], ["brain/playbooks/new.md"],
+              ["home/tools/new-tool/run.py"], ["hands/lib/teeny_hands/newhand/__init__.py"], ["brain/playbooks/*.md"]]
+        for files in ok:
+            self.assertIsNone(cycle_file.check_paths(files, REPO), files)
+        wrong = {"state/home/notes/x.md": "never in git", "secrets/teeny.env": "never in git",
+                 "/etc/passwd": "not a path", "../x": "not a path", "brain/nowhere/deep/x.md": "folder",
+                 "home/tools/New_Tool/run.py": "tool's folder", "brain/playbooks/nope-*.zz": "matches nothing"}
+        for path, why in wrong.items():
+            self.assertIn(why, cycle_file.check_paths([path], REPO) or "", path)
+
+
 class PrivacyTest(unittest.TestCase):
     def check(self, text, **kw):
         return cycle_file.private(text, allow=ALLOW, **kw)
@@ -216,6 +255,20 @@ class FileTest(unittest.TestCase):
     def file(self, plan, gh, prev=None, dry_run=False, **kw):
         return cycle_file.file_plan(plan, "2026-11-30", "tiny-terminal/brain", REPO, self.db,
                                     prev, gh=gh, dry_run=dry_run, **kw)
+
+    def test_an_item_naming_a_folder_the_repository_does_not_have_is_refused(self):
+        gh = FakeGh()
+        got = self.file({"items": [item(title="Wrong place", files=["brain/nowhere/deep/x.md"]), item()]}, gh)
+        self.assertEqual([i["title"] for i in got["issues"]], [item()["title"]])
+        self.assertTrue(any("Wrong place" in p and "brain/nowhere/deep/x.md" in p for p in got["problems"]))
+        self.assertNotIn("Wrong place", "".join(" ".join(c) for c in gh.made("issue create")))
+
+    def test_the_issue_names_the_moved_test_path(self):
+        gh = FakeGh()
+        got = self.file({"items": [item(files=["home/tools/tests/test_post_queue.py"])]}, gh, dry_run=True)
+        self.assertEqual(got["issues"][0]["files"], ["hands/tests/test_post_queue.py"])
+        self.assertIn("`hands/tests/test_post_queue.py`", got["issues"][0]["body"])
+        self.assertNotIn("home/tools/tests", got["issues"][0]["body"])
 
     def test_a_live_run_stops_when_the_records_cannot_be_read(self):
         self.db = Path("/nonexistent/hands.db")

@@ -921,7 +921,8 @@ them.
   instructions. A paid request arrives the same way.
 - **The wants feed** (`bin/wants`, `WANTS=1`): the top open want, and a
   routed fix finding, as `notes/inbox/want-<id>.md`.
-- **The evolve cycle** (`bin/cycle`, daily): each issue it files, as
+- **The evolve cycle** (`bin/cycle`, daily, and its hourly check): each issue
+  it files whose claim window passed with nobody on it, as
   `notes/inbox/cycle-<issue>.md` (docs/evolve.md, "The cycle": to my mind).
   These come first, at most one a wake; a frozen one is draft-only.
 
