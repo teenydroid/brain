@@ -447,8 +447,8 @@ def time_of_day(at: float | None = None) -> str:
     how long until the quiet hours."""
     now = local(at)
     hour = now.hour
-    part = ("in the morning" if 5 <= hour < 12 else "in the afternoon" if hour < 17
-            else "in the evening" if hour < 21 else "at night")
+    part = ("in the morning" if 5 <= hour < 12 else "in the afternoon" if 12 <= hour < 17
+            else "in the evening" if 17 <= hour < 21 else "at night")
     line = f"It is {now:%H:%M} {part}, your time."
     start, end = quiet_hours()
     if start != end:
