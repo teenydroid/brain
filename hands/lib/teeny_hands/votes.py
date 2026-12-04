@@ -81,38 +81,36 @@ def count(conn: sqlite3.Connection, vote: Mapping[str, Any]) -> Json:
     options = json.loads(vote["options"])
     me = hand.x_handle().lower()
     ballots: dict[str, tuple[float, int]] = {}
-    aliases: dict[str, str] = {}  # "id:<author_id>" / "name:<username>" -> the ballot's key
     if _has(conn, "x_mentions"):
         rows = conn.execute(
             "SELECT author_id, author_username, text, seen_at, status FROM x_mentions"
             " WHERE conversation_id = ? AND id != ? AND seen_at >= ? AND seen_at <= ? ORDER BY seen_at",
             (vote["post_id"], vote["post_id"], vote["opened_at"], vote["closes_at"]),
         ).fetchall()
-        for r in rows:
-            if r["status"] in ("unscreened", "held", "skipped"):
+        live = [r for r in rows if r["status"] not in ("unscreened", "held", "skipped")]
+        # The author id is the account. A row with both an id and a username says
+        # whose username it is, so a row with only the username can be given that
+        # id. A username that rows tie to two different ids (a handle that changed
+        # hands) proves nothing, and its name-only rows stay a ballot of their own.
+        owners: dict[str, set[str]] = {}
+        for r in live:
+            aid = str(r["author_id"] or "").strip()
+            name = str(r["author_username"] or "").strip().lower()
+            if aid and name:
+                owners.setdefault(name, set()).add(aid)
+        for r in live:
+            aid = str(r["author_id"] or "").strip()
+            name = str(r["author_username"] or "").strip().lower()
+            if name == me:
                 continue
-            # One account, one vote, whichever shape stored the reply: a row may
-            # carry only the author id, only the username, or both, and a row
-            # with both proves the two names are the same account.
-            keys = []
-            if str(r["author_id"] or "").strip():
-                    keys.append("id:" + str(r["author_id"]).strip())
-            if str(r["author_username"] or "").strip():
-                    keys.append("name:" + str(r["author_username"]).strip().lower())
-            if not keys or str(r["author_username"] or "").lower() == me:
+            if aid:
+                who = aid
+            elif name:
+                ids = owners.get(name, set())
+                who = next(iter(ids)) if len(ids) == 1 else name
+            else:
                 continue
-            known = sorted({aliases[k] for k in keys if k in aliases})
-            who = known.pop(0) if known else keys[0]
-            for other in known:  # the id-only and name-only ballots were one account
-                    if other in ballots and (who not in ballots or ballots[other][0] > ballots[who][0]):
-                            ballots[who] = ballots[other]
-                        ballots.pop(other, None)
-                for alias, owner in aliases.items():
-                        if owner == other:
-                                aliases[alias] = who
-                for k in keys:
-                        aliases[k] = who
-                picked = choice(str(r["text"]), len(options))
+            picked = choice(str(r["text"]), len(options))
             if picked is not None:
                 ballots[who] = (r["seen_at"], picked)  # the last one counts
     votes = [0] * len(options)
