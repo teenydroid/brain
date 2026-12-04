@@ -7,9 +7,11 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 
 from . import support
+from teeny_hands import hand
 from teeny_hands.guard import holds
 
 GUARD = support.HERE.parent.parent / "guard"
@@ -264,9 +266,71 @@ class ExpireTest(Cli):
         )
         self.assertEqual(holds.get(old["id"])["status"], "pending")
 
-    def test_a_bad_direction_or_age_is_an_error(self):
-        self.assertEqual(self.guard("expire", "--category", "links", "--direction", "sideways",
-                                    "--older-than-days", "7")[0], 1)
-        self.assertEqual(self.guard("expire", "--category", "links", "--direction", "outbound",
-                                    "--older-than-days", "0")[0], 1)
-        self.assertEqual(self.guard("expire", "--category", "links", "--direction", "outbound")[0], 1)
+    def test_a_bad_category_direction_or_age_is_refused(self):
+        # Issue #924: bad arguments are refused, exit 2 — never exit 1.
+        cases = (
+            ("rejection", "outbound", "7"),  # only links may be expired
+            ("self-harm", "outbound", "7"),
+            ("links", "inbound", "7"),  # only outbound may be expired
+            ("links", "sideways", "7"),
+            ("links", "outbound", "1"),  # the minimum age is 3 days
+            ("links", "outbound", "2"),
+            ("links", "outbound", "0"),
+            ("links", "outbound", "366"),
+            ("links", "outbound", "soon"),
+        )
+        for category, direction, days in cases:
+            with self.subTest(category=category, direction=direction, days=days):
+                code, out = self.guard("expire", "--category", category, "--direction", direction,
+                                       "--older-than-days", days)
+                self.assertEqual(code, 2)
+                self.assertFalse(out["ok"])
+                self.assertIn("refused", out)
+        # A missing argument is refused too.
+        code, out = self.guard("expire", "--category", "links", "--direction", "outbound")
+        self.assertEqual(code, 2)
+        self.assertIn("refused", out)
+
+    def test_a_hold_with_no_at_stamp_counts_as_kept(self):
+        old = self.link_hold(8)
+        unstamped = self.link_hold(30)
+        conn = hand.db()
+        conn.execute("UPDATE guard_holds SET at = '' WHERE id = ?", (unstamped["id"],))
+        conn.close()
+        code, out = self.guard("expire", "--category", "links", "--direction", "outbound", "--older-than-days", "7")
+        self.assertEqual(
+            (code, out),
+            (0, {"ok": True, "expired": 1, "kept": 1, "oldest_kept_days": 0.0, "dry_run": False}),
+        )
+        self.assertEqual(holds.get(unstamped["id"])["status"], "pending")
+
+    def test_a_store_locked_by_a_judge_call_is_retried(self):
+        # Issue #924: the store locked by a judge call is retried, so the run
+        # succeeds once the lock clears instead of failing at once.
+        old = self.link_hold(8)
+        locker = hand.db()
+        locker.execute("BEGIN IMMEDIATE")
+        outcome: list = []
+
+        def run():
+            try:
+                outcome.append(self.guard("expire", "--category", "links", "--direction", "outbound",
+                                          "--older-than-days", "7"))
+            except Exception as exc:  # noqa: BLE001 - the thread reports its failure
+                outcome.append(exc)
+
+        worker = threading.Thread(target=run)
+        worker.start()
+        try:
+            time.sleep(2)
+            locker.execute("COMMIT")
+        finally:
+            locker.close()
+        worker.join(timeout=40)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(outcome), 1)
+        self.assertEqual(
+            outcome[0],
+            (0, {"ok": True, "expired": 1, "kept": 0, "oldest_kept_days": 0.0, "dry_run": False}),
+        )
+        self.assertEqual(holds.get(old["id"])["status"], "expired")

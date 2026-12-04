@@ -18,11 +18,13 @@
             are refused since 2026-11-22, so this counts the old rows
   rescreen  -> the re-screen's counts: the holds a judge outage made, asked
             about again (rescreen.py; the pinned guard-rescreen job)
-  expire --category C --direction D --older-than-days N [--dry-run]
+  expire --category links --direction outbound --older-than-days N [--dry-run]
             -> {"expired", "kept", "oldest_kept_days", "dry_run"}: the pending
-            holds in category C going direction D older than N days, closed as
+            outbound link holds older than N days (3..365), closed as
             `expired` (never posted, kept in the store with their reason, for
-            audit); `--dry-run` counts without closing any (issue #924)
+            audit); `--dry-run` counts without closing any (issue #924). A bad
+            argument is refused (exit 2); a store that stays locked is exit 3,
+            with nothing changed
   truth     stdin {"text", "facts"} -> {"truthful", "unsupported", "reason", "judged", "path"}:
             whether every hard claim in the text (money and the token; news
             said as fact about a real person or company) is supported by
@@ -358,9 +360,24 @@ def rescreen_run(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
 
 
 def expire_run(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
-    """The stale-hold expiry (issue #924): pending holds in one category and
-    direction older than N days, closed as `expired`, never posted."""
-    return holds.expire_stale(args.category, args.direction, args.older_than_days, dry_run=args.dry_run)
+    """The stale-hold expiry (issue #924): pending outbound link holds older
+    than N days, closed as `expired`, never posted. Only `links` and
+    `outbound` are accepted, and N must be 3..365: a bad argument is refused
+    (exit 2), never an error, so a typo cannot wipe fresh holds. A store
+    that stays locked fails as `hand.StoreError` (exit 3), with nothing
+    changed. The flags are checked here, not by argparse, so every bad
+    argument reaches this refusal instead of argparse's exit 1."""
+    if args.category != "links":
+        raise hand.Refused(f"expire only closes links holds, not {args.category!r}", rule="expire")
+    if args.direction != "outbound":
+        raise hand.Refused(f"expire only closes outbound holds, not {args.direction!r}", rule="expire")
+    try:
+        days = int(args.older_than_days)
+    except (TypeError, ValueError):
+        raise hand.Refused(f"--older-than-days must be a whole number, not {args.older_than_days!r}", rule="expire")
+    if not 3 <= days <= 365:
+        raise hand.Refused("--older-than-days must be 3..365", rule="expire")
+    return holds.expire_stale(args.category, args.direction, days, dry_run=args.dry_run)
 
 
 def reviews_list(args: argparse.Namespace, body: Any) -> Mapping[str, Any]:
@@ -436,9 +453,10 @@ def parser() -> argparse.ArgumentParser:
     verbs.add_parser("rescreen").set_defaults(handler=rescreen_run)
 
     expire_p = verbs.add_parser("expire")
-    expire_p.add_argument("--category", required=True, help="the hold category to expire, e.g. links")
-    expire_p.add_argument("--direction", required=True, choices=holds.DIRECTIONS)
-    expire_p.add_argument("--older-than-days", type=_days, required=True)
+    expire_p.add_argument("--category", help="the hold category to expire: only links")
+    expire_p.add_argument("--direction", help="the hold direction to expire: only outbound")
+    expire_p.add_argument("--older-than-days", metavar="N",
+                          help="expire holds older than N days (3..365)")
     expire_p.add_argument("--dry-run", action="store_true", help="count without closing any hold")
     expire_p.set_defaults(handler=expire_run)
 

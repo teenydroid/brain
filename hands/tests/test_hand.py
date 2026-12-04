@@ -263,6 +263,12 @@ class RunContractTest(Scratch):
         code, out = self.run_hand("def go(a, body): raise hand.Refused('gap', next_at=5)", "go")
         self.assertEqual((code, out), (2, {"ok": False, "refused": "gap", "next_at": 5}))
 
+    def test_a_store_error_is_exit_3(self):
+        # A store that could not be opened or written (issue #924's exit 3)
+        # is neither a refusal nor a plain error.
+        code, out = self.run_hand("def go(a, body): raise hand.StoreError('the store stayed locked')", "go")
+        self.assertEqual((code, out), (3, {"ok": False, "error": "the store stayed locked"}))
+
     def test_an_error_is_exit_1_and_one_json_line(self):
         code, out = self.run_hand("def go(a, body): raise ValueError('bad')", "go")
         self.assertEqual(code, 1)

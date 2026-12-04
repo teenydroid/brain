@@ -4,6 +4,7 @@ operator's decision on a hold does."""
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from unittest import mock
@@ -589,3 +590,99 @@ class ExpireStaleTest(support.Scratch):
             holds.expire_stale("links", "outbound", 0)
         with self.assertRaises(hand.HandError):
             holds.expire_stale("", "outbound", 7)
+        # Only stale outbound link holds may be expired (review on #926):
+        # any other category or direction is a hold only a person may decide.
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("rejection", "outbound", 7)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("self-harm", "outbound", 7)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("links", "inbound", 7)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("links", "narrative", 7)
+        # The minimum age is 3 days (issue #924): a typo must not wipe
+        # fresh holds, and neither may an age past the 365-day cap.
+        for days in (1, 2, 366):
+            with self.assertRaises(hand.HandError, msg=f"days={days}"):
+                holds.expire_stale("links", "outbound", days)
+
+    def test_three_days_is_the_youngest_age_it_accepts(self):
+        old = gh_link_hold_at(4)
+        out = holds.expire_stale("links", "outbound", 3)
+        self.assertEqual(out, {"expired": 1, "kept": 0, "oldest_kept_days": 0.0, "dry_run": False})
+        self.assertEqual(holds.get(old["id"])["status"], "expired")
+
+    def test_a_hold_with_no_at_stamp_stays_pending_and_counts_as_kept(self):
+        # Issue #924: a hold with no `at` stamp stays pending and counts as
+        # kept. `at < ?` and `at >= ?` are both false for an empty stamp, so
+        # it must be named on both sides, or it is neither expired nor counted.
+        old = gh_link_hold_at(8)
+        unstamped = gh_link_hold_at(30)
+        conn = hand.db()
+        conn.execute("UPDATE guard_holds SET at = '' WHERE id = ?", (unstamped["id"],))
+        conn.close()
+        out = holds.expire_stale("links", "outbound", 7)
+        self.assertEqual(out, {"expired": 1, "kept": 1, "oldest_kept_days": 0.0, "dry_run": False})
+        self.assertEqual(holds.get(old["id"])["status"], "expired")
+        self.assertEqual(holds.get(unstamped["id"])["status"], "pending")
+
+    def test_a_locked_store_retries_then_reports_it_locked(self):
+        # Issue #924: the store locked by a judge call is retried for up to
+        # 30 s, then the run fails with nothing changed.
+        old = gh_link_hold_at(8)
+        locker = hand.db()
+        locker.execute("BEGIN IMMEDIATE")
+        self.addCleanup(locker.close)
+        started = time.monotonic()
+        with self.assertRaises(hand.StoreError):
+            holds.expire_stale("links", "outbound", 7, retry_seconds=2)
+        self.assertGreaterEqual(time.monotonic() - started, 1.0)
+        self.assertEqual(holds.get(old["id"])["status"], "pending")
+        self.assertEqual(holds.list_holds(status="expired"), [])
+
+    def test_an_interrupted_run_changes_nothing(self):
+        # Issue #924: one transaction, all or none. A trigger stands in for
+        # the run dying mid-write: the write fails, and the whole run rolls
+        # back, so no hold is half-expired.
+        first = gh_link_hold_at(8)
+        second = gh_link_hold_at(9)
+        conn = hand.db()
+        conn.execute(
+            "CREATE TRIGGER expire_interrupt BEFORE UPDATE ON guard_holds"
+            " WHEN NEW.status = 'expired' BEGIN SELECT RAISE(ABORT, 'interrupted'); END"
+        )
+        conn.close()
+        with self.assertRaises(sqlite3.IntegrityError):
+            holds.expire_stale("links", "outbound", 7)
+        self.assertEqual(holds.get(first["id"])["status"], "pending")
+        self.assertEqual(holds.get(second["id"])["status"], "pending")
+        self.assertEqual(holds.list_holds(status="expired"), [])
+
+    def test_an_approval_in_the_same_second_wins(self):
+        # Issue #924: a person approves a hold in the same second it expires,
+        # and the approval wins. The expiry waits on the store while the
+        # person decides, then runs and finds the hold already decided.
+        old = gh_link_hold_at(8)
+        locker = hand.db()
+        locker.execute("BEGIN IMMEDIATE")
+        self.addCleanup(locker.close)
+        done: list = []
+
+        def expire():
+            try:
+                done.append(holds.expire_stale("links", "outbound", 7))
+            except Exception as exc:  # noqa: BLE001 - the thread reports its failure
+                done.append(exc)
+
+        worker = threading.Thread(target=expire)
+        worker.start()
+        locker.execute(
+            "UPDATE guard_holds SET status = 'approved', decided_at = ? WHERE id = ? AND status = 'pending'",
+            (holds.iso(hand.now()), old["id"]),
+        )
+        locker.execute("COMMIT")
+        worker.join(timeout=35)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(done), 1)
+        self.assertEqual(done[0], {"expired": 0, "kept": 0, "oldest_kept_days": 0.0, "dry_run": False})
+        self.assertEqual(holds.get(old["id"])["status"], "approved")
