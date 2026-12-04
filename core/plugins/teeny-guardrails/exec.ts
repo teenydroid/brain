@@ -8,7 +8,7 @@
 // A path to anything else, however spelled, is refused: the program is never
 // looked up on PATH unless its name is on the list.
 import { readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, normalize, resolve } from "node:path";
+import { basename, dirname, join, normalize, resolve, sep } from "node:path";
 import { checkPath, expandHome, realish, type PathRules } from "./paths.js";
 import { parseCommand, shellQuote, type Segment, type Word } from "./shell.js";
 import type { AgentPolicy, GuardrailsPolicy, NativePolicy } from "./policy.js";
@@ -155,6 +155,93 @@ function checkArgPaths(
   return undefined;
 }
 
+/** grep's short options whose value is the rest of the word or the next word, and which of them name a file. */
+const GREP_VALUE_SHORT = "efABCmdD";
+const GREP_VALUE_LONG = ["--regexp", "--file", "--after-context", "--before-context", "--context", "--max-count", "--include",
+  "--exclude", "--exclude-dir", "--exclude-from", "--directories", "--devices", "--label", "--binary-files"];
+// --color and --colour take their value only after "=": `grep --color x f` searches f for x. A word wrongly taken for
+// an option's value is a file the path check never sees, so this list holds only what grep reads that way.
+const GREP_FILE_LONG = ["--file", "--exclude-from"];
+
+/**
+ * grep's words split the way grep reads them: the search patterns (the first operand, or each -e), and the rest, whose
+ * operands and -f files are paths. Judged as a path, a pattern was refused for what it is not: `grep -n "" f` (every
+ * line, numbered) was "the path is missing", and the babysitter sent it again until it was stopped as a loop
+ * (2026-12-04, 06:51). `git grep` reads its words the same way.
+ */
+export function splitGrep(args: Word[]): { patterns: Word[]; rest: Word[] } {
+  const patterns: Word[] = [];
+  const rest: Word[] = [];
+  let named = false; // -e or -f gave the pattern, so no operand is one
+  const operands: Word[] = [];
+  let ended = false;
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i] as Word;
+    const t = w.text;
+    if (ended || !t.startsWith("-") || t === "-") {
+      operands.push(w);
+      continue;
+    }
+    if (t === "--") {
+      ended = true;
+      rest.push(w);
+      continue;
+    }
+    if (t.startsWith("--")) {
+      const [name] = t.split("=") as [string];
+      const takes = GREP_VALUE_LONG.includes(name);
+      const inline = t.includes("=");
+      const value = takes && !inline ? (args[i + 1] as Word | undefined) : undefined;
+      if (value) i++;
+      if (name === "--regexp") {
+        named = true;
+        if (value) patterns.push(value);
+        // --regexp=PAT: the pattern rides in the option word, and is judged like any other.
+        else if (inline) patterns.push({ ...w, text: t.slice(name.length + 1) });
+        continue;
+      }
+      if (GREP_FILE_LONG.includes(name)) {
+        if (name === "--file") named = true;
+        rest.push(w);
+        if (value) rest.push(value);
+        continue;
+      }
+      if (!value || !inline) rest.push(w); // --context 3: the option alone; 3 is no path
+      continue;
+    }
+    // A cluster: -rn, -rne PAT, -ePAT, -A3.
+    rest.push(w);
+    for (let c = 1; c < t.length; c++) {
+      const ch = t[c] as string;
+      if (!GREP_VALUE_SHORT.includes(ch)) continue;
+      const glued = t.slice(c + 1);
+      const value = glued ? undefined : (args[i + 1] as Word | undefined);
+      if (value) i++;
+      if (ch === "e") {
+        named = true;
+        if (value) patterns.push(value);
+        else if (glued) patterns.push({ ...w, text: glued }); // -ePAT
+      } else if (ch === "f") {
+        named = true;
+        if (value) rest.push(value);
+        else if (glued) rest.push({ ...w, text: glued });
+      }
+      break;
+    }
+  }
+  if (!named && operands.length > 0) patterns.push(operands.shift() as Word);
+  return { patterns, rest: [...rest, ...operands] };
+}
+
+/** Why a grep pattern may not be passed as written: the shell would change it after it was judged. */
+function judgePatterns(program: string, patterns: Word[]): string | undefined {
+  for (const w of patterns) {
+    if (w.text.includes("\u0001")) return `${program}: "$(cat ...)" is only for the arguments of a hand or the broker, where it is data`;
+    if (w.glob) return `${program}: quote the pattern ${w.text}: an unquoted * ? [ is expanded by the shell after it was judged`;
+  }
+  return undefined;
+}
+
 /** git subcommands an agent may run. Everything else (config, submodule, bisect, daemon, worktree, hook ...) is refused by default. */
 const GIT_SUBCOMMANDS = new Set([
   "status", "log", "diff", "show", "add", "commit", "branch", "checkout", "switch", "restore", "clone", "fetch", "pull", "push", "init",
@@ -173,21 +260,67 @@ const GIT_DENIED_OPTS = [
 /** Exact options that merely start like a denied one (`--text` is diff's own, `--textconv` is the denied one). */
 const GIT_ABBREV_OK = ["--text"];
 
+/** Subcommands that need no repository around them: they make one, or touch none. */
+const GIT_NO_REPO = new Set(["clone", "init", "version", "help", "ls-remote"]);
+
+/**
+ * The folder whose `.git` git would use when run in `dir`: git walks up from where it runs to the first `.git` it
+ * finds, folder or file. A folder with no `.git` of its own is not outside git: it is inside whatever repository
+ * holds it. The babysitter's repo-<job> (its git dir is outside the jail, on purpose) sits in the live checkout, so
+ * `git -C repo-<job> checkout x` switched the running production checkout to that branch (2026-12-04, 05:24).
+ */
+export function repositoryOf(dir: string): string[] | undefined {
+  let at: string;
+  try {
+    at = realish(dir);
+  } catch {
+    at = resolve(dir);
+  }
+  for (;;) {
+    const dotGit = join(at, ".git");
+    let isFile = false;
+    try {
+      isFile = statSync(dotGit).isFile();
+    } catch {
+      // none here: one folder up
+      const up = dirname(at);
+      if (up === at) return undefined;
+      at = up;
+      continue;
+    }
+    if (!isFile) return [at];
+    // A worktree's or a submodule's `.git` file names the git dir that git really writes: the folder holding it counts too.
+    let named = "";
+    try {
+      named = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1] ?? "";
+    } catch {
+      named = "";
+    }
+    if (!named) return [at];
+    const gitDir = resolve(at, named);
+    const parts = gitDir.split(sep);
+    const inGit = parts.indexOf(".git");
+    return [at, inGit > 0 ? parts.slice(0, inGit).join(sep) || sep : dirname(gitDir)];
+  }
+}
+
 /**
  * Reads git's own global options the way git does (so `-C dir` cannot hide the subcommand), allows only
  * `-C dir` and the harmless switches, then judges the subcommand and its options.
  */
 function judgeGit(rules: PathRules, args: Word[], cwd: string): string | undefined {
   let i = 0;
-  let dir = cwd;
+  // git applies each -C from where the last one left it (`-C a -C b` runs in a/b), so they are followed the same way:
+  // judging only the last one, from cwd, would pass `-C mine/../repo-a1 -C mine` as the agent's own repository `mine`.
+  let dir = resolve(cwd);
   for (; i < args.length; i++) {
     const a = (args[i] as Word).text;
     if (a === "-C") {
       const d = args[i + 1];
       if (!d) return "git -C needs a folder";
-      const w = checkArgPaths(rules, [d], "write", "git -C");
+      const w = checkArgPaths({ ...rules, workspace: dir }, [d], "write", "git -C");
       if (w) return w;
-      dir = d.text;
+      dir = resolve(dir, d.text);
       i++;
       continue;
     }
@@ -199,6 +332,15 @@ function judgeGit(rules: PathRules, args: Word[], cwd: string): string | undefin
   if (!sub) return "git needs a subcommand";
   if (!GIT_SUBCOMMANDS.has(sub)) return `git ${sub} is not on the list of git subcommands this agent may run`;
   const rest = args.slice(i + 1);
+  if (!GIT_NO_REPO.has(sub)) {
+    // Every other subcommand works on the repository around the folder, reading or writing its .git: only one this
+    // agent may write, never one that merely holds its folder (the live checkout, for a folder with no .git of its own).
+    const where = dir;
+    const top = repositoryOf(where)?.find((folder) => checkPath(rules, folder, "write"));
+    if (top) {
+      return `git ${sub} in ${where} would work on the repository at ${top}, which this agent may not change: ${where} has no .git of its own. Run git only in a repository of yours`;
+    }
+  }
   for (const w of rest) {
     const t = w.text;
     if (/^[A-Za-z0-9+.-]+::/.test(t) || /^ext:/i.test(t) || /^fd:/i.test(t)) return "git remote helpers (ext::, fd::, x::y) run programs";
@@ -224,8 +366,13 @@ function judgeGit(rules: PathRules, args: Word[], cwd: string): string | undefin
     if (/^-O/.test(t) || name === "-x" || name === "-o" || name === "--exec") return `git ${sub} ${name} can run a program or write where it is told`;
     if (name === "-u" && ["clone", "ls-remote", "fetch", "pull"].includes(sub)) return `git ${sub} -u runs a program (upload-pack)`;
   }
-  // After -C, relative paths start in that folder.
-  return checkArgPaths({ ...rules, workspace: resolve(cwd, dir) }, rest, GIT_WRITES.has(sub) ? "write" : "read", `git ${sub}`);
+  // After -C, relative paths start in that folder. git grep's pattern is a pattern, not a path.
+  const grep = sub === "grep" ? splitGrep(rest) : undefined;
+  if (grep) {
+    const bad = judgePatterns("git grep", grep.patterns);
+    if (bad) return bad;
+  }
+  return checkArgPaths({ ...rules, workspace: dir }, grep ? grep.rest : rest, GIT_WRITES.has(sub) ? "write" : "read", `git ${sub}`);
 }
 
 /** npm, pnpm and yarn subcommands that run a program named on the command line (or fetch one and run it). */
@@ -375,6 +522,12 @@ function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment
       paths.push(a);
     }
     const why = checkArgPaths(rules, paths, "read", name);
+    if (why) return { reason: why };
+    return { rewrites };
+  }
+  if (name === "grep") {
+    const { patterns, rest } = splitGrep(args);
+    const why = judgePatterns(name, patterns) ?? checkArgPaths(rules, rest, "read", name);
     if (why) return { reason: why };
     return { rewrites };
   }

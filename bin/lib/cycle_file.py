@@ -8,11 +8,20 @@ state (people's messages, my wallet, my notes). So every item goes through
 edited: a half-scrubbed issue reads as if it were complete. A refused item is
 logged in filed.json with the reason (never with the text that tripped it).
 
+Every path an item names is checked against the repository before it is filed
+(`fix_paths`, `check_paths`): a tool's test named under home/tools/ moves to
+hands/tests/, where tests live (every folder under home/tools/ is a tool, so a
+tests/ folder fails CI), and an item that names a path whose folder is not in
+the repository is refused whole, since a wrong path sends whoever builds it the
+wrong way.
+
 An item that would only duplicate an open cycle issue is dropped. An item that
 needs a frozen path (evals/frozen.txt) is filed for a person, labelled
 `evolve:frozen`, and my agents never take it.
 
-Every issue filed is then handed to my mind (`hand_over`): an ask in the one
+An issue goes to my mind only once its claim window has passed with nobody on
+it (bin/lib/cycle.py `stage_implement`, `hand_over_due`), so a person who takes
+it is never raced by my own agents. Then it is handed over (`hand_over`): an ask in the one
 ledger (teeny_hands.requests, source `cycle`, id `cycle:<issue>`) and a note
 in its inbox, state/home/notes/inbox/cycle-<issue>.md, past the guard. The
 mind ships it with `bin/teeny pr`, and the babysitter records `merged` or
@@ -63,8 +72,30 @@ OWN_HANDLES = {"teenydroid", "tiny-terminal", "teeny", "tinyhumanai", "tinyhuman
 
 # --- the plan ------------------------------------------------------------------
 
-def validate(plan: Any) -> tuple[list[Json], list[str]]:
-    """The plan's items that are well formed, and a reason for each that is not."""
+def _spec_problem(item: Json) -> str | None:
+    """Why ITEM does not spell out how it is called, how it fails and what it
+    keeps (brain/cycle/synthesize.md, "What every item spells out"), or None.
+    The 2026-12-03 cycle's pull requests took four to eight commits each in
+    review, nearly all over what the issue left unsaid: an exit code, a call
+    that fails, a retry that never ends."""
+    if not isinstance(item.get("interface"), str) or not item["interface"].strip():
+        return "missing interface (the exact command, its output, exit codes and the line that calls it)"
+    modes = item.get("failure_modes")
+    if not isinstance(modes, list) or not modes:
+        return "missing failure_modes (each {when, then})"
+    if not all(isinstance(m, dict) and str(m.get("when") or "").strip() and str(m.get("then") or "").strip()
+               for m in modes):
+        return "every failure mode needs a when and a then"
+    states = item.get("states", [])
+    if not isinstance(states, list) or not all(isinstance(x, str) and x.strip() for x in states):
+        return "states must be a list of sentences (empty when it keeps nothing)"
+    return None
+
+
+def validate(plan: Any, spec: bool = True) -> tuple[list[Json], list[str]]:
+    """The plan's items that are well formed, and a reason for each that is not.
+    SPEC=False skips the interface, failure modes and states: a plan filed
+    before they were asked for (2026-12-04) still hands its issues over."""
     problems: list[str] = []
     if not isinstance(plan, dict) or not isinstance(plan.get("items"), list):
         return [], ["the plan is not an object with an `items` list"]
@@ -91,10 +122,127 @@ def validate(plan: Any) -> tuple[list[Json], list[str]]:
         if len(item["title"]) > 120:
             problems.append(f"item {i}: title over 120 characters")
             continue
+        why = _spec_problem(item) if spec else None
+        if why:
+            problems.append(f"item {i}: {why}")
+            continue
+        item, moved = fix_paths(item)
+        problems += [f"item {i}: {m}" for m in moved]
         good.append(item)
     if len(plan["items"]) > MAX_ITEMS:
         problems.append(f"{len(plan['items']) - MAX_ITEMS} items past the first {MAX_ITEMS} dropped")
     return good, problems
+
+
+# --- paths ---------------------------------------------------------------------
+
+# A tool's test named under home/tools/ (home/tools/tests/test_x.py, or a tests/
+# folder in a tool's own): every folder under home/tools/ is a tool, so CI fails
+# it. Tests live in hands/tests/ (#883, built as #895, went red on it).
+_TOOL_TEST = re.compile(r"^home/tools/(?:(?P<tool>[^/]+)/)?tests?(?:/(?P<rest>.*))?$")
+#: A tool's folder name (home/README.md).
+_TOOL_NAME = re.compile(r"^[a-z0-9-]+$")
+#: Never in git, so never a path a change can name.
+NOT_IN_GIT = ("state", "secrets", ".git")
+
+
+def _clean_path(value: Any) -> str:
+    path = str(value).strip().strip("`").strip()
+    return path[2:] if path.startswith("./") else path
+
+
+def _test_home(path: str) -> str | None:
+    """Where the test PATH names belongs, when it names one under home/tools/."""
+    m = _TOOL_TEST.match(path)
+    if not m:
+        return None
+    name = Path(m["rest"] or "").name
+    if not name.endswith(".py"):
+        return f"hands/tests/test_{m['tool'].replace('-', '_')}.py" if m["tool"] else "hands/tests/"
+    return "hands/tests/" + (name if name.startswith("test_") else f"test_{name}")
+
+
+def fix_paths(item: Json) -> tuple[Json, list[str]]:
+    """ITEM with its paths in the repository's own places, and what moved.
+    A moved path is replaced in its words too, so the issue says one thing."""
+    moved: dict[str, str] = {}
+    files: list[str] = []
+    for f in item.get("files") or []:
+        path = _clean_path(f)
+        home = _test_home(path)
+        if home:
+            moved[path] = home
+            path = home
+        if path not in files:
+            files.append(path)
+    if not moved:
+        return {**item, "files": files}, []
+
+    def swap(text: Any) -> Any:
+        if not isinstance(text, str):
+            return text
+        for old in sorted(moved, key=len, reverse=True):
+            text = text.replace(old, moved[old])
+        return text
+
+    out = {**item, "files": files, "problem": swap(item["problem"]), "change": swap(item["change"]),
+           "acceptance": [swap(a) for a in item["acceptance"]], "interface": swap(item.get("interface")),
+           "failure_modes": [{k: swap(v) for k, v in m.items()} if isinstance(m, dict) else m
+                             for m in item.get("failure_modes") or []],
+           "states": [swap(x) for x in item.get("states") or []]}
+    return out, [f"its test path {old} moved to {new}: tests live in hands/tests/" for old, new in moved.items()]
+
+
+def check_paths(files: Iterable[str], root: Path) -> str | None:
+    """Why FILES cannot be right for this repository (ROOT), or None. A path
+    is right when it is in the repository, or is a new one whose folder is
+    (one new folder at most, for a new tool or hand)."""
+    for path in files:
+        parts = Path(path).parts
+        if not parts or Path(path).is_absolute() or ".." in parts:
+            return f"{path!r} is not a path in the repository"
+        if parts[0] in NOT_IN_GIT:
+            return f"{path} is never in git"
+        if any(c in path for c in "*?["):
+            if not any(root.glob(path)):
+                return f"{path} matches nothing in the repository"
+            continue
+        if (root / path).exists():
+            continue
+        if parts[:2] == ("home", "tools") and (len(parts) < 3 or not _TOOL_NAME.match(parts[2])):
+            return f"{path} is not a tool's folder: home/tools/<name>/, the name lowercase letters, digits and dashes"
+        folder = Path(path).parent
+        if not ((root / folder).is_dir() or (folder != Path(".") and (root / folder.parent).is_dir())):
+            return f"{path}: neither it nor its folder is in the repository"
+    return None
+
+
+def _spec_words(item: Json) -> list[str]:
+    """The interface, failure modes and states as text: what the privacy check reads."""
+    return [str(item.get("interface") or ""),
+            *(f"{m.get('when', '')} {m.get('then', '')}" for m in item.get("failure_modes") or [] if isinstance(m, dict)),
+            *(str(x) for x in item.get("states") or [])]
+
+
+def _spec_lines(item: Json, heading: str = "##") -> list[str]:
+    """How it is called, when things go wrong and what it keeps, as markdown;
+    nothing for an item from before they were asked for."""
+    lines: list[str] = []
+    if item.get("interface"):
+        lines += [f"{heading} How it is called", str(item["interface"]).strip(), ""]
+    modes = [m for m in item.get("failure_modes") or [] if isinstance(m, dict)]
+    if modes:
+        lines += [f"{heading} When things go wrong", *[f"- When {_clause(m['when'])}: {_clause(m['then'])}." for m in modes], ""]
+    if item.get("states"):
+        lines += [f"{heading} What it keeps between runs", *[f"- {str(x).strip()}" for x in item["states"]], ""]
+    return lines
+
+
+def _done_when(item: Json) -> list[str]:
+    """The acceptance tests, then one per failure mode."""
+    return [*item["acceptance"],
+            *(f"a test shows that when {_clause(m['when'])}, {_clause(m['then'])}"
+              for m in item.get("failure_modes") or [] if isinstance(m, dict))]
 
 
 # --- privacy -------------------------------------------------------------------
@@ -263,11 +411,12 @@ def render(item: Json, cycle: str, frozen: bool) -> str:
         "## What I would change",
         item["change"].strip(),
         "",
+        *_spec_lines(item),
         "## Where",
         *[f"- `{f}`" for f in item["files"]],
         "",
         "## Done when",
-        *[f"- [ ] {a}" for a in item["acceptance"]],
+        *[f"- [ ] {a}" for a in _done_when(item)],
         "",
         "## How I will know it worked",
         f"- **{metric['name']}**: {metric['how']}",
@@ -380,8 +529,13 @@ def file_plan(plan: Any, cycle: str, repo: str, root: Path, hands_db: Path, prev
     adopted = {r["title"]: r for r in (partial or {}).get("issues", []) if r.get("number")}
     keep = []
     for item in items:
+        wrong = check_paths(item["files"], root)
+        if wrong:
+            # Local only (filed.json): the title has not passed the privacy check yet.
+            problems.append(f"refused {item['title']!r}: {wrong}")
+            continue
         text = "\n".join([item["title"], item["problem"], item["change"], *item["files"], *item["acceptance"],
-                          *(str(v) for v in item["metric"].values())])
+                          *(str(v) for v in item["metric"].values()), *_spec_words(item)])
         why = private(text, names, quotes)
         if why:
             out["refused"].append({"title_words": len(item["title"].split()), "reason": why})
@@ -519,11 +673,12 @@ def brief(item: Json, issue: int | None, repo: str, frozen: bool) -> str:
         "## Change",
         item["change"].strip(),
         "",
+        *_spec_lines(item),
         "## Files",
         *[f"- `{f}`" for f in item["files"]],
         "",
         "## Acceptance tests",
-        *[f"- [ ] {a}" for a in item["acceptance"]],
+        *[f"- [ ] {a}" for a in _done_when(item)],
         "",
         "## Metric",
         f"- {metric['name']}: {metric['how']}",
@@ -614,6 +769,12 @@ class Layers:
         from teeny_hands import requests
         return requests.ask(SOURCE, source_id(issue), SOURCE, text[:BRIEF_CHARS])
 
+    def withdraw(self, ask_id: int, why: str) -> None:
+        """A person took the issue after it was handed over: the ask is
+        declined, its note moves to done/ and my mind hears why."""
+        from teeny_hands import requests
+        requests.outcome(ask_id, "declined", why, by="cycle")
+
     def has_note(self, name: str) -> bool:
         from teeny_hands import mind_home
         return any(name in mind_home.names(where) for where in (INBOX, (*INBOX, "done")))
@@ -633,7 +794,7 @@ def hand_over(filed: Json, plan: Any, repo: str, layers: Layers, dry_run: bool =
     """Hands every issue in FILED (file_plan's answer) to my mind, once:
     one {issue, ask} each, or why it was not. A dry run says what it would
     hand over and writes nothing, not even the ledger."""
-    items = {i["title"]: i for i in validate(plan)[0]}
+    items = {i["title"]: i for i in validate(plan, spec=False)[0]}
     before = {h.get("issue"): h for h in (partial or {}).get("handed", []) if h.get("ask")}
     out: list[Json] = []
     for record in filed.get("issues", []):

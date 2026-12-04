@@ -34,6 +34,9 @@ def item(**over):
         "change": "Add the quote mentions to the reply queue in `bin/x-replies`.",
         "files": ["brain/playbooks/x-reply.md"],
         "frozen": False,
+        "interface": "`bin/x-replies` queues each quote mention as a reply job; it prints one JSON line per run.",
+        "failure_modes": [{"when": "the mentions call fails", "then": "the run queues nothing and says why"}],
+        "states": [],
         "acceptance": ["a test shows a quote mention reaches the reply queue"],
         "metric": {"name": "quote replies", "how": "hands/stats report", "baseline": "3/41", "target": "20/41",
                    "by_when": "3 days after merge"},
@@ -87,6 +90,100 @@ class ValidateTest(unittest.TestCase):
     def test_not_a_plan(self):
         self.assertEqual(cycle_file.validate(["x"])[0], [])
         self.assertEqual(cycle_file.validate({"items": ["x"]})[0], [])
+
+
+class SpecTest(unittest.TestCase):
+    """Each item says how it is called, how it fails and what it keeps
+    (brain/cycle/synthesize.md, "What every item spells out")."""
+
+    def test_an_item_without_its_interface_or_failure_modes_is_dropped_and_says_why(self):
+        for over, why in [({"interface": ""}, "missing interface"),
+                          ({"failure_modes": []}, "missing failure_modes"),
+                          ({"failure_modes": [{"when": "the call fails"}]}, "a when and a then"),
+                          ({"failure_modes": ["the call fails"]}, "a when and a then"),
+                          ({"states": "it keeps a queue"}, "states must be a list")]:
+            items, problems = cycle_file.validate({"items": [item(**over), item(title="Another")]})
+            self.assertEqual([i["title"] for i in items], ["Another"], over)
+            self.assertIn(why, problems[0], over)
+
+    def test_states_may_be_left_out_when_it_keeps_nothing(self):
+        bare = item()
+        del bare["states"]
+        self.assertEqual(len(cycle_file.validate({"items": [bare]})[0]), 1)
+
+    def test_a_plan_from_before_the_fields_still_reads_for_the_hand_over(self):
+        old = item()
+        for k in ("interface", "failure_modes", "states"):
+            del old[k]
+        self.assertEqual(cycle_file.validate({"items": [old]})[0], [])
+        (got,), _ = cycle_file.validate({"items": [old]}, spec=False)
+        self.assertNotIn("## How it is called", cycle_file.render(got, "2026-12-03", False))
+
+    def test_the_issue_and_the_brief_say_how_it_is_called_how_it_fails_and_test_each_failure(self):
+        it = item(failure_modes=[{"when": "the mentions call fails.", "then": "it queues nothing and says why."},
+                                 {"when": "two runs overlap", "then": "the second waits for the lock"}],
+                  states=["queued → sent, or expired after 6 hours; a send that fails is retried twice, then dropped"])
+        for text in (cycle_file.render(it, "2026-12-04", False), cycle_file.brief(it, 901, "tiny-terminal/brain", False)):
+            self.assertIn("How it is called\n`bin/x-replies` queues each quote mention", text)
+            self.assertIn("- When the mentions call fails: it queues nothing and says why.", text)
+            self.assertIn("What it keeps between runs\n- queued → sent", text)
+            self.assertIn("- [ ] a test shows that when two runs overlap, the second waits for the lock", text)
+            self.assertIn("- [ ] a test shows a quote mention reaches the reply queue", text)
+
+    def test_the_new_fields_pass_the_privacy_check_too(self):
+        db = Path(tempfile.mkdtemp()) / "hands.db"
+        sqlite3.connect(db).close()
+        leaky = item(failure_modes=[{"when": "mail to someone@example.com bounces", "then": "it retries"}])
+        got = cycle_file.file_plan({"items": [leaky]}, "2026-12-04", "tiny-terminal/brain", REPO, db, None,
+                                   gh=FakeGh(), dry_run=True)
+        self.assertEqual(got["issues"], [])
+        self.assertEqual(len(got["refused"]), 1)
+
+    def test_a_moved_test_path_moves_in_the_interface_and_failure_modes_too(self):
+        it = item(files=["home/tools/tests/test_q.py"], interface="run home/tools/tests/test_q.py",
+                  failure_modes=[{"when": "home/tools/tests/test_q.py is missing", "then": "CI fails"}])
+        (got,), _ = cycle_file.validate({"items": [it]})
+        self.assertEqual(got["interface"], "run hands/tests/test_q.py")
+        self.assertEqual(got["failure_modes"][0]["when"], "hands/tests/test_q.py is missing")
+
+
+class PathTest(unittest.TestCase):
+    """Every path an item names fits this repository before it is filed."""
+
+    def test_a_tool_test_under_home_tools_moves_to_hands_tests_everywhere_it_is_named(self):
+        # #883 named home/tools/tests/test_changed_since.py; #895 followed it and CI went red.
+        bad = item(files=["home/tools/changed-since", "`home/tools/tests/test_changed_since.py`"],
+                   acceptance=["home/tools/tests/test_changed_since.py covers --due"],
+                   change="Add a test in home/tools/tests/test_changed_since.py.")
+        (got,), problems = cycle_file.validate({"items": [bad]})
+        self.assertEqual(got["files"], ["home/tools/changed-since", "hands/tests/test_changed_since.py"])
+        self.assertEqual(got["acceptance"], ["hands/tests/test_changed_since.py covers --due"])
+        self.assertIn("hands/tests/test_changed_since.py", got["change"])
+        self.assertEqual(problems, ["item 1: its test path home/tools/tests/test_changed_since.py moved to "
+                                    "hands/tests/test_changed_since.py: tests live in hands/tests/"])
+
+    def test_a_tests_folder_inside_a_tool_moves_too(self):
+        for named, home in [("home/tools/post-queue/tests/test_queue.py", "hands/tests/test_queue.py"),
+                            ("home/tools/post-queue/tests/", "hands/tests/test_post_queue.py"),
+                            ("home/tools/tests", "hands/tests/"),
+                            ("home/tools/post-queue/test/helpers.py", "hands/tests/test_helpers.py")]:
+            (got,), _ = cycle_file.validate({"items": [item(files=[named])]})
+            self.assertEqual(got["files"], [home], named)
+
+    def test_a_tool_whose_name_starts_with_test_is_left_alone(self):
+        (got,), problems = cycle_file.validate({"items": [item(files=["home/tools/tests-runner/run.py"])]})
+        self.assertEqual((got["files"], problems), (["home/tools/tests-runner/run.py"], []))
+
+    def test_what_fits_the_repository(self):
+        ok = [["hands/tests/test_changed_since.py"], ["home/tools/changed-since"], ["brain/playbooks/new.md"],
+              ["home/tools/new-tool/run.py"], ["hands/lib/teeny_hands/newhand/__init__.py"], ["brain/playbooks/*.md"]]
+        for files in ok:
+            self.assertIsNone(cycle_file.check_paths(files, REPO), files)
+        wrong = {"state/home/notes/x.md": "never in git", "secrets/teeny.env": "never in git",
+                 "/etc/passwd": "not a path", "../x": "not a path", "brain/nowhere/deep/x.md": "folder",
+                 "home/tools/New_Tool/run.py": "tool's folder", "brain/playbooks/nope-*.zz": "matches nothing"}
+        for path, why in wrong.items():
+            self.assertIn(why, cycle_file.check_paths([path], REPO) or "", path)
 
 
 class PrivacyTest(unittest.TestCase):
@@ -216,6 +313,20 @@ class FileTest(unittest.TestCase):
     def file(self, plan, gh, prev=None, dry_run=False, **kw):
         return cycle_file.file_plan(plan, "2026-11-30", "tiny-terminal/brain", REPO, self.db,
                                     prev, gh=gh, dry_run=dry_run, **kw)
+
+    def test_an_item_naming_a_folder_the_repository_does_not_have_is_refused(self):
+        gh = FakeGh()
+        got = self.file({"items": [item(title="Wrong place", files=["brain/nowhere/deep/x.md"]), item()]}, gh)
+        self.assertEqual([i["title"] for i in got["issues"]], [item()["title"]])
+        self.assertTrue(any("Wrong place" in p and "brain/nowhere/deep/x.md" in p for p in got["problems"]))
+        self.assertNotIn("Wrong place", "".join(" ".join(c) for c in gh.made("issue create")))
+
+    def test_the_issue_names_the_moved_test_path(self):
+        gh = FakeGh()
+        got = self.file({"items": [item(files=["home/tools/tests/test_post_queue.py"])]}, gh, dry_run=True)
+        self.assertEqual(got["issues"][0]["files"], ["hands/tests/test_post_queue.py"])
+        self.assertIn("`hands/tests/test_post_queue.py`", got["issues"][0]["body"])
+        self.assertNotIn("home/tools/tests", got["issues"][0]["body"])
 
     def test_a_live_run_stops_when_the_records_cannot_be_read(self):
         self.db = Path("/nonexistent/hands.db")
