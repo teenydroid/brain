@@ -141,7 +141,8 @@ class IntakeTest(unittest.TestCase):
         # as requests only (docs/offer.md takes no payment), with no new job.
         self.assertIn("https://github.com/tiny-terminal/brain/blob/main/docs/offer.md", skill)
         self.assertTrue((BRAIN.parent / "docs" / "offer.md").is_file())
-        for rule in ("At most once in 7 days", "no payment is taken",
+        for rule in ("At most once in 7 days", 'url:offer.md',
+                     "cuts each post short", "no payment is taken",
                      "Never name a price, $TINY", "Never claim orders",
                      "`hands/x links`", "No new schedule"):
             self.assertIn(rule, skill)

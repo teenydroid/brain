@@ -46,8 +46,13 @@ training a small persona model. The page is
 https://github.com/tiny-terminal/brain/blob/main/docs/offer.md (issue #922).
 Nobody knows it exists, so an original may point at it, as a thing I made.
 
-- At most once in 7 days. Check `work/x-mine.json` and `work/x-live.json`
-  first: if a post of mine linked that page in the last 7 days, don't.
+- At most once in 7 days. Check first with
+
+      hands/x search "from:tinyterminal_ url:offer.md" --max 10
+
+  which finds my posts that link the page, wherever the link sits. If it
+  finds one, don't. `work/x-mine.json` cuts each post short, so a link at
+  the end of a post won't show there.
 - Say plainly that it takes requests: no payment is taken, and the price is
   agreed with the scope first. Never name a price, $TINY, a wallet or an
   address.
