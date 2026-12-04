@@ -34,6 +34,9 @@ def item(**over):
         "change": "Add the quote mentions to the reply queue in `bin/x-replies`.",
         "files": ["brain/playbooks/x-reply.md"],
         "frozen": False,
+        "interface": "`bin/x-replies` queues each quote mention as a reply job; it prints one JSON line per run.",
+        "failure_modes": [{"when": "the mentions call fails", "then": "the run queues nothing and says why"}],
+        "states": [],
         "acceptance": ["a test shows a quote mention reaches the reply queue"],
         "metric": {"name": "quote replies", "how": "hands/stats report", "baseline": "3/41", "target": "20/41",
                    "by_when": "3 days after merge"},
@@ -87,6 +90,61 @@ class ValidateTest(unittest.TestCase):
     def test_not_a_plan(self):
         self.assertEqual(cycle_file.validate(["x"])[0], [])
         self.assertEqual(cycle_file.validate({"items": ["x"]})[0], [])
+
+
+class SpecTest(unittest.TestCase):
+    """Each item says how it is called, how it fails and what it keeps
+    (brain/cycle/synthesize.md, "What every item spells out")."""
+
+    def test_an_item_without_its_interface_or_failure_modes_is_dropped_and_says_why(self):
+        for over, why in [({"interface": ""}, "missing interface"),
+                          ({"failure_modes": []}, "missing failure_modes"),
+                          ({"failure_modes": [{"when": "the call fails"}]}, "a when and a then"),
+                          ({"failure_modes": ["the call fails"]}, "a when and a then"),
+                          ({"states": "it keeps a queue"}, "states must be a list")]:
+            items, problems = cycle_file.validate({"items": [item(**over), item(title="Another")]})
+            self.assertEqual([i["title"] for i in items], ["Another"], over)
+            self.assertIn(why, problems[0], over)
+
+    def test_states_may_be_left_out_when_it_keeps_nothing(self):
+        bare = item()
+        del bare["states"]
+        self.assertEqual(len(cycle_file.validate({"items": [bare]})[0]), 1)
+
+    def test_a_plan_from_before_the_fields_still_reads_for_the_hand_over(self):
+        old = item()
+        for k in ("interface", "failure_modes", "states"):
+            del old[k]
+        self.assertEqual(cycle_file.validate({"items": [old]})[0], [])
+        (got,), _ = cycle_file.validate({"items": [old]}, spec=False)
+        self.assertNotIn("## How it is called", cycle_file.render(got, "2026-12-03", False))
+
+    def test_the_issue_and_the_brief_say_how_it_is_called_how_it_fails_and_test_each_failure(self):
+        it = item(failure_modes=[{"when": "the mentions call fails.", "then": "it queues nothing and says why."},
+                                 {"when": "two runs overlap", "then": "the second waits for the lock"}],
+                  states=["queued → sent, or expired after 6 hours; a send that fails is retried twice, then dropped"])
+        for text in (cycle_file.render(it, "2026-12-04", False), cycle_file.brief(it, 901, "tiny-terminal/brain", False)):
+            self.assertIn("How it is called\n`bin/x-replies` queues each quote mention", text)
+            self.assertIn("- When the mentions call fails: it queues nothing and says why.", text)
+            self.assertIn("What it keeps between runs\n- queued → sent", text)
+            self.assertIn("- [ ] a test shows that when two runs overlap, the second waits for the lock", text)
+            self.assertIn("- [ ] a test shows a quote mention reaches the reply queue", text)
+
+    def test_the_new_fields_pass_the_privacy_check_too(self):
+        db = Path(tempfile.mkdtemp()) / "hands.db"
+        sqlite3.connect(db).close()
+        leaky = item(failure_modes=[{"when": "mail to someone@example.com bounces", "then": "it retries"}])
+        got = cycle_file.file_plan({"items": [leaky]}, "2026-12-04", "tiny-terminal/brain", REPO, db, None,
+                                   gh=FakeGh(), dry_run=True)
+        self.assertEqual(got["issues"], [])
+        self.assertEqual(len(got["refused"]), 1)
+
+    def test_a_moved_test_path_moves_in_the_interface_and_failure_modes_too(self):
+        it = item(files=["home/tools/tests/test_q.py"], interface="run home/tools/tests/test_q.py",
+                  failure_modes=[{"when": "home/tools/tests/test_q.py is missing", "then": "CI fails"}])
+        (got,), _ = cycle_file.validate({"items": [it]})
+        self.assertEqual(got["interface"], "run hands/tests/test_q.py")
+        self.assertEqual(got["failure_modes"][0]["when"], "hands/tests/test_q.py is missing")
 
 
 class PathTest(unittest.TestCase):
