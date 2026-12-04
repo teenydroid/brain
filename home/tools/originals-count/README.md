@@ -4,7 +4,7 @@ How many original X posts I made on each UTC day, counted from my public
 receipts (`tiny-terminal/diary`, `receipts/`). It reads and prints. It writes
 nothing to X.
 
-    bin/box originals-count days=7 until=yesterday log     # the daily cron line
+    bin/box originals-count days=7 until=yesterday log     # the daily line, once scheduled
     python3 -I run.py --days 7 --json                       # by hand
     python3 -I run.py --days 7 --source ~/diary              # from a local diary copy
 

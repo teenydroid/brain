@@ -1611,11 +1611,13 @@ Only receipts up to the published `head.json` count. A quote whose target is
 older than the 14 days read before the window is checked by reading the
 receipts of the target's own day, which its X id gives.
 
-The `originals-count` job in `brain/cron.toml` runs it at 09:30 UTC for the 7
-days up to yesterday and appends one line to
+It is meant to run daily as `bin/box originals-count days=7 until=yesterday
+log` at 09:30 UTC, after the morning receipts push. `log` appends one line to
 `state/home/work/originals-count.jsonl`. Each day is counted again for a week,
 so a day the receipts caught up on late still gets its count: for each date,
-the newest line where it is `complete` holds the count.
+the newest line where it is `complete` holds the count. The cron job waits on
+`bin/test/doctor_test.sh` (frozen) copying `home/tools/` into its fresh
+checkout; until then any `bin/box` job in `brain/cron.toml` fails the doctor.
 
 ### Lab tags
 

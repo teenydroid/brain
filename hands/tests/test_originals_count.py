@@ -10,7 +10,6 @@ import json
 import os
 import stat
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
@@ -270,15 +269,6 @@ class LogTest(Base):
         lines = (home / "work" / "originals-count.jsonl").read_text().splitlines()
         self.assertEqual([json.loads(l)["source_ok"] for l in lines], [True, False])
         self.assertEqual(json.loads(lines[0])["days"][0]["originals"], 1)
-
-
-class CronTest(unittest.TestCase):
-    def test_cron_job_runs_the_tool_after_the_morning_receipts(self):
-        jobs = tomllib.loads((REPO / "brain" / "cron.toml").read_text())["jobs"]
-        job = jobs["originals-count"]
-        self.assertEqual(job["command"], "bin/box originals-count days=7 until=yesterday log")
-        self.assertEqual(job.get("tz"), "UTC")
-        self.assertEqual(job["schedule"], "30 9 * * *")
 
 
 if __name__ == "__main__":
