@@ -17,7 +17,11 @@ guard and before DRY_RUN; nothing else in the hand posts.
   stops replying), every reply path counted (`check_reply_cap`, rule
   `reply_cap`). On 2026-11-29 a two-week backlog of mentions went out at
   129 replies before 10:00Z, against 17-50 a day the week before, and that
-  many replies reads as a bot.
+  many replies reads as a bot. The last `X_REPLY_RESERVE` of those slots
+  (20 by default) are for people already talking to the account: a cold
+  mention in somebody else's thread is refused at cap minus reserve
+  (`cold_reply_share`), without reducing the total cap for a conversation
+  with the account.
 - The quote lane (`check_gap` and `check_daily_cap` with kind `quote`): a
   quote of a post goes out at least `QUOTE_MIN_GAP_HOURS` (3) after the
   previous quote, less the same tolerance, at least
@@ -105,6 +109,10 @@ DEFAULT_POST_MIN_GAP_HOURS = 5.0
 #: after the newest original post (QUOTE_AFTER_POST_MINUTES).
 DEFAULT_QUOTES_MAX_PER_DAY = 2
 DEFAULT_REPLIES_MAX_PER_DAY = 50
+#: Slots at the end of the reply cap kept for conversations with the account.
+#: A cold mention in somebody else's thread cannot spend them (#880): 20 of
+#: the default 50 leaves cold traffic at most 60% of the daily cap.
+DEFAULT_REPLY_RESERVE = 20
 DEFAULT_QUOTE_MIN_GAP_HOURS = 3.0
 DEFAULT_QUOTE_AFTER_POST_MINUTES = 45.0
 #: The ledger kinds of each lane: a thread's head is kind `post`; its
@@ -526,9 +534,88 @@ def reply_cap() -> int:
     return int(number_setting("X_REPLIES_MAX_PER_DAY", DEFAULT_REPLIES_MAX_PER_DAY, 0, 1000))
 
 
-def check_reply_cap(conn: sqlite3.Connection) -> None:
-    """Refuses a reply once today's (UTC) are at `reply_cap()`. Run under the
-    replying lock with the pacing, before DRY_RUN, like every rule."""
+def reply_reserve() -> int:
+    """How many of today's reply slots a cold reply cannot spend.
+
+    `X_REPLY_RESERVE`, default 20, clamped to the total cap. 0 turns the
+    reserve off. This is a ceiling on cold replies, not a second reply cap:
+    people already talking to the account can still use all `reply_cap()`.
+    """
+    return min(reply_cap(), int(number_setting("X_REPLY_RESERVE", DEFAULT_REPLY_RESERVE, 0, reply_cap())))
+
+
+def answered_author(conn: sqlite3.Connection, target: Mapping[str, Any]) -> bool:
+    """Whether this author answered a stored post of ours before TARGET.
+
+    Merely mentioning the account before does not make an author warm. The
+    receipt is the parent id in their stored post naming one of our posts in
+    the reply ledger. A missing mention ledger is not evidence that they
+    never answered, so that case fails open.
+    """
+    if not _has_table(conn, "x_mentions"):
+        return True
+    author_id = str(target.get("authorId") or "")
+    username = str(target.get("authorUsername") or "").lower()
+    if not author_id and not username:
+        return False
+    rows = conn.execute(
+        "SELECT post FROM x_mentions WHERE id != ? AND ((? != '' AND author_id = ?)"
+        " OR (? != '' AND lower(author_username) = ?))",
+        (str(target.get("id") or ""), author_id, author_id, username, username),
+    ).fetchall()
+    parents = set()
+    for row in rows:
+        try:
+            post = json.loads(row["post"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        parent = str(post.get("inReplyToId") or "") if isinstance(post, Mapping) else ""
+        if parent:
+            parents.add(parent)
+    if not parents:
+        return False
+    marks = ",".join("?" * len(parents))
+    return conn.execute(
+        f"SELECT 1 FROM x_posts WHERE id IN ({marks}) LIMIT 1", tuple(parents),
+    ).fetchone() is not None
+
+
+def cold_reply(conn: sqlite3.Connection, target: Mapping[str, Any], account: Mapping[str, Any]) -> bool:
+    """Whether TARGET is a cold reply in somebody else's thread.
+
+    A direct mention, a reply to one of my posts, or a post in a thread
+    rooted at one of mine is a conversation with the account, not cold
+    traffic. So is an author who answered one of my posts before. Only the
+    remaining case spends the unreserved part of the daily cap. This deliberately
+    uses the target X returned, not a model-supplied classification.
+    """
+    post_id = str(target.get("id") or "")
+    me = str(account.get("id") or "")
+    if me and str(target.get("inReplyToUserId") or "") == me:
+        return False
+    parent = str(target.get("inReplyToId") or "")
+    if not parent:
+        # A post that answers nothing is a direct mention, even when this is
+        # the author's first stored mention and the ledger has no history.
+        return False
+    if answered_author(conn, target):
+        return False
+    root = str(target.get("conversationId") or "")
+    if parent and conn.execute(
+            "SELECT 1 FROM x_posts WHERE id = ? AND kind IN ('post', 'reply', 'quote', 'thread')", (parent,)).fetchone():
+        return False
+    if root and root != post_id and conn.execute(
+            "SELECT 1 FROM x_posts WHERE id = ? AND kind IN ('post', 'quote', 'thread')", (root,)).fetchone():
+        return False
+    return True
+
+
+def check_reply_cap(conn: sqlite3.Connection, *, cold: bool = False) -> None:
+    """Refuses a reply once today's (UTC) are at `reply_cap()`, or a cold
+    reply once the unreserved share is spent. Run under the replying lock
+    with the pacing, before DRY_RUN, like every rule. `cold` is false for a
+    thread continuation and for a conversation with the account; the total
+    cap still applies in both cases."""
     cap, sent = reply_cap(), replies_today(conn)
     if sent >= cap:
         raise hand.Refused(
@@ -537,6 +624,19 @@ def check_reply_cap(conn: sqlite3.Connection) -> None:
             rule="reply_cap",
             sent_today=sent,
             cap=cap,
+        )
+    reserve = reply_reserve()
+    cold_cap = cap - reserve
+    if cold and sent >= cold_cap:
+        raise hand.Refused(
+            f"{sent} replies went out today (UTC), reaching the cold-reply share of {cold_cap}. The last {reserve} "
+            "slots are reserved for people already talking to the account. Nothing was published; a direct mention, "
+            "a reply in my thread, or an author with an earlier conversation can still use them.",
+            rule="cold_reply_share",
+            sent_today=sent,
+            cap=cold_cap,
+            reply_cap=cap,
+            reserve=reserve,
         )
 
 

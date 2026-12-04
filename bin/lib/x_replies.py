@@ -245,12 +245,31 @@ def _int_setting(pair: tuple[str, int]) -> int:
     return int(raw) if raw.isdigit() else default
 
 
-def _post_field(post: Any, key: str) -> str | None:
-    """One field of a mention's stored post (its JSON), as a string."""
+def _account() -> Json:
+    """The account identity the X hand already caches for its replies.
+
+    An unavailable identity must not turn a stranger's thread into one of
+    ours: no id is a conservative unknown, never a fixture account id.
+    """
     try:
-        got = json.loads(post) if isinstance(post, str) else post
+        from teeny_hands.x import cache
+        return cache.reads().identity()
+    except Exception as exc:  # noqa: BLE001 - the hand remains the final check
+        print(f"x-replies: account identity unavailable: {type(exc).__name__}", file=sys.stderr)
+        return {}
+
+
+def _post(post: Any) -> Any:
+    """A mention's stored post as its decoded JSON, or None when unreadable."""
+    try:
+        return json.loads(post) if isinstance(post, str) else post
     except ValueError:
         return None
+
+
+def _post_field(post: Any, key: str) -> str | None:
+    """One field of a mention's stored post (its JSON), as a string."""
+    got = _post(post)
     value = got.get(key) if isinstance(got, dict) else None
     return str(value) if value else None
 
@@ -375,7 +394,9 @@ def waiting(limit: int = PER_RUN, skipped: list[Json] | None = None) -> list[Jso
     """The mentions to answer this run: offered, unanswered, replyable, under
     a day old, from an author not yet answered PER_AUTHOR_PER_DAY times today,
     the ones most worth an answer first (reply_pass.worth), one per
-    conversation. None once today's replies are at the hand's cap.
+    conversation. None once today's replies are at the hand's cap. Once the
+    cold share is full, cold mentions stay offered and only warm ones are
+    returned, so a cold refusal never blocks a direct question behind it.
 
     A mention in someone else's thread that `skip_reason` turns down is marked
     skipped with that reason before any turn is drafted, and added to SKIPPED
@@ -394,11 +415,19 @@ def waiting(limit: int = PER_RUN, skipped: list[Json] | None = None) -> list[Jso
     expire_stale(conn)
     try:
         posting_rules.ensure_schema(conn)
-        if posting_rules.replies_today(conn) >= posting_rules.reply_cap():
+        sent = posting_rules.replies_today(conn)
+        if sent >= posting_rules.reply_cap():
             return []
+        # A cold refusal must not end the run: a later warm mention can still
+        # use the reserve. Skip only mentions classified cold from the same
+        # ledgers the hand uses; a direct question, an own-thread reply, or
+        # an author with an earlier answer keeps its turn.
+        cold_share_full = sent >= posting_rules.reply_cap() - posting_rules.reply_reserve()
+        account = _account() if cold_share_full else {}
         by_author = replied_by_author(conn)
     except Exception:  # noqa: BLE001 - the hand refuses at the cap anyway
         by_author = {}
+        cold_share_full = False
     offered = [m for m in reply_pass._offered(conn)
                if by_author.get(str(m.get("author_username") or "").lower(), 0) < PER_AUTHOR_PER_DAY]
     ids = [m["id"] for m in offered]
@@ -415,6 +444,9 @@ def waiting(limit: int = PER_RUN, skipped: list[Json] | None = None) -> list[Jso
         who = str(m.get("author_username") or "").lower()
         if conv in seen or (who and by_author.get(who, 0) + taken.get(who, 0) >= PER_AUTHOR_PER_DAY):
             continue
+        if cold_share_full and account.get("id") and row is not None and posting_rules.cold_reply(
+                conn, _post(row["post"]), account):
+            continue  # left offered for tomorrow; do not spend a turn on a refusal
         parent = _post_field(row["post"], "inReplyToId") if row else None
         theirs = False
         try:
@@ -529,10 +561,11 @@ def answer(mention: Mapping[str, Any], turn=ask, send=None) -> Json:
             _hold(mid, got["reply"], paused=True)
             out.update(outcome="x_paused", why=reason)
             return out
-        if code == 2 and sent.get("rule") == "reply_cap":
-            # Today's replies are done. The mention is not refused: it stays
-            # offered, and ages out if tomorrow is too late for it.
-            out.update(outcome="capped", why=reason)
+        if code == 2 and sent.get("rule") in ("reply_cap", "cold_reply_share"):
+            # Neither is a content refusal: leave the mention offered. The
+            # runner distinguishes them: only the total cap ends the day; a
+            # cold refusal must not stop a later warm mention using the reserve.
+            out.update(outcome="capped", rule=sent["rule"], why=reason)
             return out
         if code == 2 and sent.get("rewrite") and attempt == 1:
             out.setdefault("refusals", []).append(reason[:300])
@@ -565,7 +598,8 @@ def run() -> Json:
     for mention in waiting(skipped=skipped):
         got = answer(mention)
         results.append(got)
-        if got["outcome"] in ("paced", "error", "held", "capped", "x_paused"):
+        if got["outcome"] in ("paced", "error", "held", "x_paused") or (
+                got["outcome"] == "capped" and got.get("rule") != "cold_reply_share"):
             break
     record = {"at": hand.now(), "answered": results}
     if skipped:
