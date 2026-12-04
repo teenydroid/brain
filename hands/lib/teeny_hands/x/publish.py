@@ -157,8 +157,11 @@ def post(body: Any, x: XApi | None = None, *, approved: bool = False) -> Json:
         rules.check_voice(text, kind)
         # The hold keeps what the draft was: its anchor, and whether it
         # carried media, so a re-screen never sends a picture or GIF draft
-        # out as words only (rescreen.py, _x_body).
-        guard_context: dict[str, Any] = {"anchor": anchor}
+        # out as words only (rescreen.py, _x_body). `media_known` is always
+        # recorded: a hold without it was made before this marker existed,
+        # so the re-screen cannot tell whether its draft carried media, and
+        # expires it unsent instead of guessing.
+        guard_context: dict[str, Any] = {"anchor": anchor, "media_known": True}
         if media_ids:
             guard_context["media_ids"] = media_ids
         if gif_id:

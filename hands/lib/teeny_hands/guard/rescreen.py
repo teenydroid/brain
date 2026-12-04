@@ -29,8 +29,12 @@ done had the judge answered:
   where it went. An X original that carried media is never sent: the hold
   keeps the media ids, not the picture or GIF, so sending it would publish
   the words without what they were written for; it expires instead, and
-  Teeny drafts afresh. A real verdict is written on the hold, which keeps
-  holding. Another failure leaves it for the next run. A re-send the
+  Teeny drafts afresh. An X original held before `hands/x post` recorded
+  whether a draft carried media (no `media_known` marker in the hold)
+  expires the same way: the re-screen cannot tell it from a draft that
+  had a picture or GIF, so it never guesses. A real verdict is written
+  on the hold, which keeps holding. Another failure leaves it for the
+  next run. A re-send the
   hand refuses (its gap, its caps, already answered), a post when Teeny
   has posted on Moltbook since the hold, or one the guard holds again
   closes the hold as `expired`, and is never tried again. An X original
@@ -234,12 +238,18 @@ def _x_body(held: dict[str, Any]) -> dict[str, Any] | None:
     """The hands/x post body to send a held X original again, or None when
     the hold does not say enough: a reply (the tick's to send again), a
     thread head (one text of several, never a post on its own), a quote
-    (its own lane, left to expire as before), or a draft that carried
+    (its own lane, left to expire as before), a draft that carried
     media (the hold keeps the ids, not the picture or GIF, so sending it
     would publish the words without what they were written for: it expires,
-    and Teeny drafts afresh). The anchor is kept when the hold names one."""
+    and Teeny drafts afresh), or a hold made before `hands/x post`
+    recorded whether the draft carried media (no `media_known` marker: the
+    re-screen cannot tell a words-only draft from one that had a picture or
+    GIF, so it expires unsent rather than guessing). The anchor is kept
+    when the hold names one."""
     context = held["context"]
     if context.get("post_kind") != "post" or "thread_index" in context:
+        return None
+    if not context.get("media_known"):
         return None
     if context.get("media_ids") or context.get("gif_id"):
         return None
