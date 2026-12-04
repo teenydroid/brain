@@ -190,6 +190,15 @@ class FollowersTrueTest(unittest.TestCase):
         self.record(335)
         self.assertEqual(self.lines_kept()[-1]["raw"], 335)
 
+    def test_an_incomplete_utf8_tail_is_skipped_not_fatal(self):
+        self.series(333, 334)
+        with self.state.open("ab") as fh:
+            fh.write(b'{"raw": "\xc3')
+        code, out = self.run_tool("stats")
+        self.assertEqual((code, out["readings"]), (0, 2))
+        self.assertEqual(self.record(335)["verdict"], "accepted")
+        self.assertEqual(self.lines_kept()[-1]["raw"], 335)
+
     def test_a_stored_line_with_a_boolean_count_is_skipped(self):
         self.series(333, 334, 333, 333)
         with self.state.open("a") as fh:
@@ -199,9 +208,9 @@ class FollowersTrueTest(unittest.TestCase):
 
     def lines_kept(self):
         out = []
-        for line in self.state.read_text().splitlines():
+        for line in self.state.read_bytes().splitlines():
             try:
-                out.append(json.loads(line))
+                out.append(json.loads(line.decode("utf-8")))
             except ValueError:
                 pass
         return out

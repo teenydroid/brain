@@ -104,17 +104,17 @@ def load(path):
     """Every good line of the series. A corrupt line is skipped; a file that
     exists but cannot be read is a StateError."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            text = fh.read()
+        with open(path, "rb") as fh:
+            raw_lines = fh.read().splitlines()
     except FileNotFoundError:
         return []
-    except (OSError, UnicodeDecodeError) as exc:
+    except OSError as exc:
         raise StateError(f"cannot read {path}: {exc}") from None
     rows = []
-    for line in text.splitlines():
+    for line in raw_lines:
         try:
-            row = json.loads(line)
-        except ValueError:
+            row = json.loads(line.decode("utf-8"))
+        except ValueError:   # UnicodeDecodeError is a ValueError too
             continue
         if (isinstance(row, dict) and is_count(row.get("raw")) and is_count(row.get("accepted"))
                 and row.get("verdict") in ("accepted", "confirmed", "rejected")):
