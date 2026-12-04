@@ -182,7 +182,7 @@ def _loss_bps(env: Mapping[str, str]) -> int:
     raw = (env.get(CONVERT_LOSS_BPS) or "").strip()
     if not raw:
         return DEFAULT_LOSS_BPS
-    if not raw.isdigit() or not 0 < int(raw) <= MAX_LOSS_BPS:
+    if not (raw.isascii() and raw.isdigit()) or not 0 < int(raw) <= MAX_LOSS_BPS:
         raise CapsError(f"{CONVERT_LOSS_BPS} is a whole number of basis points, 1..{MAX_LOSS_BPS}")
     return int(raw)
 

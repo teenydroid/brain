@@ -118,7 +118,7 @@ def _bps(env: Mapping[str, str], key: str, ceiling: int) -> int:
     raw = (env.get(key) or "").strip()
     if not raw:
         return DEFAULTS[key]
-    if not raw.isdigit():
+    if not (raw.isascii() and raw.isdigit()):
         raise caps.CapsError(f"{key} is a whole number of basis points")
     value = int(raw)
     if not 1 <= value <= ceiling:

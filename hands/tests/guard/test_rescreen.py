@@ -268,14 +268,17 @@ class InboundTest(RescreenBase):
 
 
 class OutboundTest(RescreenBase):
-    def test_an_outbound_infra_hold_expires_and_is_never_sent(self):
+    def test_an_x_reply_held_by_an_outage_expires_and_is_never_sent(self):
+        # A reply is the tick's to send again (bin/lib/tick.py, RETRIED),
+        # never the re-screen's: it expires here exactly as before.
         self.x.route("POST", "/2/tweets", {"data": {"id": "500"}}, status=201)
-        held = gate.check_outbound("gm frens, the tide is in")
+        held = gate.check_outbound("sounds good, will do", kind="reply", replying_to="ana",
+                                   context={"post_id": "11", "conversation_id": "c11", "author_username": "ana"})
         self.assertEqual(held.kind, "hold")
         self.judge_says(CLEAN)
         out = self.run_at(LATER)
         self.assertEqual((out["checked"], out["expired"]), (1, 1))
-        # Never judged again and never published: Teeny drafts afresh.
+        # Never judged again and never published: the tick sends it again.
         self.assertEqual(self.core.calls, [])
         after = holds.get(held.hold_id)
         self.assertEqual((after["status"], after["rescreen"]), ("expired", "expired"))

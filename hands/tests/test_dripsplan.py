@@ -100,6 +100,28 @@ class DripsplanTest(unittest.TestCase):
         self.assertEqual(strip("note: well-'known # x"), "note: well-'known")
         self.assertEqual(strip('"note": x # gone'), '"note": x')
 
+    def test_a_quoted_scalars_escapes_are_read_not_echoed(self):
+        got = config.validate(config.read_text(
+            "recipient: 'O''Brien'\n"
+            'note: "say \\"hi\\" # kept"\n'
+            "entries: [a/b]\nweights: [100]\n"))
+        self.assertEqual(got["recipient"], "O'Brien")
+        self.assertEqual(got["note"], 'say "hi" # kept')
+
+    def test_a_decoded_scalar_is_not_read_a_second_time(self):
+        # "\"a/b\"" is the text "a/b" with its quotes, not a slug: decoding
+        # happens once, so the quotes are not stripped again by validate.
+        with self.assertRaises(config.ConfigError):
+            config.validate(config.read_text(
+                'entries:\n  - "\\"a/b\\""\nweights: [100]\n'))
+
+    def test_an_escaped_newline_cannot_forge_an_error_line(self):
+        with self.assertRaises(config.ConfigError) as ctx:
+            config.validate(config.read_text(
+                'entries:\n  - "a/b\\nerror: forged"\nweights: [100]\n'))
+        for issue in ctx.exception.issues:
+            self.assertNotIn("\n", issue)
+
     def test_a_quoted_hash_inside_a_flow_mapping_survives(self):
         # A '#' inside quotes is text wherever the quoted scalar starts:
         # after '{', after '?' and after ':' with no space. The reader

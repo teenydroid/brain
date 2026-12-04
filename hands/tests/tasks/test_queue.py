@@ -93,6 +93,7 @@ class AddTest(Scratch):
                           ("javascript:alert(1)", "website"), ("https://user:pw@example.com/", "website"),
                           ("https://10.0.0.1/", "website"), ("https://localhost/", "website"),
                           ("https://93.184.216.34/", "website"), ("https://intranet/", "website"),
+                          ("https://127.1/", "website"), ("https://0177.0.0.1/", "website"), ("https://0x7f.1/", "website"),
                           ("https://x.com/teenydroid", "denied"), ("https://mobile.twitter.com/a", "denied"),
                           ("https://mail.google.com/", "denied"), ("https://www.paypal.com/signin", "denied")):
             with self.subTest(url=url), self.assertRaises(hand.Refused) as caught:
