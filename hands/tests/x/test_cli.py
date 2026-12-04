@@ -96,7 +96,7 @@ class ShimTest(Cli):
 class ReadVerbsTest(Cli):
     def test_whoami(self):
         code, out, _ = self.run_x("whoami")
-        self.assertEqual((code, out), (0, {"ok": True, "id": "1000", "username": "teenydroid"}))
+        self.assertEqual((code, out), (0, {"ok": True, "id": "1000", "username": "tinyterminal_"}))
 
     def test_links_says_the_days_link_is_spent_after_an_earlier_link_post(self):
         # The 23:00 show reads this before it drafts: once the 07:00 post used
@@ -227,7 +227,7 @@ class WriteVerbsTest(Cli):
         self.assertEqual(self.x.writes(), [])
 
     def test_reply(self):
-        self.x.route("GET", "/2/tweets/5", {"data": {"id": "5", "text": "@teenydroid gm", "author_id": "42"}})
+        self.x.route("GET", "/2/tweets/5", {"data": {"id": "5", "text": "@tinyterminal_ gm", "author_id": "42"}})
         self.x.route("POST", "/2/tweets", {"data": {"id": "99"}}, status=201)
         code, out, _ = self.run_x("reply", "--to", "5", stdin='{"text":"hi"}', guarded=True)
         self.assertEqual((code, out), (0, {"ok": True, "id": "99", "in_reply_to": "5", "kind": "reply", "text": "hi"}))

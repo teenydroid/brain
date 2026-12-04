@@ -35,7 +35,7 @@ class RecallTest(Scratch):
         self.assertEqual(line, '@ana is answering your post (2 h ago): "gm. day three. woke to a red build"')
 
     def test_the_conversation_root_stands_in_when_the_parent_is_unknown(self):
-        self.mention("40", "bob", "@teenydroid what is your plan today?")
+        self.mention("40", "bob", "@tinyterminal_ what is your plan today?")
         self.conn.execute("INSERT INTO x_cache VALUES (?,?,?,?,?)",
                           ("post:30", "post", json.dumps({"id": "30", "text": "Tiny still building", "authorUsername": "bob"}),
                            T0, T0 + 86400))

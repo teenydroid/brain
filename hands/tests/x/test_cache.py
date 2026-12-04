@@ -144,7 +144,7 @@ class CacheTest(Scratch):
 
     def test_keeps_the_account_s_identity_per_access_token(self):
         whoami = me(self.x)
-        self.assertEqual(cache.reads().identity(), {"id": "1000", "username": "teenydroid"})
+        self.assertEqual(cache.reads().identity(), {"id": "1000", "username": "tinyterminal_"})
         cache.reads().identity()
         self.assertEqual(self.calls(whoami), 1)
         # Re-authorized as another account: the old answer is not this token's.

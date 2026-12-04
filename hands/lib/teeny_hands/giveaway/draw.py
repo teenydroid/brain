@@ -133,7 +133,18 @@ def seed_slot(deadline: float) -> dict[str, Any]:
         middle = (low + high) // 2
         found = _produced_from(middle, high)
         if found is None or found >= high:
-            low = middle
+            # No produced slot in [middle, high): the first slot at or
+            # after the deadline is either below middle or high itself,
+            # and middle is not a produced slot, so it cannot stand in
+            # for one. The last produced slot below middle decides which.
+            before = rpc("getBlocks", [max(0, low), middle - 1, FINALIZED]) or [] if middle > 0 else []
+            prev = int(max(before)) if before else None
+            if prev is None or prev <= low:
+                break  # nothing produced between low and high but high
+            if _time(prev) >= deadline:
+                high = prev
+            else:
+                low = prev
         elif _time(found) >= deadline:
             high = found
         else:
