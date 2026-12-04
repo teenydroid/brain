@@ -27,6 +27,12 @@ describe("the cost ledger", () => {
     expect(chargeRow(charge({ status: 502, buyerCostMicro: undefined }))).toBeUndefined();
   });
 
+  // #705: kimi-k3 cost twice as much for five hours on 11-29, and the ledger couldn't say which provider served it.
+  it("files the provider that served a metered call, and leaves it out when the meter doesn't know", () => {
+    expect(chargeRow(charge({ provider: "fireworks" }))?.provider).toBe("fireworks");
+    expect(chargeRow(charge({}))).not.toHaveProperty("provider");
+  });
+
   it.each([[true, 0], [false, 1]])("files an RPC run only when no meter does (metered %s)", async (metered, rows) => {
     const costLog = ledger();
     const services = {
