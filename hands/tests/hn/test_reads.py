@@ -175,3 +175,10 @@ class UserAndSearchTest(Scratch):
             reads.search("x", None, 5, days=0)
         with self.assertRaises(hand.HandError):
             reads.search("x", None, 5, days=31)
+
+    def test_a_search_hit_with_a_superscript_id_is_kept_as_text(self):
+        # "²".isdigit() is True but int("²") raises ValueError; a malformed
+        # Algolia hit must fall back to the raw id, not crash the search.
+        self.hn.route("GET", "/api/v1/search", {"hits": [{"objectID": "²", "_tags": ["story"], "title": "x"}]})
+        got = reads.search("superscript", None, 5)
+        self.assertEqual([r["id"] for r in got["results"]], ["²"])
