@@ -324,7 +324,7 @@ class ReplyStaysClosedTest(Threading):
         publish.thread(self.body())
         self.x.route("GET", "/2/tweets/102", {"data": {
             "id": "102", "text": TEXTS[1], "author_id": "1000", "conversation_id": "101"},
-            "includes": {"users": [{"id": "1000", "username": "teenydroid"}]}})
+            "includes": {"users": [{"id": "1000", "username": "tinyterminal_"}]}})
         with self.assertRaises(hand.Refused) as caught:
             publish.reply("102", {"text": "and one more"})
         self.assertEqual(caught.exception.detail["rule"], "self")
