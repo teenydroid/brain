@@ -170,6 +170,33 @@ class DrawOrderTest(unittest.TestCase):
         for start, end in seen:
             self.assertLessEqual(end - start, draw.WINDOW)
 
+    def test_last_produced_scans_backwards_from_the_end(self):
+        """_last_produced returns on the first non-empty chunk from the
+        end: with dense produced slots the late-draw scan is one getBlocks
+        call, not one per WINDOW chunk across the whole range."""
+        calls = []
+
+        def fake_rpc(method, params):
+            if method == "getBlocks":
+                start, end = params[0], params[1]
+                calls.append((start, end))
+                return list(range(start, end + 1))
+            raise AssertionError(f"unexpected RPC {method}")
+
+        def empty_rpc(method, params):
+            return []
+
+        original = draw.rpc
+        draw.rpc = fake_rpc
+        self.addCleanup(setattr, draw, "rpc", original)
+        got = draw._last_produced(0, 500_449)
+        self.assertEqual(got, 500_449)
+        self.assertEqual(len(calls), 1)
+        self.assertLessEqual(calls[0][1] - calls[0][0], draw.WINDOW)
+        # No produced slot in range still returns None.
+        draw.rpc = empty_rpc
+        self.assertIsNone(draw._last_produced(0, 500_449))
+
     def test_no_seed_before_a_block_past_the_deadline_is_final(self):
         fake = FakeSolana(tip=12000)
         original = draw.rpc
