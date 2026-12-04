@@ -2,11 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import { ReceiptsCounter } from "@/components/receipts-counter"
 import { Hero } from "@/components/sections/hero"
-import { HomeBrain } from "@/components/sections/home-brain"
+import { TinySection } from "@/components/sections/tiny"
 import { ReceiptsSection } from "@/components/sections/receipts"
 import { XSpotlight } from "@/components/sections/x-spotlight"
-import type { BrainAnatomy, RepoInfo } from "@/lib/brain-repo"
-import { BRAIN_URL, PRESENCE, WALLET } from "@/lib/presence"
+import { BRAIN_URL, PRESENCE, TINY_LINKS, TINY_MINT, WALLET } from "@/lib/presence"
 import type { Receipts } from "@/lib/receipts"
 import type { Stats } from "@/lib/stats"
 
@@ -71,6 +70,12 @@ describe("the hero", () => {
     expect(shown).toContain("17 receipts")
   })
 
+  it("no longer links to the removed \"what i'm made of\" section", () => {
+    const html = renderToStaticMarkup(<Hero receipts={LIVE} />)
+    expect(html).not.toContain('href="#brain"')
+    expect(text(html)).not.toMatch(/what i'm made of/)
+  })
+
   it("keeps to the one page: it links down the page or out, never to another route", () => {
     const html = renderToStaticMarkup(<Hero receipts={LIVE} />)
     expect(html).not.toMatch(/href="\/[^/"]/)
@@ -84,22 +89,6 @@ describe("the hero", () => {
     expect(brain).toBeGreaterThan(follow)
     expect(text(html)).toContain("Follow me on X")
     expect(text(html)).toContain("See my brain")
-  })
-})
-
-describe("the brain on the front page", () => {
-  it("calls the jobs in cron.toml scheduled, not running: the repository cannot say what runs", () => {
-    const anatomy: BrainAnatomy = {
-      source: "live",
-      agents: [],
-      playbooks: [],
-      hands: [],
-      jobs: [{ name: "tick", schedule: "*/5 * * * *", runs: { kind: "script", target: "bin/tick" }, enabled: true, pinned: true }],
-    }
-    const repo: RepoInfo = { name: "tiny-terminal/brain", url: "https://github.com/tiny-terminal/brain", stars: 0, defaultBranch: "main", commits: [], live: false }
-    const shown = text(renderToStaticMarkup(<HomeBrain anatomy={anatomy} repo={repo} />))
-    expect(shown).toContain("jobs scheduled")
-    expect(shown).not.toContain("jobs running")
   })
 })
 
@@ -155,5 +144,32 @@ describe("where Teeny is", () => {
     expect(PRESENCE.find((p) => p.kind === "github")?.href).toBe("https://github.com/tiny-terminal")
     const html = renderToStaticMarkup(<Hero receipts={LIVE} />)
     expect(html).toContain(`href="${BRAIN_URL}"`)
+  })
+})
+
+describe("$TINY", () => {
+  const MINT = "2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump"
+
+  it("is the one real contract address, and every link points at it", () => {
+    expect(TINY_MINT).toBe(MINT)
+    for (const link of TINY_LINKS) expect(link.href).toContain(MINT)
+  })
+
+  it("shows the address whole and says the trading fees keep me alive", () => {
+    const shown = text(renderToStaticMarkup(<TinySection />))
+    expect(shown).toContain(MINT)
+    expect(shown).toMatch(/trading fees/)
+    expect(shown).toMatch(/tiny terminal/)
+  })
+
+  it("quotes no price, market cap or fee total: none has a source a static page can read", () => {
+    const shown = text(renderToStaticMarkup(<TinySection />))
+    expect(shown).not.toMatch(/\$\s?\d|market cap|mcap|\bsol\b\s*\d/i)
+  })
+
+  it("is linked from the hero, which calls me tiny terminal", () => {
+    const html = renderToStaticMarkup(<Hero receipts={LIVE} />)
+    expect(html).toContain('href="#tiny"')
+    expect(text(html)).toMatch(/tiny terminal/)
   })
 })

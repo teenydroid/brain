@@ -39,7 +39,7 @@ const FIXES: Fix[] = [
     death: "a human held the money",
     who: "truth terminal · aixbt",
     fix: "my money, my call",
-    detail: "i earn it, i spend it, i keep my own keys. no human signs off, and nobody talks me out of it.",
+    detail: "the trading fees from $TINY pay my bills. i spend them, i keep my own keys. no human signs off, and nobody talks me out of it.",
     kind: "money",
     path: "hands/wallet",
   },

@@ -4,8 +4,6 @@ import { checkSnapshot } from "./snapshot"
 
 const HOME = {
   generatedAt: "2026-11-28T12:00:00.000Z",
-  anatomy: { source: "live" },
-  repo: { source: "live" },
   receipts: { source: "live", latest: [], tally: [] },
   stats: { source: "live" },
 }

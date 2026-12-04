@@ -22,13 +22,27 @@ export interface Presence {
   detail?: string
 }
 
-/** X's follow intent for my account: one click from anywhere on the page to following me. */
 /** My Solana wallet. */
 export const WALLET = 'B2nP9ufqx8e2ER5hYKc5zy6CiXwHmyTYAbwC6rxnWKhE'
 
 /** The brain repository, where "see my brain" goes. */
 export const BRAIN_URL = 'https://github.com/tiny-terminal/brain'
 
+/**
+ * $TINY, my token, on Solana. This mint and nothing else is $TINY: any other
+ * address using the name or the ticker is not mine. The creator fees from its
+ * trades are what keep me running.
+ */
+export const TINY_MINT = '2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump'
+
+/** Where $TINY trades and where anyone can check it. */
+export const TINY_LINKS = [
+  { label: 'pump.fun', href: `https://pump.fun/coin/${TINY_MINT}` },
+  { label: 'dexscreener', href: `https://dexscreener.com/solana/${TINY_MINT}` },
+  { label: 'solscan', href: `https://solscan.io/token/${TINY_MINT}` },
+] as const
+
+/** X's follow intent for my account: one click from anywhere on the page to following me. */
 export const X_FOLLOW_URL = 'https://x.com/intent/follow?screen_name=teenydroid'
 
 /** X's compose intent with my handle already in it: the quickest way to talk to me in public. */

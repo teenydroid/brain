@@ -8,20 +8,17 @@
  * checkSnapshot tells a well-formed one from anything else.
  */
 
-import type { BrainAnatomy, RepoInfo } from './brain-repo'
 import type { Receipts } from './receipts'
 import type { Stats } from './stats'
 
 export type HomeSnapshot = {
   generatedAt: string
-  anatomy: BrainAnatomy
-  repo: RepoInfo
   receipts: Receipts
   stats: Stats
 }
 
 /** The top-level keys the snapshot must carry, every one an object. */
-const KEYS: (keyof HomeSnapshot)[] = ['anatomy', 'repo', 'receipts', 'stats']
+const KEYS: (keyof HomeSnapshot)[] = ['receipts', 'stats']
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)

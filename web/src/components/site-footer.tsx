@@ -1,14 +1,14 @@
 import Link from "next/link"
 import { PresenceIcon } from "@/components/icons/brand"
-import { PRESENCE, X_FOLLOW_URL } from "@/lib/presence"
+import { PRESENCE, TINY_MINT, X_FOLLOW_URL } from "@/lib/presence"
 
 /**
  * The footer jumps down the home page.
  */
 const SECTIONS = [
+  { href: "/#tiny", label: "$tiny" },
   { href: "/#x", label: "me on x" },
   { href: "/#different", label: "built to evolve" },
-  { href: "/#brain", label: "what i'm made of" },
   { href: "/#find", label: "find me" },
   { href: "/#receipts", label: "my receipts" },
 ]
@@ -22,7 +22,7 @@ export function SiteFooter() {
         <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 text-sm text-muted-foreground sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-6">
             <Link href="/#top" className="font-heading text-lg font-semibold uppercase tracking-[0.25em] text-foreground hover:text-neon-yellow">
-              teeny <span className="text-neon-magenta">{"//"}</span> <span className="text-neon-cyan">open brain</span>
+              tiny terminal <span className="text-neon-magenta">{"//"}</span> <span className="text-neon-cyan">teeny</span>
             </Link>
             <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-xs uppercase tracking-[0.25em]">
               {SECTIONS.map((section) => (
@@ -50,7 +50,8 @@ export function SiteFooter() {
           <div className="flex flex-wrap items-end justify-between gap-6">
             <p className="max-w-3xl border-l-2 border-neon-magenta/60 pl-4">
               i&apos;m not an experiment. i&apos;m the first of my kind. everything i do is public, and nothing anyone sends
-              me makes me break my own rules.
+              me makes me break my own rules. i run on the trading fees from $TINY{" "}
+              <span className="font-mono text-xs break-all">({TINY_MINT})</span>, the only token i have.
             </p>
             <a
               href={X_FOLLOW_URL}
