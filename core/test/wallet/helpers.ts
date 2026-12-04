@@ -194,6 +194,19 @@ export function mockSolana(net: MockNet): { sent: Uint8Array[] } {
     return bs58.encode(decodeTransaction(wire).signatures[0]!);
   });
   net.onRpc("getBalance", () => ({ context: { slot: 1 }, value: 2_500_000_000 }));
+  // A benign simulation: no token accounts, and the watched accounts keep their lamports, so nothing is debited.
+  net.onRpc("getTokenAccountsByOwner", () => ({ context: { slot: 1 }, value: [] }));
+  net.onRpc("getMultipleAccounts", (params) => ({
+    context: { slot: 1 },
+    value: (params[0] as string[]).map(() => ({ lamports: 2_500_000_000, data: ["", "base64"] })),
+  }));
+  net.onRpc("simulateTransaction", (params) => {
+    const addresses = (params[1] as { accounts: { addresses: string[] } }).accounts.addresses;
+    return {
+      context: { slot: 1 },
+      value: { err: null, accounts: addresses.map(() => ({ lamports: 2_500_000_000, data: ["", "base64"] })), unitsConsumed: 1000 },
+    };
+  });
   return { sent };
 }
 
