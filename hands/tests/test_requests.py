@@ -422,7 +422,25 @@ class VoteTest(Scratch):
         self.assertEqual([t["votes"] for t in got["tally"]], [0, 2, 0])
         self.assertEqual(got["winner"], self.ids[1])
 
-    def test_the_winner_is_the_next_pick_and_nothing_else(self):
+    def test_id_only_and_name_only_rows_are_one_account(self):
+            # A reply stored with only an author id and a later one stored with
+            # only the username are the same account once a row carries both:
+            # one ballot, and the last vote counts.
+        self.opened()
+        conn = hand.db()
+        rows = [("r1", "id-ann", None, "1", T0 + 100),
+                            ("r2", None, "ann", "2", T0 + 200),
+                    ("r3", "id-ann", "ann", "nice idea", T0 + 300)]
+        conn.executemany(
+            "INSERT INTO x_mentions (id, author_id, author_username, conversation_id, text, post, status, seen_at, updated_at)"
+            " VALUES (?, ?, ?, '5000', ?, '{}', 'offered', ?, ?)",
+            [(i, aid, name, text, at, at) for i, aid, name, text, at in rows])
+        conn.close()
+        got = self.votes.current()["vote"]["so_far"]
+        self.assertEqual(got["accounts"], 1)
+        self.assertEqual([t["votes"] for t in got["tally"]], [0, 1, 0])
+
+def test_the_winner_is_the_next_pick_and_nothing_else(self):
         self.opened()
         self.reply("ann", "2", T0 + 100)
         self.reply("bob", "2", T0 + 200)
