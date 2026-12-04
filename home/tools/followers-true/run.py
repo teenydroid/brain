@@ -13,7 +13,7 @@ number that does not flip between two values.
 A reading is implausible when it differs from the median of the last 5
 accepted readings by more than 25% AND by more than 30 followers. It is
 kept as `rejected` and the series keeps its last accepted value. If the
-next reading is implausible too and agrees with it (within 2%), both were
+next reading is also implausible and agrees with it (within 2%), both were
 real: the new value is `confirmed` and the series starts again from there.
 Until a series has 5 accepted readings (first runs, or right after a
 confirmed change) every reading is accepted.
@@ -22,7 +22,9 @@ The snapshot is taken once a day, so a run that finds the same reading as
 the last line (same `read_at`) appends nothing and says `unchanged`.
 
 The series lives at <state/home>/work/followers-true.jsonl, which my mind
-can read (FOLLOWERS_TRUE_FILE overrides it). Exit codes: 0 ok, 2 bad
+can read. In the box the path comes from $TEENY_CLI; anywhere else it is
+work/followers-true.jsonl under the folder it runs from, which is right
+when my mind runs it from its home (FOLLOWERS_TRUE_FILE overrides it). Exit codes: 0 ok, 2 bad
 arguments, 3 the raw read failed (nothing appended), 4 the state file
 cannot be read or written (it is never rewritten).
 """
@@ -88,10 +90,14 @@ def read_raw():
     for row in answer.get("audience") or []:
         if isinstance(row, dict) and row.get("metric") == METRIC:
             value = row.get("value")
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            if not is_count(value):
                 raise ReadFailed(f"{METRIC} is not a count: {value!r}")
             return value, str(row.get("read_at") or "")
     raise ReadFailed(f"pulse has no {METRIC}")
+
+
+def is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def load(path):
@@ -110,7 +116,7 @@ def load(path):
             row = json.loads(line)
         except ValueError:
             continue
-        if (isinstance(row, dict) and isinstance(row.get("raw"), int) and isinstance(row.get("accepted"), int)
+        if (isinstance(row, dict) and is_count(row.get("raw")) and is_count(row.get("accepted"))
                 and row.get("verdict") in ("accepted", "confirmed", "rejected")):
             rows.append(row)
     return rows
@@ -121,7 +127,7 @@ def window(rows):
     out = []
     for row in rows:
         if row["verdict"] == "confirmed":
-            out = [row["pending_raw"]] if isinstance(row.get("pending_raw"), int) else []
+            out = [row["pending_raw"]] if is_count(row.get("pending_raw")) else []
         if row["verdict"] in ("accepted", "confirmed"):
             out.append(row["raw"])
     return out[-WINDOW:]
@@ -205,8 +211,14 @@ def record():
             return 0
         line = {"at": stamp(now()), "read_at": read_at, **judge(rows, raw)}
         try:
-            with open(path, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(line) + "\n")
+            with open(path, "a+", encoding="utf-8") as fh:
+                # A line cut short by an earlier failed write must not swallow this one.
+                fh.seek(0, os.SEEK_END)
+                lead = ""
+                if fh.tell():
+                    fh.seek(fh.tell() - 1)
+                    lead = "" if fh.read(1) == "\n" else "\n"
+                fh.write(lead + json.dumps(line) + "\n")
         except OSError as exc:
             emit({**line, "error": f"cannot write {path}: {exc}"})
             return 4

@@ -175,6 +175,30 @@ class FollowersTrueTest(unittest.TestCase):
         self.assertEqual(out["verdict"], "accepted")
         self.assertEqual(json.loads(self.state.read_text().splitlines()[-1])["raw"], 335)
 
+    def test_a_line_cut_short_does_not_swallow_the_next_reading(self):
+        self.series(333, 334)
+        with self.state.open("a") as fh:
+            fh.write('{"raw": 3')
+        self.record(335)
+        self.assertEqual(self.lines_kept()[-1]["raw"], 335)
+        self.assertEqual(self.record(336)["median5"], 334, "the next run sees 333, 334 and 335")
+
+    def test_a_stored_line_with_a_boolean_count_is_skipped(self):
+        self.series(333, 334, 333, 333)
+        with self.state.open("a") as fh:
+            fh.write(json.dumps({"at": "2026-12-01T00:00:00Z", "raw": True, "accepted": True,
+                                 "verdict": "accepted"}) + "\n")
+        self.assertEqual(self.record(1)["verdict"], "accepted", "only four good readings, so still warming up")
+
+    def lines_kept(self):
+        out = []
+        for line in self.state.read_text().splitlines():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+        return out
+
     def test_an_unwritable_state_file_exits_4_and_still_says_the_verdict(self):
         self.record(333)
         before = self.state.read_text()

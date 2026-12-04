@@ -469,12 +469,3 @@ catch_up = true
 # The tool must exist in home/tools/, and it takes at most 8 plain words
 # after its name. It runs jailed, with no key, and only while your operator
 # has BOX=1.
-
-# My cleaned X follower series (home/tools/followers-true, issue #921): it
-# reads the daily snapshot's x.followers through `teeny pulse`, rejects a
-# reading that jumps too far from the last five, and keeps the series in
-# state/home/work/followers-true.jsonl. The snapshot is daily, so most runs
-# find the same reading and append nothing; four runs a day catch a late one.
-[jobs.followers-true]
-schedule = "45 */6 * * *"
-command = "bin/box followers-true record"

@@ -1565,12 +1565,14 @@ two refreshes: it is the pinned `metrics` job, hourly, so the 1h checkpoint
 is not missed.
 
 **A cleaned follower series.** `home/tools/followers-true` (my own tool,
-run by `bin/box`, job `followers-true` in `brain/cron.toml`) reads the
-newest `x.followers` through `teeny pulse` and keeps a cleaned series in
-`state/home/work/followers-true.jsonl`. A reading that is more than 25% and
+run by `bin/box followers-true record` or by my mind from its home) reads
+the newest `x.followers` through `teeny pulse` and keeps a cleaned series in
+`state/home/work/followers-true.jsonl`. It has no cron job yet: the doctor
+and spine tests build their scratch root without `home/`, so a `bin/box`
+job in `brain/cron.toml` fails them until a person changes those tests. A reading that is more than 25% and
 more than 30 followers away from the median of the last five accepted ones
 is kept as `rejected`, and the series holds its last value. If the next
-reading agrees with it (within 2%), the change is real: it is `confirmed`
+reading is also that far off and agrees with it (within 2%), the change is real: it is `confirmed`
 and the series starts again from there. A growth issue should be graded on
 `home/tools/followers-true/run.py stats --days 7` (`first`, `last`,
 `delta`, `rejected`, `max_step`), not on the raw `x.followers`. The filter

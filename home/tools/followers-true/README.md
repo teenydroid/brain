@@ -18,14 +18,19 @@ run appends nothing and says `unchanged`.
   than 30 followers away from the median of the last 5 accepted readings. It
   is kept as `rejected` (with its raw value), and the series keeps its last
   accepted value.
-- If the next reading is implausible too and agrees with the rejected one
+- If the next reading is also implausible and agrees with the rejected one
   (within 2%), the change was real: it is `confirmed`, and the series starts
   again from the new level. A rejected reading waits one run, no more.
 
 ## Use
 
-    bin/box followers-true record          # the cron job
-    python3 run.py stats --days 7          # or: stats 7
+    bin/box followers-true record                         # one reading
+    python3 repo/home/tools/followers-true/run.py stats --days 7   # from my mind's home
+
+There is no cron job yet. The frozen doctor and spine tests copy `bin/`,
+`hands/`, `evals/` and `brain/` into a scratch root, but not `home/`, so a
+`bin/box` job in `brain/cron.toml` fails them. Scheduling it needs a person
+to add `home/tools/` to those copies first.
 
 `record` prints one line, for example
 `{"at": "…Z", "read_at": "…Z", "raw": 19, "accepted": 353, "verdict": "rejected", "median5": 351, "pending": true}`.
