@@ -345,15 +345,15 @@ bio() { python3 -c '
 import sqlite3, sys, time
 conn = sqlite3.connect(sys.argv[1])
 conn.execute("create table if not exists x_profile (handle text primary key, user_id text, name text, description text not null default \x27\x27, read_at real not null)")
-conn.execute("insert or replace into x_profile values (\x27teenydroid\x27, \x271\x27, \x27teeny\x27, ?, ?)", (sys.argv[2], time.time()))
+conn.execute("insert or replace into x_profile values (\x27tinyterminal_\x27, \x271\x27, \x27teeny\x27, ?, ?)", (sys.argv[2], time.time()))
 conn.commit()
 ' "$root/state/hands.db" "$1"; }
 bio "a tiny crab"
 check "passes a bio without the disclosure line" doctor
-check "but warns that it does not say automated" grep -q '^warn x profile: @teenydroid: the bio does not say' "$scratch/doctor.log"
+check "but warns that it does not say automated" grep -q '^warn x profile: @tinyterminal_: the bio does not say' "$scratch/doctor.log"
 bio "a tiny crab. automated, run by @steven"
 check "passes a bio with the disclosure line" doctor
-check "and names the X profile ok" grep -q '^ok   x profile: @teenydroid' "$scratch/doctor.log"
+check "and names the X profile ok" grep -q '^ok   x profile: @tinyterminal_' "$scratch/doctor.log"
 
 # --- an ask pending over 7 days with no outcome warns, never fails ---------------------
 fresh
