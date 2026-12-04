@@ -19,16 +19,19 @@ done had the judge answered:
   it was, for the next run; an unreachable judge ends the run there.
 - the account's own draft (any direction but inbound) on a surface that
   can send it again (RESENDERS: Moltbook posts and comments, Reddit posts,
-  comments and replies, which go back on the browser desk), younger than
-  RESEND_SECS, whose hold says how to send it: judged again the same way
-  (the links, the lexicon, the judge, on each stored field). A fresh
-  `clean` sends it through its hand (`hands/moltbook post` or `comment`),
-  which runs the guard again and keeps every posting rule; the hold is
-  `cleared` with where it went. A real verdict is written on the hold, which
-  keeps holding. Another failure leaves it for the next run. A re-send the
+  comments and replies, which go back on the browser desk, and X originals),
+  younger than RESEND_SECS (X_RESEND_SECS, twelve hours, for an X
+  original), whose hold says how to send it: judged again the same way
+  (the links, the lexicon, the judge, on each stored field, or on the one
+  stored text of an X original). A fresh `clean` sends it through its hand
+  (`hands/moltbook post` or `comment`, `hands/x post`), which runs the
+  guard again and keeps every posting rule; the hold is `cleared` with
+  where it went. A real verdict is written on the hold, which keeps
+  holding. Another failure leaves it for the next run. A re-send the
   hand refuses (its gap, its caps, already answered), a post when Teeny
   has posted on Moltbook since the hold, or one the guard holds again
-  closes the hold as `expired`, and is never tried again.
+  closes the hold as `expired`, and is never tried again. An X original
+  past its twelve hours expires with the reason `judge_unreachable`.
 - any other draft of the account's own `expired`: it was written for a
   moment that has passed, and is never sent late. Teeny drafts afresh.
 
@@ -64,6 +67,11 @@ GRACE_SECS = 120.0
 #: A draft of Teeny's own older than this is never sent again, only expired
 #: (bin/lib/tick.py gives a deferred reply the same hour).
 RESEND_SECS = 3600.0
+#: How long a held X original waits for the judge to answer again (#881):
+#: twelve hours, not the hour every other draft gets. An original is one of
+#: three slots a day, and the tick retries only replies, so an outage must
+#: not cost it; past this it expires with the reason `judge_unreachable`.
+X_RESEND_SECS = 12 * 3600.0
 #: How long a run waits for another to finish before it skips.
 LOCK_WAIT = 1.0
 #: What a run can come to for one hold (the `rescreen` column). `sent` is a
@@ -114,6 +122,12 @@ _NOT_RELEASED = {
 }
 _EXPIRED = (
     "expired: held only because the judge could not answer; a stale draft is never sent, Teeny drafts afresh"
+)
+#: An X original past its twelve hours: the same expiry, with the reason
+#: #881 counts on, so the evidence can tell it from any other expiry.
+_EXPIRED_X = (
+    "expired: judge_unreachable — the judge could not be reached within 12 hours; a stale draft is never sent, "
+    "Teeny drafts afresh"
 )
 
 
@@ -213,12 +227,40 @@ def _resend_reddit(held: dict[str, Any]) -> str:
     return f"re-judged clean and sent: queued as Reddit {verb} task {out.get('task_id')}"
 
 
+def _x_body(held: dict[str, Any]) -> dict[str, Any] | None:
+    """The hands/x post body to send a held X original again, or None when
+    the hold does not say enough: a reply (the tick's to send again), a
+    thread head (one text of several, never a post on its own), or a quote
+    (its own lane, left to expire as before). The anchor is kept when the
+    hold names one. The hold carries no media, so a re-sent draft goes out
+    as its words only."""
+    context = held["context"]
+    if context.get("post_kind") != "post" or "thread_index" in context:
+        return None
+    body: dict[str, Any] = {"text": held["text"]}
+    anchor = context.get("anchor")
+    if isinstance(anchor, str) and anchor:
+        body["anchor"] = anchor
+    return body
+
+
+def _resend_x(held: dict[str, Any]) -> str:
+    """Sends a held X original again through hands/x post (the guard and
+    every posting rule again: the gap, the day's cap, the link budget);
+    where it went."""
+    from ..x import publish
+
+    out = publish.post(_x_body(held))  # type: ignore[arg-type]
+    return f"re-judged clean and sent: posted on X as {out.get('id')}"
+
+
 # surface -> (whether a held draft says enough to send again, what sends it
 # and says where it went). A surface not here only expires: an X reply is the
 # tick's to send again (bin/lib/tick.py), and the rest wait for Teeny.
 RESENDERS: dict[str, tuple[Callable[[dict[str, Any]], bool], Callable[[dict[str, Any]], str]]] = {
     "moltbook": (lambda held: _moltbook_body(held) is not None, _resend_moltbook),
     "reddit": (lambda held: _reddit_body(held) is not None, _resend_reddit),
+    "x": (lambda held: _x_body(held) is not None, _resend_x),
 }
 
 
@@ -278,12 +320,24 @@ def _outbound(hold: dict[str, Any]) -> str:
     expired; its outcome."""
     surface = hold["context"].get("surface")
     resendable, resend = RESENDERS.get(surface, (None, None))
-    if resend is None or not resendable(hold) or _age(hold) > RESEND_SECS:
+    if resend is None or not resendable(hold):
         return "expired" if holds.expire(hold["id"], _EXPIRED) is not None else ""
+    # An X original waits up to twelve hours for the judge to answer again
+    # (#881): one of three slots a day, and the tick retries only replies.
+    # Past that it expires with the reason the issue counts on.
+    window = X_RESEND_SECS if surface == "x" else RESEND_SECS
+    if _age(hold) > window:
+        effect = _EXPIRED_X if surface == "x" else _EXPIRED
+        return "expired" if holds.expire(hold["id"], effect) is not None else ""
     # Judged as the guard judges a draft (gate.check_fields): the links, the
     # lexicon, then the judge, field by field. Nothing is recorded here; the
-    # hand's own guard records whatever it holds on the re-send.
-    for value in _fields(hold).values():  # type: ignore[union-attr]
+    # hand's own guard records whatever it holds on the re-send. An X draft
+    # is one stored text, not fields.
+    if surface == "x":
+        texts = [hold["text"]]
+    else:
+        texts = list(_fields(hold).values())  # type: ignore[union-attr]
+    for value in texts:
         _, again = gate._screen_outbound(value, surface)
         if again is not None:
             failure = _failure(again)
