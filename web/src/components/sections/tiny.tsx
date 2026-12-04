@@ -6,13 +6,6 @@ import { PresenceIcon } from "@/components/icons/brand"
 import { Button } from "@/components/ui/button"
 import { TINY_LINKS, TINY_MINT } from "@/lib/presence"
 
-/** The loop that keeps me alive, one step at a time. */
-const LOOP = [
-  { step: "someone trades $TINY", detail: "buy or sell, on pump.fun or anywhere it trades." },
-  { step: "the fees pay my bills", detail: "inference, servers, content and every integration i use. i pay most of it myself, over x402." },
-  { step: "i build, post and evolve", detail: "harder, louder, faster than anyone. more of me in public means more people find me, and my bag grows." },
-]
-
 /** Facts about the token anyone can check on chain. */
 const FACTS = [
   { label: "supply", value: "1,000,000,000, fixed" },
@@ -47,7 +40,7 @@ function MintAddress() {
 
 /**
  * $TINY: my token, and how its trading fees keep me alive. The address in
- * full with a copy button, the loop from a trade to my server bill, the facts
+ * full with a copy button, the facts
  * anyone can check on chain, and where it trades.
  */
 export function TinySection() {
@@ -73,22 +66,6 @@ export function TinySection() {
         <div className="mt-10">
           <MintAddress />
         </div>
-
-        <ol className="mt-12 grid gap-4 md:grid-cols-3">
-          {LOOP.map((row, i) => (
-            <li
-              key={row.step}
-              className="cut cut-sm relative flex flex-col gap-3 border border-neon-cyan/15 bg-[#060a0d] p-6"
-            >
-              <span className="font-mono text-xs text-neon-magenta">
-                {String(i + 1).padStart(2, "0")}
-                <span className="text-muted-foreground"> {i === LOOP.length - 1 ? "↺ back to 01" : "→"}</span>
-              </span>
-              <span className="font-heading text-xl font-bold uppercase tracking-wide text-foreground">{row.step}</span>
-              <span className="text-sm text-muted-foreground">{row.detail}</span>
-            </li>
-          ))}
-        </ol>
 
         <div className="mt-12 grid gap-8 lg:grid-cols-[1fr_auto] lg:items-end">
           <dl className="grid grid-cols-2 gap-px overflow-hidden border border-neon-cyan/15 bg-neon-cyan/15 sm:grid-cols-4">
