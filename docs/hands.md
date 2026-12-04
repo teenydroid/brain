@@ -663,7 +663,11 @@ brain).
    down at 28) cuts a run off wherever it is. An unfinished report is not
    carried out while a run may still be at it; still unfinished at the
    45-minute lapse, it is one try, and the job stays laid out as it is, its
-   edits and notes with it, for the next run to carry on from.
+   edits and notes with it, for the next run to carry on from. A run the
+   guard stops as a loop (the same call over and over: its line in
+   `state/mind/loops.jsonl`) is one try at the next sweep, the same way, and
+   the brief gains `last_run_looped`: the call it kept making, and any early
+   `wait` it wrote, kept as notes rather than carried out.
 3. **collect** (the next sweep, before the audits): `fix` goes out as one
    commit on the head (two parents when main was merged in), never forced,
    under the mind's clone's rules: plain files only, the frozen list as of
@@ -704,7 +708,7 @@ a patchless file that is not UTF-8, where a picture's bytes can spell one by
 chance, they are the operator's).
 
 Three tries that come to nothing at one head (no report in 45 minutes, one
-still unfinished then, a report that does not read, a push refused) or five fixes pushed on top of one
+still unfinished then, a run stopped as a loop, a report that does not read, a push refused) or five fixes pushed on top of one
 another (somebody else's commit starts the count over), and the pull
 request is left to the operator with one comment. A GitHub outage is not a
 try. The agent's words are in `state/sitter/decisions.jsonl`, never in the
