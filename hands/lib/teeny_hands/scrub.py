@@ -17,10 +17,14 @@ _HOST = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b")
 _EMAIL = re.compile(r"\b[\w.%+-]+@[\w.-]+\.[^\W\d_]{2,}\b")
 #: An IPv6 literal: full form is eight hex groups; the compressed form
 #: must hold "::" with hex on at least one side, so a clock time
-#: (12:34:56) or a scope separator (std::vector) never matches.
+#: (12:34:56) or a scope separator (std::vector) never matches. A hex
+#: group followed by "." and a digit is the first octet of an embedded
+#: dotted quad (2001:db8::192.0.2.1, ::ffff:192.0.2.1), not part of the
+#: literal: it is left for the dotted-quad rule below, which takes the
+#: whole quad out. Eating it here left ".0.2.1" standing.
 _IPV6 = re.compile(r"\b(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}\b"
-                   r"|\b(?:[0-9A-Fa-f]{1,4}:)*[0-9A-Fa-f]{1,4}::(?:[0-9A-Fa-f]{1,4}:)*[0-9A-Fa-f]{0,4}(?![0-9A-Za-z])"
-                   r"|(?<![0-9A-Za-z_])::[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*\b")
+                   r"|\b(?:[0-9A-Fa-f]{1,4}:)*[0-9A-Fa-f]{1,4}::(?:[0-9A-Fa-f]{1,4}:)*[0-9A-Fa-f]{0,4}(?!\.\d)(?![0-9A-Za-z])"
+                   r"|(?<![0-9A-Za-z_])::[0-9A-Fa-f]{1,4}(?!\.\d)(?::[0-9A-Fa-f]{1,4}(?!\.\d))*\b")
 _KEYISH = re.compile(r"\b(?:sk|pk|ghp|gho|github_pat|xox[a-z]?|AKIA)[-_A-Za-z0-9]{6,}|[A-Za-z0-9_-]{32,}")
 
 
