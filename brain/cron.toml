@@ -474,9 +474,11 @@ catch_up = true
 # public receipts, so the issues that promise more originals can be graded
 # against a real series. 09:30 UTC, after the morning receipts push (bin/receipts,
 # 09:00 UTC) has published all of yesterday. It appends one line to
-# state/home/work/originals-count.jsonl; a day the receipts do not cover yet is
+# state/home/work/originals-count.jsonl with the last 7 days, so a day the
+# receipts caught up on late is counted again; for each date, the newest line
+# where it is complete holds its count. A day the receipts do not cover yet is
 # written as incomplete, never as a zero.
 [jobs.originals-count]
 schedule = "30 9 * * *"
 tz = "UTC"
-command = "bin/box originals-count days=1 until=yesterday log"
+command = "bin/box originals-count days=7 until=yesterday log"

@@ -127,6 +127,28 @@ class CountTest(Base):
         _, out, _ = self.run_tool("days=1", "until=2026-12-03")
         self.assertFalse(out["days"][0]["complete"])
 
+    def test_lines_past_the_published_head_are_not_counted(self):
+        self.diary.write("2026-12-04", [receipt(1, "2026-12-03T08:00:00Z", "x.post", id="1"),
+                                        receipt(2, "2026-12-04T08:00:00Z", "github.comment", id=1),
+                                        receipt(3, "2026-12-03T09:00:00Z", "x.post", id="2")], head=2)
+        _, out, _ = self.run_tool("days=1", "until=2026-12-03")
+        self.assertEqual(out["days"][0]["ids"], ["1"])
+
+    def test_self_quote_of_a_post_older_than_the_lookback(self):
+        def snowflake(day):
+            ms = int(dt.datetime.fromisoformat(day + "T12:00:00+00:00").timestamp() * 1000)
+            return str((ms - oc.X_EPOCH_MS) << 22)
+        old, theirs = snowflake("2026-09-01"), snowflake("2026-08-01")
+        self.assertEqual(oc.x_id_date(old), dt.date(2026, 9, 1))
+        # My old post's receipt was pushed the day after it went out.
+        self.diary.write("2026-09-02", [receipt(1, "2026-09-01T12:00:00Z", "x.post", id=old)])
+        self.diary.write("2026-12-04", [receipt(2, "2026-12-03T08:00:00Z", "x.quote", id="q1", quote_of=old),
+                                        receipt(3, "2026-12-03T09:00:00Z", "x.quote", id="q2", quote_of=theirs),
+                                        receipt(4, "2026-12-04T08:00:00Z", "github.comment", id=1)], head=4)
+        _, out, _ = self.run_tool("days=1", "until=2026-12-03")
+        self.assertEqual(out["days"][0]["ids"], ["q2"])
+        self.assertEqual(out["days"][0]["quotes"], 1)
+
     def test_midnight_buckets_by_utc(self):
         self.diary.write("2026-12-04", [
             receipt(1, "2026-12-02T23:59:59Z", "x.post", id="a"),
@@ -152,12 +174,14 @@ class CountTest(Base):
         no_kind = receipt(3, "2026-12-03T09:00:00Z", "x.post", id="3")
         del no_kind["kind"]
         bad_at = receipt(4, "yesterday-ish", "x.post", id="4")
+        no_seq = receipt(None, "2026-12-03T10:00:00Z", "x.post", id="6")
+        del no_seq["seq"]
         self.diary.write("2026-12-04", [receipt(1, "2026-12-03T08:00:00Z", "x.post", id="1"), no_at, no_kind,
-                                        bad_at, receipt(5, "2026-12-04T08:00:00Z", "github.comment", id=1)],
+                                        bad_at, no_seq, receipt(5, "2026-12-04T08:00:00Z", "github.comment", id=1)],
                          head=5)
         code, out, _ = self.run_tool("days=1", "until=2026-12-03")
         self.assertEqual(code, 0)
-        self.assertEqual(out["skipped"], 3)
+        self.assertEqual(out["skipped"], 4)
         self.assertEqual(out["days"][0]["originals"], 1)
 
 
@@ -188,6 +212,11 @@ class FailureTest(Base):
 
     def test_malformed_line_fails(self):
         self.diary.write("2026-12-04", ['{"seq": 1, "at": "2026-12-03T08:00:00Z", "kind": "x.po'], head=1)
+        self.assert_source_failed(*self.run_tool("days=1")[:2])
+
+    def test_undecodable_file_fails(self):
+        self.diary.write("2026-12-04", [], head=1)
+        (self.diary.root / "receipts" / "2026" / "12" / "2026-12-04.jsonl").write_bytes(b"\xff\xfe{bad\n")
         self.assert_source_failed(*self.run_tool("days=1")[:2])
 
     def test_read_error_fails(self):
@@ -247,7 +276,7 @@ class CronTest(unittest.TestCase):
     def test_cron_job_runs_the_tool_after_the_morning_receipts(self):
         jobs = tomllib.loads((REPO / "brain" / "cron.toml").read_text())["jobs"]
         job = jobs["originals-count"]
-        self.assertEqual(job["command"], "bin/box originals-count days=1 until=yesterday log")
+        self.assertEqual(job["command"], "bin/box originals-count days=7 until=yesterday log")
         self.assertEqual(job.get("tz"), "UTC")
         self.assertEqual(job["schedule"], "30 9 * * *")
 

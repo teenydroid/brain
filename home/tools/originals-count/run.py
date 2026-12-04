@@ -27,7 +27,13 @@ The box passes plain words only, so each flag also has a word form:
 (default 7). The window is the N UTC days that end on `until` (default
 today), oldest first. `--log` appends the same JSON line to
 <state/home>/work/originals-count.jsonl, the one folder of the mind's that a
-tool may write.
+tool may write. The daily job counts the last 7 days each time, so a day the
+receipts caught up on late is counted again: for each date, the newest line
+where it is complete holds its count.
+
+Only lines up to the published head (head.json) count. A quote of a post
+older than the days read is checked against the receipts of that post's own
+day, which its X id gives (X ids carry their time).
 
 Exit 0: counted. Exit 2: bad arguments (usage on stderr). Exit 3: a read
 failed, timed out (30 s) or gave malformed data; it prints
@@ -49,8 +55,13 @@ RAW = "https://raw.githubusercontent.com/tiny-terminal/diary/main/"
 TIMEOUT = 30
 MIN_DAYS, MAX_DAYS, DEFAULT_DAYS = 1, 30, 7
 #: How many days before the window are also read, so a quote of one of my own
-#: older posts is known to be a self-quote.
+#: older posts is known to be a self-quote. A quote of anything older is
+#: looked up by its id's own date (X ids carry their time), see quoted_days.
 LOOKBACK_DAYS = 14
+#: How many push days after a post its receipt may land in.
+PUSH_SLACK_DAYS = 3
+#: X's snowflake epoch, in ms: an id >> 22 is ms since then.
+X_EPOCH_MS = 1288834974657
 LOG_NAME = "originals-count.jsonl"
 USAGE = ("usage: run.py [--days N] [--until YYYY-MM-DD|yesterday] [--json] [--log] [--source DIR]\n"
          "       (or the words days=N until=... json log source=DIR); N is 1 to 30")
@@ -114,7 +125,7 @@ def read_local(base: str, rel: str) -> str | None:
             return fh.read()
     except FileNotFoundError:
         return None
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise SourceError(f"{rel}: {exc}") from None
 
 
@@ -188,19 +199,23 @@ def parse_time(value) -> dt.datetime | None:
     return when.astimezone(dt.timezone.utc)
 
 
-def load(read, first: dt.date, last: dt.date) -> tuple[int, list[dict]]:
-    """The published head's seq and every receipt line in the files from FIRST
-    to LAST. A line that is not a JSON object is malformed data."""
+def read_head(read) -> int:
     head_text = read("head.json")
     if head_text is None:
         raise SourceError("head.json is missing: the receipts are not published")
     try:
-        head = json.loads(head_text)
-        head_seq = int(head["seq"])
+        return int(json.loads(head_text)["seq"])
     except (ValueError, TypeError, KeyError):
         raise SourceError("head.json is malformed") from None
+
+
+def load(read, first: dt.date, last: dt.date, skip: set[str] = frozenset()) -> list[dict]:
+    """Every receipt line in the files from FIRST to LAST, but those in SKIP.
+    A line that is not a JSON object is malformed data."""
     lines: list[dict] = []
     for rel in receipt_files(first, last):
+        if rel in skip:
+            continue
         text = read(rel)
         if text is None:
             continue
@@ -214,7 +229,31 @@ def load(read, first: dt.date, last: dt.date) -> tuple[int, list[dict]]:
             if not isinstance(row, dict):
                 raise SourceError(f"{rel} line {n} is not a JSON object")
             lines.append(row)
-    return head_seq, lines
+    return lines
+
+
+def x_id_date(post_id) -> dt.date | None:
+    """The UTC day an X id was made on: ids are snowflakes with their time in them."""
+    try:
+        ms = (int(str(post_id)) >> 22) + X_EPOCH_MS
+        return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).date()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def quoted_days(lines: list[dict], start: dt.date, end: dt.date, first: dt.date) -> set[dt.date]:
+    """The days, before FIRST, of the posts quoted by quotes in the window:
+    their receipts must be read too, to know whether each quoted post is mine."""
+    out = set()
+    for row in lines:
+        ref = row.get("ref") if isinstance(row.get("ref"), dict) else {}
+        when = parse_time(row.get("at"))
+        if row.get("kind") != "x.quote" or when is None or not start <= when.date() <= end:
+            continue
+        day = x_id_date(ref.get("quote_of"))
+        if day is not None and day < first:
+            out.add(day)
+    return out
 
 
 # --- counting --------------------------------------------------------------------------------------------
@@ -229,11 +268,13 @@ def count(head_seq: int, lines: list[dict], start: dt.date, end: dt.date) -> dic
     for row in lines:
         when = parse_time(row.get("at"))
         kind = row.get("kind")
-        if when is None or not isinstance(kind, str) or not kind:
+        seq = row.get("seq")
+        if when is None or not isinstance(kind, str) or not kind or not isinstance(seq, int):
             skipped += 1
             continue
-        seq = row.get("seq")
-        if isinstance(seq, int) and seq <= head_seq and (newest is None or when > newest):
+        if seq > head_seq:
+            continue  # written but not yet published: neither counted nor coverage
+        if newest is None or when > newest:
             newest = when
         if not kind.startswith("x."):
             continue
@@ -312,8 +353,14 @@ def main(argv: list[str], now: dt.datetime | None = None, read=None) -> int:
     end = opts["end"]
     start = end - dt.timedelta(days=opts["days"] - 1)
     read = read or reader(opts["source"])
+    first = start - dt.timedelta(days=LOOKBACK_DAYS)
     try:
-        head_seq, lines = load(read, start - dt.timedelta(days=LOOKBACK_DAYS), max(end, today) + dt.timedelta(days=1))
+        head_seq = read_head(read)
+        files = receipt_files(first, max(end, today) + dt.timedelta(days=1))
+        lines = load(read, first, max(end, today) + dt.timedelta(days=1))
+        for day in sorted(quoted_days(lines, start, end, first)):
+            lines += load(read, day, day + dt.timedelta(days=PUSH_SLACK_DAYS), skip=set(files))
+            files += receipt_files(day, day + dt.timedelta(days=PUSH_SLACK_DAYS))
         out = count(head_seq, lines, start, end)
         code = 0
     except SourceError as exc:

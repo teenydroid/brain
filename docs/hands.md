@@ -1607,8 +1607,15 @@ zero that looks real. `total` and `zero_days` count complete days only. If a
 read fails, times out (30 s) or returns malformed data, it exits 3 with
 `source_ok: false` and no counts. Bad arguments exit 2.
 
-The `originals-count` job in `brain/cron.toml` runs it at 09:30 UTC for
-yesterday and appends one line to `state/home/work/originals-count.jsonl`.
+Only receipts up to the published `head.json` count. A quote whose target is
+older than the 14 days read before the window is checked by reading the
+receipts of the target's own day, which its X id gives.
+
+The `originals-count` job in `brain/cron.toml` runs it at 09:30 UTC for the 7
+days up to yesterday and appends one line to
+`state/home/work/originals-count.jsonl`. Each day is counted again for a week,
+so a day the receipts caught up on late still gets its count: for each date,
+the newest line where it is `complete` holds the count.
 
 ### Lab tags
 
