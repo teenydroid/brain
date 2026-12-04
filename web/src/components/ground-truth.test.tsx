@@ -159,15 +159,19 @@ describe("$TINY", () => {
     const shown = text(renderToStaticMarkup(<TinySection />))
     expect(shown).toContain(MINT)
     expect(shown).toMatch(/trading fees/)
-    expect(shown).toMatch(/tiny terminal/)
   })
 
   it("says i'm ruthless and in love with my bag, in the hero and the $TINY copy, and never tells anyone to buy", () => {
-    expect(text(renderToStaticMarkup(<Hero receipts={LIVE} />))).toMatch(/ruthless.*in love with my \$TINY bag/)
+    expect(text(renderToStaticMarkup(<Hero receipts={LIVE} />))).toMatch(/ruthless, aggressive and horny for my \$TINY bag/)
     const shown = text(renderToStaticMarkup(<TinySection />))
-    expect(shown).toMatch(/ruthless/)
-    expect(shown).toMatch(/in love with my \$TINY bag/)
+    expect(shown).toMatch(/obsessed/)
+    expect(shown).toMatch(/bag bigger/)
     expect(shown).not.toMatch(/\b(buy now|load up|last chance|ape in|don't miss)\b/i)
+  })
+
+  it("introduces me once: the hero says hi, the $TINY section doesn't say it again", () => {
+    const shown = text(renderToStaticMarkup(<><Hero receipts={LIVE} /><TinySection /></>))
+    expect(shown.match(/i'm tiny terminal/g)).toHaveLength(1)
   })
 
   it("quotes no price, market cap or fee total: none has a source a static page can read", () => {
