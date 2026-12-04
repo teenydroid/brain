@@ -196,7 +196,9 @@ export function splitGrep(args: Word[]): { patterns: Word[]; rest: Word[] } {
       if (name === "--regexp") {
         named = true;
         if (value) patterns.push(value);
-        continue; // --regexp=PAT: the pattern rides in the option
+        // --regexp=PAT: the pattern rides in the option word, and is judged like any other.
+        else if (inline) patterns.push({ ...w, text: t.slice(name.length + 1) });
+        continue;
       }
       if (GREP_FILE_LONG.includes(name)) {
         if (name === "--file") named = true;
@@ -218,6 +220,7 @@ export function splitGrep(args: Word[]): { patterns: Word[]; rest: Word[] } {
       if (ch === "e") {
         named = true;
         if (value) patterns.push(value);
+        else if (glued) patterns.push({ ...w, text: glued }); // -ePAT
       } else if (ch === "f") {
         named = true;
         if (value) rest.push(value);

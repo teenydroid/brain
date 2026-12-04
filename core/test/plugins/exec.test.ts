@@ -350,8 +350,16 @@ describe("exec: the other agents", () => {
       // A path glued to an option (-f/x) is refused before it is read: paths go as words of their own.
       expect(blocked(await run(f, "babysitter", c)), c).toMatch(/closed|outside|carries a path/);
     }
-    expect(blocked(await run(f, "babysitter", "grep foo* pr.json"))).toMatch(/quote the/);
+    // A pattern written inside its option is judged too: the shell would still expand it after the guard.
+    for (const c of ["grep foo* pr.json", "grep --regexp=foo* pr.json", "grep -efoo* pr.json", "grep -rnefoo* ."]) {
+      expect(blocked(await run(f, "babysitter", c)), c).toMatch(/quote the/);
+    }
+    for (const c of [`grep -e $(cat ${secret}) pr.json`, `grep --regexp=$(cat ${secret}) pr.json`, `grep -e$(cat ${secret}) pr.json`]) {
+      expect(blocked(await run(f, "babysitter", c)), c).toBeDefined();
+    }
+    expect(blocked(await run(f, "babysitter", "grep --regexp=x -e'y' pr.json"))).toBeUndefined();
     ownRepo(f);
+    expect(blocked(await run(f, "mind", "git grep --regexp=foo* -- work/a.txt"))).toMatch(/quote the/);
     expect(blocked(await run(f, "mind", 'git grep -n "" -- work/a.txt'))).toBeUndefined();
     expect(blocked(await run(f, "mind", `git grep -n x -- ${secret}`))).toMatch(/closed|outside/);
   });
@@ -366,7 +374,10 @@ describe("exec: the other agents", () => {
     expect(names(splitGrep(words("-A", "3", "x", "f")))).toEqual([["x"], ["-A", "f"]]);
     expect(names(splitGrep(words("-C3", "x", "f")))).toEqual([["x"], ["-C3", "f"]]);
     expect(names(splitGrep(words("--context", "3", "x", "f")))).toEqual([["x"], ["--context", "f"]]);
-    expect(names(splitGrep(words("--regexp=x", "f")))).toEqual([[], ["f"]]);
+    expect(names(splitGrep(words("--regexp=x", "f")))).toEqual([["x"], ["f"]]);
+    expect(names(splitGrep(words("-ex", "f")))).toEqual([["x"], ["-ex", "f"]]);
+    expect(names(splitGrep(words("-rnex", "f")))).toEqual([["x"], ["-rnex", "f"]]);
+    expect(names(splitGrep(words("--regexp=", "f")))).toEqual([[""], ["f"]]);
     expect(names(splitGrep(words("--color", "x", "f")))).toEqual([["x"], ["--color", "f"]]);
     expect(names(splitGrep(words("--", "-x", "f")))).toEqual([["-x"], ["--", "f"]]);
   });
