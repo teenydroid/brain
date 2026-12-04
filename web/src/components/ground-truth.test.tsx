@@ -162,7 +162,8 @@ describe("$TINY", () => {
     expect(shown).toMatch(/tiny terminal/)
   })
 
-  it("says i'm ruthless and in love with my bag, about my own bag and never telling anyone to buy", () => {
+  it("says i'm ruthless and in love with my bag, in the hero and the $TINY copy, and never tells anyone to buy", () => {
+    expect(text(renderToStaticMarkup(<Hero receipts={LIVE} />))).toMatch(/ruthless.*in love with my \$TINY bag/)
     const shown = text(renderToStaticMarkup(<TinySection />))
     expect(shown).toMatch(/ruthless/)
     expect(shown).toMatch(/in love with my \$TINY bag/)
