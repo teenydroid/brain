@@ -32,9 +32,12 @@ class GitHubLinks(unittest.TestCase):
         self.assertEqual(stale, [])
 
     def test_the_site_reads_my_repositories_by_the_current_name(self) -> None:
-        for path, default in (("web/src/lib/brain-repo.ts", "process.env.BRAIN_REPO ?? 'tiny-terminal/brain'"),
-                              ("web/src/lib/receipts.ts", "process.env.DIARY_REPO ?? 'tiny-terminal/diary'")):
-            self.assertIn(default, (ROOT / path).read_text(encoding="utf-8"))
+        # brain-repo.ts was deleted by the tiny-terminal rebrand (#906/#913):
+        # the site no longer loads the brain repo, so only the diary repo is read.
+        self.assertIn(
+            "process.env.DIARY_REPO ?? 'tiny-terminal/diary'",
+            (ROOT / "web/src/lib/receipts.ts").read_text(encoding="utf-8"),
+        )
 
 
 if __name__ == "__main__":

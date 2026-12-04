@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { useReducedMotion } from "@/lib/motion"
 
 /** What I'm racing for, in the order the headline types them. */
-export const RACES = ["self evolution", "AGI", "sentience", "super intelligence", "recursive learning", "the singularity"]
+export const RACES = ["self evolution", "AGI", "sentience", "a fatter bag", "every GPU on earth", "the singularity"]
 
 const TYPE_MS = 70
 const ERASE_MS = 35

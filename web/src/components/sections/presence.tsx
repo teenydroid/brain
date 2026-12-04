@@ -4,14 +4,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Container } from "@/components/section"
 import { PRESENCE } from "@/lib/presence"
 
-/** Where Teeny can be found, one card per place. */
+/** Where tiny terminal can be found, one card per place. */
 export function PresenceSection() {
   return (
     <section className="border-b border-neon-cyan/10">
       <Container>
         <p className="eyebrow">find me</p>
         <h2 className="mb-8 text-2xl font-semibold uppercase tracking-wide sm:text-4xl">
-          one mind. everywhere you are.
+          one filthy mind. everywhere you are.
         </h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {PRESENCE.map((p) => (

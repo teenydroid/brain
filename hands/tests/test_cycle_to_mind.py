@@ -2,11 +2,12 @@
 `hand_over`, docs/evolve.md "The cycle"): the cycle decides, the mind builds,
 the babysitter merges.
 
-- Each issue the file stage files becomes one ask in the ledger (source
-  `cycle`, id `cycle:<issue>`) and one note in the mind's inbox,
-  `cycle-<issue>.md`, past the guard; filed.json records {issue, ask}. A
-  frozen issue goes too, draft-only. An issue is never handed over twice. A
-  dry run says what it would hand over and writes nothing.
+- Each issue the cycle files, once its claim window has passed with nobody
+  on it, becomes one ask in the ledger (source `cycle`, id `cycle:<issue>`)
+  and one note in the mind's inbox, `cycle-<issue>.md`, past the guard;
+  implemented.json records {issue, ask}. A frozen issue goes too, draft-only.
+  An issue is never handed over twice, and an ask a person took since is
+  withdrawn. A dry run says what it would hand over and writes nothing.
 - `teeny pr` takes the ask from a `request: R` line of its body as well as
   from "request", and a cycle ask's pull request closes its issue.
 - When that pull request merges the babysitter records `merged` with its
@@ -46,6 +47,9 @@ def item(**over):
         "change": "Add the quote mentions to the reply queue in `bin/x-replies`.",
         "files": ["brain/playbooks/x-reply.md"],
         "frozen": False,
+        "interface": "`bin/x-replies` queues each quote mention as a reply job; it prints one JSON line per run.",
+        "failure_modes": [{"when": "the mentions call fails", "then": "the run queues nothing and says why"}],
+        "states": [],
         "acceptance": ["a test shows a quote mention reaches the reply queue"],
         "metric": {"name": "quote replies", "how": "hands/stats report", "baseline": "3/41", "target": "20/41",
                    "by_when": "3 days after merge"},
@@ -179,6 +183,13 @@ class HandOverTest(unittest.TestCase):
     def test_an_issue_the_plan_does_not_have_is_skipped(self):
         got = {"issues": [{"title": "not in the plan", "number": 5}]}
         self.assertEqual(hand_over(FakeLayers(), got), [{"issue": 5, "skipped": "not in the plan"}])
+
+    def test_an_issue_filed_before_the_spec_fields_is_still_handed_over(self):
+        old = {k: v for k, v in item().items() if k not in ("interface", "failure_modes", "states")}
+        layers = FakeLayers()
+        out = cycle_file.hand_over({"issues": [{"title": old["title"], "number": 870}]}, {"items": [old]}, REPO_NAME,
+                                   layers, at=lambda: "2026-12-04T06:30:00Z")
+        self.assertEqual([h.get("ask") for h in out], [100])
 
     def test_cycle_to_mind_0_turns_it_off(self):
         with mock.patch.dict(os.environ, {"CYCLE_TO_MIND": "0"}):
@@ -319,40 +330,152 @@ class FakePulls:
         return [], False
 
 
+def open_issue(number, cycle_date="2026-12-03", created="2026-12-03T06:40:00Z", **over):
+    labels = [{"name": "evolve:cycle"}, {"name": f"cycle:{cycle_date}"}, *over.pop("labels", [])]
+    return {"number": number, "title": "t", "labels": labels, "assignees": [], "createdAt": created,
+            "comments": [], "closedByPullRequestsReferences": [], **over}
+
+
 class StageTest(LedgerCase):
-    """cycle.py's file stage: filed.json records what went to the mind."""
+    """The file stage files and tells my mind nothing; the implement stage (and the
+    hourly check) hands each issue over once its claim window has passed with
+    nobody on it, and withdraws an ask a person took since."""
 
-    def stage(self, dry_run, gh):
-        day = self.root / "state" / "cycles" / "2026-12-03"
-        day.mkdir(parents=True)
-        (day / "plan.json").write_text(json.dumps(PLAN))
+    def setUp(self):
+        super().setUp()
+        self.cycles = self.root / "state" / "cycles"
+        self.day = self.cycles / "2026-12-03"
+        self.day.mkdir(parents=True)
+        (self.day / "plan.json").write_text(json.dumps(PLAN))
         sqlite3.connect(self.root / "state" / "hands.db").close()
-        with mock.patch.object(cycle, "STATE", self.root / "state"):
-            cycle.stage_file(day, "2026-12-03", {"gh": gh, "dry_run": dry_run, "layers": self.layers()})
-        return day
+        self.patches = [mock.patch.object(cycle, "STATE", self.root / "state"),
+                        mock.patch.object(cycle, "CYCLES", self.cycles),
+                        mock.patch.dict(os.environ, {"CYCLE_IMPLEMENT": "0", "CYCLE_TO_MIND": "1"})]
+        for patch in self.patches:
+            patch.start()
 
-    def test_a_live_run_records_issue_and_ask_in_filed_json(self):
+    def tearDown(self):
+        for patch in reversed(self.patches):
+            patch.stop()
+        super().tearDown()
+
+    def file(self, dry_run=False):
         from test_cycle import FakeGh
 
-        day = self.stage(False, FakeGh())
-        got = json.loads((day / "filed.json").read_text())
-        self.assertEqual([(h["issue"], h.get("draft_only", False)) for h in got["handed"]],
-                         [(901, False), (902, True)])
-        self.assertTrue(all(isinstance(h["ask"], int) for h in got["handed"]))
+        cycle.stage_file(self.day, "2026-12-03", {"gh": FakeGh(), "dry_run": dry_run, "layers": self.layers()})
+
+    def implement(self, date, issues, now, dry_run=False, pulls="[]", layers=None):
+        from test_cycle import FakeGh
+
+        day = self.cycles / date
+        day.mkdir(parents=True, exist_ok=True)
+        gh = FakeGh({"issue list": json.dumps(issues), "pr list": pulls})
+        cycle.stage_implement(day, date, {"gh": gh, "dry_run": dry_run, "now": at(now),
+                                          "layers": layers or self.layers()})
+        return json.loads((day / ("implemented.dry.json" if dry_run else "implemented.json")).read_text())
+
+    def test_filing_hands_nothing_to_my_mind(self):
+        self.file()
+        got = json.loads((self.day / "filed.json").read_text())
+        self.assertEqual([i["number"] for i in got["issues"]], [901, 902])
+        self.assertNotIn("handed", got)
+        self.assertFalse(self.inbox.exists())
+
+    def test_an_issue_waits_out_its_claim_window_then_goes_once(self):
+        self.file()
+        issues = [open_issue(901), open_issue(902, labels=[{"name": "evolve:frozen"}])]
+        same_day = self.implement("2026-12-03", issues, "2026-12-03T07:00:00Z")
+        self.assertEqual(same_day["handed"], [])
+        self.assertEqual({w["why"] for w in same_day["left"]}, {"in its claim window"})
+        self.assertFalse(self.inbox.exists())
+        next_day = self.implement("2026-12-04", issues, "2026-12-04T06:30:00Z")
+        self.assertEqual([(h["issue"], h.get("draft_only", False)) for h in next_day["handed"]],
+                         [(901, False), (902, True)])  # a frozen one goes too, draft-only
         self.assertEqual(sorted(p.name for p in self.inbox.iterdir()), ["cycle-901.md", "cycle-902.md"])
+        again = self.implement("2026-12-05", issues, "2026-12-05T06:30:00Z")
+        self.assertEqual((again["handed"], again["left"]), ([], []))
+        self.assertEqual(len(requests.listing()["requests"]), 2)
 
-    def test_a_dry_run_writes_only_filed_dry_json(self):
-        from test_cycle import FakeGh
+    def test_a_good_first_issue_waits_three_cycles(self):
+        self.file()
+        gfi = [open_issue(901, labels=[{"name": "good first issue"}])]
+        self.assertEqual(self.implement("2026-12-05", gfi, "2026-12-05T06:30:00Z")["handed"], [])
+        self.assertEqual([h["issue"] for h in self.implement("2026-12-06", gfi, "2026-12-06T06:30:00Z")["handed"]],
+                         [901])
 
-        day = self.stage(True, FakeGh())
-        got = json.loads((day / "filed.dry.json").read_text())
-        self.assertEqual([h["would_hand"] for h in got["handed"]], [True, True])
-        self.assertFalse((day / "filed.json").exists())
+    def test_a_person_on_it_keeps_it_from_my_mind(self):
+        # #883: a person opened a pull request for it the same day; my mind built it again.
+        self.file()
+        claimed = open_issue(901, comments=[{"author": {"login": "someone"}, "body": "I'll take this",
+                                             "createdAt": "2026-12-03T09:00:00Z"}])
+        pull = json.dumps([{"number": 888, "body": "Closes #902", "headRefName": "fix-902"}])
+        got = self.implement("2026-12-04", [claimed, open_issue(902)], "2026-12-04T06:30:00Z", pulls=pull)
+        self.assertEqual(got["handed"], [])
+        self.assertEqual({w["issue"]: w["why"] for w in got["left"]},
+                         {901: "claimed by a person", 902: "a pull request is open"})
+        self.assertFalse(self.inbox.exists())
+
+    def test_an_ask_a_person_took_after_the_hand_over_is_withdrawn(self):
+        self.file()
+        self.implement("2026-12-04", [open_issue(901)], "2026-12-04T06:30:00Z")
+        ask = requests.get(1)["request"]
+        self.assertEqual(ask["status"], "pending")
+        pull = json.dumps([{"number": 950, "body": "Fixes #901", "headRefName": "someone/fix"}])
+        got = self.implement("2026-12-05", [open_issue(901)], "2026-12-05T06:30:00Z", pulls=pull)
+        self.assertEqual(got["withdrawn"], [{"issue": 901, "ask": 1, "withdrawn": "a pull request is open"}])
+        self.assertEqual(requests.get(1)["request"]["status"], "declined")
+        self.assertFalse((self.inbox / "cycle-901.md").exists())  # moved to done/: my mind never builds it
+
+    def test_an_ask_my_mind_already_built_is_never_withdrawn(self):
+        self.file()
+        self.implement("2026-12-04", [open_issue(901)], "2026-12-04T06:30:00Z")
+        requests.outcome(1, "in_pr", "opened it", pr=960)
+        pull = json.dumps([{"number": 960, "body": "Closes #901", "headRefName": "teeny/mind-cycle-901"}])
+        got = self.implement("2026-12-05", [open_issue(901)], "2026-12-05T06:30:00Z", pulls=pull)
+        self.assertNotIn("withdrawn", got)
+        self.assertEqual(requests.get(1)["request"]["status"], "in_pr")
+
+    def test_a_dry_run_says_what_it_would_hand_over_and_writes_nothing(self):
+        self.file()
+        got = self.implement("2026-12-04", [open_issue(901)], "2026-12-04T06:30:00Z", dry_run=True)
+        self.assertEqual([h.get("would_hand") for h in got["handed"]], [True])
         self.assertFalse(self.inbox.exists())
         conn = sqlite3.connect(self.root / "state" / "hands.db")
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
         conn.close()
         self.assertNotIn("build_requests", tables)
+
+    def test_an_issue_whose_cycle_left_no_plan_waits_and_says_so(self):
+        got = self.implement("2026-12-04", [open_issue(901, cycle_date="2026-11-01",
+                                                      created="2026-11-01T06:40:00Z")], "2026-12-04T06:30:00Z")
+        self.assertEqual(got["left"], [{"issue": 901, "why": "its cycle's plan.json or filed.json is gone"}])
+
+    def test_the_hourly_check_hands_over_within_the_hour(self):
+        from test_cycle import FakeGh
+
+        self.file()
+        gh = FakeGh({"issue list": json.dumps([open_issue(901)])})
+        layers = self.layers()
+        with mock.patch.object(cycle_file, "Layers", lambda root, db: layers):
+            got = cycle.hand_over_hourly(False, gh=gh, now=at("2026-12-04T01:20:00Z"))
+        self.assertEqual(got, {"handed": [901], "withdrawn": [], "waiting": 0})
+        with mock.patch.dict(os.environ, {"CYCLE_TO_MIND": "0"}):
+            self.assertEqual(cycle.hand_over_hourly(False, gh=gh), {"off": "CYCLE_TO_MIND=0"})
+
+    def test_cycle_implement_1_still_takes_the_old_path(self):
+        from test_cycle import FakeGh
+
+        with mock.patch.dict(os.environ, {"CYCLE_IMPLEMENT": "1"}):
+            day = self.cycles / "2026-12-04"
+            day.mkdir()
+            cycle.stage_implement(day, "2026-12-04", {"gh": FakeGh(), "dry_run": True, "now": at("2026-12-04T06:30:00Z"),
+                                                      "date": "2026-12-04"})
+            self.assertIn("would_take", json.loads((day / "implemented.dry.json").read_text()))
+
+
+def at(iso):
+    from datetime import datetime
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
 
 
 class BrokerCycleAskTest(tba.AskCase):

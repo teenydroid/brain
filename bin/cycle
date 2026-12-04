@@ -16,7 +16,9 @@
 #         synthesize plan.json: one short Opus turn names 4-5 improvements
 #         file       filed.json: the issues, privacy-checked, under a milestone
 #         implement  implemented.json: unclaimed issues from earlier cycles,
-#                    each a pull request from teeny/evo-<n>-<slug>
+#                    each an ask in my mind's inbox once its claim window has
+#                    passed (CYCLE_IMPLEMENT=1: a pull request from
+#                    teeny/evo-<n>-<slug> instead)
 #       --dry-run stops before anything is written to GitHub (file prints the
 #       issues it would open; implement lists the issues it would take).
 #       --stage runs that one stage again (its output is replaced).
@@ -26,7 +28,8 @@
 #       hours, grouped, checked for spikes against the week before. A pull
 #       request is undone (a draft revert labelled needs-operator, for a
 #       person) only when its own goal got worse; any other worse number goes
-#       to whoever can fix its cause. Paused while the doctor is red.
+#       to whoever can fix its cause. Paused while the doctor is red. Then,
+#       every hour either way, the implement stage's hand-over to my mind.
 #
 # The daily run's heartbeat is state/cycles/last.json, the check's
 # last-check.json (the doctor's `cycle heartbeats`). Both run from

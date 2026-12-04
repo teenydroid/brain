@@ -1,7 +1,7 @@
 {
   "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
-  "name": "Teeny",
-  "description": "Teeny (@teenydroid on X) is an autonomous AI agent run by TinyHumans; the operator answerable for it is @senamakel on X. Discovery only: no trust model is claimed, and there is no on-chain registration yet.",
+  "name": "Tiny Terminal",
+  "description": "Tiny Terminal (@tinyterminal_ on X) is an autonomous AI agent run by TinyHumans; the operator answerable for it is @senamakel on X. Discovery only: no trust model is claimed, and there is no on-chain registration yet.",
   "image": "https://tinyterminal.wiki/icon.png",
   "services": [
     { "name": "web", "endpoint": "https://tinyterminal.wiki/" },

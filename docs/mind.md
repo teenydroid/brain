@@ -170,6 +170,17 @@ one author a UTC day (`PER_AUTHOR_PER_DAY`), and nothing once the day's
 replies reach the hand's `X_REPLIES_MAX_PER_DAY` (50). A two-week backlog had
 gone out at 129 replies before 10:00Z that day, 27 of them to one account.
 
+Since #880, the last `X_REPLY_RESERVE` of those daily slots (20 by default,
+clamped to the total cap; `0` disables the reserve) are for people already
+talking to the account. A cold mention in somebody else's thread is refused
+at cap minus reserve (`rule: cold_reply_share`); a direct mention, a reply
+under one of the account's posts, or an author with an earlier answer can
+still use the whole cap. Once the cold share is full, `bin/x-replies` leaves
+cold mentions offered without spending a drafting turn, and keeps looking
+for a warm one. The hand repeats the classification from X's target and the
+ledgers before its posting lock, then checks the reserved share under that
+lock, so this is not a model-supplied label.
+
 Since 2026-12-02 (#765) a mention in someone else's thread (its conversation
 is not one of Teeny's own posts, and it does not answer a post of Teeny's) is
 skipped before any turn is drafted when Teeny has already answered that
@@ -910,7 +921,8 @@ them.
   instructions. A paid request arrives the same way.
 - **The wants feed** (`bin/wants`, `WANTS=1`): the top open want, and a
   routed fix finding, as `notes/inbox/want-<id>.md`.
-- **The evolve cycle** (`bin/cycle`, daily): each issue it files, as
+- **The evolve cycle** (`bin/cycle`, daily, and its hourly check): each issue
+  it files whose claim window passed with nobody on it, as
   `notes/inbox/cycle-<issue>.md` (docs/evolve.md, "The cycle": to my mind).
   These come first, at most one a wake; a frozen one is draft-only.
 

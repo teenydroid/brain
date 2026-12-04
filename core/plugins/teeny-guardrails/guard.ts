@@ -28,6 +28,8 @@ const PASSIVE = new Set(["tool_search", "memory_search", "memory_get", "process"
 /** The tool-search controls, which are never themselves the target of a dispatch. */
 const CONTROLS = new Set(["tool_search", "tool_describe", "dispatch_action"]);
 const MAX_RUNS_KEPT = 4096;
+/** How much of a looping call's arguments its loop line keeps. */
+const LOOP_CALL_CHARS = 300;
 /** How long a run counts as already given its wake block: longer than the 25 minutes a mind wake may last. */
 export const WAKE_BLOCK_HOLD_MS = 30 * 60 * 1000;
 /**
@@ -308,19 +310,23 @@ export class Guardrails {
         const oldest = this.looped.values().next().value;
         if (oldest !== undefined) this.looped.delete(oldest);
       }
-      this.recordLoop(agent, key, tool, n, turn);
+      this.recordLoop(agent, key, tool, n, turn, sig.slice(tool.length + 1));
       return `you have made this exact ${tool} call ${n} times in a row; the run ends here as a loop`;
     }
     if (n >= limit) return `you have made this exact ${tool} call ${n} times in a row; change it or stop`;
     return undefined;
   }
 
-  /** The loop, one line to state/mind/loops.jsonl. Best effort: a record that cannot be written never stops a run. */
-  private recordLoop(agent: AgentPolicy, key: string, tool: string, calls: number, turn: { runId?: string; sessionKey?: string }): void {
+  /**
+   * The loop, one line to state/mind/loops.jsonl. Best effort: a record that cannot be written never stops a run.
+   * `call` is the start of the repeated call's arguments, so whoever picks the work up next can be told what the
+   * run kept doing (hands/lib/teeny_hands/babysit/sitter.py puts it in the babysitter's next brief).
+   */
+  private recordLoop(agent: AgentPolicy, key: string, tool: string, calls: number, turn: { runId?: string; sessionKey?: string }, args: string): void {
     try {
       const dir = join(this.policy.stateDir, "mind");
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const line = { at: new Date((this.deps.now ?? Date.now)()).toISOString(), agent: agent.id, run: key.slice(agent.id.length + 1), status: "loop", tool, calls,
+      const line = { at: new Date((this.deps.now ?? Date.now)()).toISOString(), agent: agent.id, run: key.slice(agent.id.length + 1), status: "loop", tool, calls, call: args.slice(0, LOOP_CALL_CHARS),
         ...(turn.runId ? { runId: turn.runId } : {}), ...(turn.sessionKey ? { sessionKey: turn.sessionKey } : {}) };
       appendFileSync(join(dir, "loops.jsonl"), `${JSON.stringify(line)}\n`, { mode: 0o600 });
     } catch {
