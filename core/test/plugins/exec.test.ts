@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { link, makeFixture, blocked, rewritten, write, type Fixture } from "./fixture.js";
+import { splitGrep } from "../../plugins/teeny-guardrails/exec.js";
 
 async function run(f: Fixture, agent: string, command: string, extra: Record<string, unknown> = {}) {
   return f.call(agent, "exec", { command, ...extra });
@@ -331,6 +332,54 @@ describe("exec: the other agents", () => {
     write(join(home, "sub", ".git"), "gitdir: ../mine/.git/modules/sub\n");
     write(join(home, "mine", ".git", "HEAD"), "ref: refs/heads/main\n");
     expect(blocked(await run(f, "babysitter", "git -C sub status"))).toBeUndefined();
+  });
+
+  it("grep's pattern is a pattern, not a path; its files are still judged", async () => {
+    // 2026-12-04 06:51 and 13:54: `grep -n "" f` (every line, numbered) was refused as "the path is missing", and the
+    // babysitter sent it again until it was stopped as a loop.
+    const f = makeFixture();
+    const secret = `${f.root}/secrets/teeny.env`;
+    for (const c of ['grep -n "" pr.json', 'grep -c "" pr.json', 'grep -rn "BRAIN_REPO" .', "grep -A 3 x pr.json",
+                     'grep "/srv/teeny/state/x" pr.json', "grep -e a -e b pr.json", "grep -rne a pr.json", "grep --color x pr.json",
+                     "grep --include='*.json' -rn x .", "grep -- -x pr.json"]) {
+      expect(blocked(await run(f, "babysitter", c)), c).toBeUndefined();
+    }
+    for (const c of [`grep -n "" ${secret}`, `grep -e x ${secret}`, `grep -f ${secret} pr.json`, `grep -f${secret} pr.json`,
+                     `grep --file ${secret} pr.json`, `grep --color x ${secret}`, `grep -A 3 x ${secret}`, `grep -- -x ${secret}`,
+                     `grep -e a -e b pr.json ${secret}`, `grep -rnf ${secret} pr.json`, `grep x pr.json ${secret}`]) {
+      // A path glued to an option (-f/x) is refused before it is read: paths go as words of their own.
+      expect(blocked(await run(f, "babysitter", c)), c).toMatch(/closed|outside|carries a path/);
+    }
+    // A pattern written inside its option is judged too: the shell would still expand it after the guard.
+    for (const c of ["grep foo* pr.json", "grep --regexp=foo* pr.json", "grep -efoo* pr.json", "grep -rnefoo* ."]) {
+      expect(blocked(await run(f, "babysitter", c)), c).toMatch(/quote the/);
+    }
+    for (const c of [`grep -e $(cat ${secret}) pr.json`, `grep --regexp=$(cat ${secret}) pr.json`, `grep -e$(cat ${secret}) pr.json`]) {
+      expect(blocked(await run(f, "babysitter", c)), c).toBeDefined();
+    }
+    expect(blocked(await run(f, "babysitter", "grep --regexp=x -e'y' pr.json"))).toBeUndefined();
+    ownRepo(f);
+    expect(blocked(await run(f, "mind", "git grep --regexp=foo* -- work/a.txt"))).toMatch(/quote the/);
+    expect(blocked(await run(f, "mind", 'git grep -n "" -- work/a.txt'))).toBeUndefined();
+    expect(blocked(await run(f, "mind", `git grep -n x -- ${secret}`))).toMatch(/closed|outside/);
+  });
+
+  it("splitGrep reads grep's words as grep does", () => {
+    const words = (...t: string[]) => t.map((text, start) => ({ text, start, quoted: false, glob: false }));
+    const names = (got: { patterns: { text: string }[]; rest: { text: string }[] }) =>
+      [got.patterns.map((w) => w.text), got.rest.map((w) => w.text)];
+    expect(names(splitGrep(words("-n", "", "f")))).toEqual([[""], ["-n", "f"]]);
+    expect(names(splitGrep(words("-e", "a", "-e", "b", "f", "g")))).toEqual([["a", "b"], ["-e", "-e", "f", "g"]]);
+    expect(names(splitGrep(words("-f", "pats", "f")))).toEqual([[], ["-f", "pats", "f"]]);
+    expect(names(splitGrep(words("-A", "3", "x", "f")))).toEqual([["x"], ["-A", "f"]]);
+    expect(names(splitGrep(words("-C3", "x", "f")))).toEqual([["x"], ["-C3", "f"]]);
+    expect(names(splitGrep(words("--context", "3", "x", "f")))).toEqual([["x"], ["--context", "f"]]);
+    expect(names(splitGrep(words("--regexp=x", "f")))).toEqual([["x"], ["f"]]);
+    expect(names(splitGrep(words("-ex", "f")))).toEqual([["x"], ["-ex", "f"]]);
+    expect(names(splitGrep(words("-rnex", "f")))).toEqual([["x"], ["-rnex", "f"]]);
+    expect(names(splitGrep(words("--regexp=", "f")))).toEqual([[""], ["f"]]);
+    expect(names(splitGrep(words("--color", "x", "f")))).toEqual([["x"], ["--color", "f"]]);
+    expect(names(splitGrep(words("--", "-x", "f")))).toEqual([["-x"], ["--", "f"]]);
   });
 
   it("the operator and the evolver have no shell at all", async () => {

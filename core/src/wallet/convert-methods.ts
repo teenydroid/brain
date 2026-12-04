@@ -6,9 +6,12 @@
 // buy.py) checks every quote and holds its own caps before it ever asks for
 // an execute. What the core adds is plumbing it can verify itself: a quote is
 // single-use and expires, the transaction is signed only by the wallet's own
-// primary account for a chain the wallet supports, and every attempt is
-// written to the ledger (kinds swap/bridge/dapp, never counted against the
-// transfer caps) before anything is signed.
+// primary account for a chain the wallet supports, an EVM transaction goes
+// only to a contract this wallet knows (LI.FI's diamond or deBridge's) and
+// sends no native value beyond the confirmed input and the flat fee the
+// provider's own answer stated, and every attempt is written to the ledger
+// (kinds swap/bridge/dapp, never counted against the transfer caps) before
+// anything is signed.
 import { createHash } from "node:crypto";
 import type { CoreContext, RpcMethods } from "../server/types.js";
 import { evmPrivateKey, solanaKeypair } from "./derive.js";
@@ -33,6 +36,12 @@ const SOLANA_CHAIN_ID = "7565164";
  * pinned here: it is whatever `tx.to` a live LI.FI quote of ours returned.
  */
 const PINNED_SPENDERS = new Set(["0xef4fb24ad0916217251f553c0596f8edc630eb66", "0x663dc15d3c1ac63ff12e45ab68fea3f0a883c251"]);
+/**
+ * LI.FI's diamond, the only contract a LI.FI EVM transaction may go to (hands/wallet lifi.py DIAMOND: the same
+ * address on every network the wallet knows). A swap or bridge transaction to anything else — neither the diamond
+ * nor a pinned deBridge contract — is not signed, whoever's quote it arrived in.
+ */
+const PROVIDER_CONTRACTS = new Set([...PINNED_SPENDERS, "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae"]);
 const APPROVE_SELECTOR = "0x095ea7b3";
 const QUOTE_TTL_MS = 90_000;
 const DAPP_TTL_MS = 120_000;
@@ -59,6 +68,16 @@ function txOf(answer: unknown): ConvertQuote["tx"] {
     ...(typeof tx.data === "string" ? { data: tx.data } : {}),
     ...(tx.value !== undefined ? { value: String(tx.value) } : {}),
   };
+}
+
+/** The flat fee in the native coin the provider's answer states (deBridge's `fixFee`), as raw wei, when it states one. A stated fee that is not a whole number of wei refuses the quote: reading it as "no fee" would leave a native-input bridge's value unbounded above. */
+function feeOf(answer: unknown): string | undefined {
+  if (!isRecord(answer)) return undefined;
+  const fee = answer.fixFee;
+  if (fee === undefined || fee === null) return undefined;
+  const parsed = bigintOf(String(fee));
+  if (parsed === undefined) throw fail("the provider's quote states a flat fee (`fixFee`) that is not a whole number of wei; the quote was refused");
+  return parsed.toString();
 }
 
 export function convertMethods(rt: Runtime): RpcMethods {
@@ -111,6 +130,7 @@ export function convertMethods(rt: Runtime): RpcMethods {
     }
     if (body.slippage === undefined || body.slippage === null || body.slippage === "") body.slippage = "auto";
     const answer = await backendAnswer(ctx.env, rt.deps, { kind: "swap", body });
+    const fee = feeOf(answer);
     const quote = store(
       ctx,
       {
@@ -118,6 +138,7 @@ export function convertMethods(rt: Runtime): RpcMethods {
         signingChain: chain.signingChain,
         ...(chain.evmChainId !== undefined ? { evmChainId: chain.evmChainId } : {}),
         tx: txOf(answer),
+        ...(fee !== undefined ? { nativeFeeRaw: fee } : {}),
         summary: {
           fromToken: String(body.tokenIn ?? ""),
           toToken: String(body.tokenOut ?? ""),
@@ -136,6 +157,7 @@ export function convertMethods(rt: Runtime): RpcMethods {
     const chain = chainOf(text(body.srcChainId));
     const requestedFor = walletNow(ctx);
     const answer = await backendAnswer(ctx.env, rt.deps, { kind: "bridge", body });
+    const fee = feeOf(answer);
     const quote = store(
       ctx,
       {
@@ -143,6 +165,7 @@ export function convertMethods(rt: Runtime): RpcMethods {
         signingChain: chain.signingChain,
         ...(chain.evmChainId !== undefined ? { evmChainId: chain.evmChainId } : {}),
         tx: txOf(answer),
+        ...(fee !== undefined ? { nativeFeeRaw: fee } : {}),
         summary: {
           fromToken: String(body.srcChainTokenIn ?? ""),
           toToken: String(body.dstChainTokenOut ?? ""),
@@ -361,10 +384,25 @@ async function signAndSend(rt: Runtime, ctx: CoreContext, quote: ConvertQuote): 
     if (!to || !evm.isEvmAddress(to)) throw fail("the quote's transaction has no valid `to`");
     const wei = bigintOf(value ?? "0");
     if (wei === undefined) throw fail("the quote's transaction value is not a number");
-    // A swap paying in the chain's native coin sends exactly the confirmed amount, whatever the provider's transaction says.
-    if (quote.kind === "swap" && isNativeToken(quote.summary.fromToken)) {
+    // A provider's transaction is signed only for what was confirmed: it goes to a contract this wallet knows, and
+    // the native value it sends is the confirmed input (nothing, for a token input) plus at most the flat fee the
+    // provider's own answer stated. A dapp call's transaction is built here, not by a provider, and checkApproval
+    // has already bound it, so it is not checked again.
+    if (quote.kind !== "dapp") {
+      if (!PROVIDER_CONTRACTS.has(to.toLowerCase())) {
+        throw fail("the quote's transaction does not go to a contract this wallet knows (LI.FI's diamond or deBridge's contracts); it was not sent");
+      }
       const confirmed = bigintOf(quote.summary.amountRaw);
-      if (confirmed === undefined || wei > confirmed) throw fail("the quote's transaction would send more native value than the confirmed amount; it was not sent");
+      if (confirmed === undefined) throw fail("the quote does not say how much was confirmed; it was not sent");
+      const base = isNativeToken(quote.summary.fromToken) ? confirmed : 0n;
+      const fee = quote.nativeFeeRaw === undefined ? undefined : bigintOf(quote.nativeFeeRaw);
+      if (wei < base) throw fail("the quote's transaction would send less native value than the confirmed amount; it was not sent");
+      // A bridge paying in the native coin whose answer stated no flat fee may carry a provider fee the core
+      // cannot price (hands bounds it against its loss caps); every other case is bounded here.
+      const bounded = quote.kind === "swap" || fee !== undefined || base === 0n;
+      if (bounded && wei > base + (fee ?? 0n)) {
+        throw fail("the quote's transaction would send more native value than the confirmed amount; it was not sent");
+      }
     }
     const key = evmPrivateKey(seed, account.derivationPath);
     const rpc = rt.evm(ctx, network);

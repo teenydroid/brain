@@ -263,9 +263,9 @@ def buy_receipt(buy_id: int) -> Json:
 def receipt_for(ref: str) -> Json:
     """`receipt ID`: a payment's number, or `buy-N` for a $TINY buy."""
     text = str(ref).strip()
-    if text.startswith("buy-") and text[4:].isdigit():
+    if text.startswith("buy-") and text[4:].isascii() and text[4:].isdigit():
         return buy_receipt(int(text[4:]))
-    if text.isdigit():
+    if text.isascii() and text.isdigit():
         return receipt(int(text))
     raise hand.Refused("a receipt ID is a payment's number or buy-N", rule="unknown")
 

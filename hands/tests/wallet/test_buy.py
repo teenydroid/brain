@@ -241,8 +241,9 @@ class BuyTest(Scratch):
         self.assertEqual((due["id"], due["kind"], due["asset"], due["amount"], due["signature"]), ("buy-1", "tiny_buy", "USDC", "10", SIG))
         self.assertIn("never sells", due["for"])
         self.assertEqual(reads.receipt_for("buy-1")["receipt"]["url"], due["url"])
-        with self.assertRaises(hand.Refused):
-            reads.receipt_for("buy-2")
+        for ref in ("buy-2", "buy-²", "²"):
+            with self.subTest(ref=ref), self.assertRaises(hand.Refused):
+                reads.receipt_for(ref)
 
     def test_a_buy_counts_against_the_wallets_daily_cap_for_payments_too(self):
         buy.buy_tiny()
@@ -280,6 +281,8 @@ class BuyTest(Scratch):
             ("TINY_BUY_MIN_USDC", "11"),
             ("TINY_BUY_SLIPPAGE_BPS", "101"),
             ("TINY_BUY_SLIPPAGE_BPS", "1.5"),
+            ("TINY_BUY_SLIPPAGE_BPS", "²"),
+            ("TINY_BUY_MAX_PRICE_IMPACT_BPS", "5²"),
             ("TINY_BUY_MAX_PRICE_IMPACT_BPS", "500"),
             ("TINY_BUY_TEAM_ADDRESSES", None),
             ("TINY_BUY_TEAM_ADDRESSES", "not-an-address"),

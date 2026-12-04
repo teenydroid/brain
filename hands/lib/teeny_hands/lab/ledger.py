@@ -94,7 +94,7 @@ def _line(value: Any, name: str, most: int) -> str:
 
 
 def _whole(value: Any, name: str, low: int, high: int) -> int:
-    if isinstance(value, str) and value.strip().isdigit():
+    if isinstance(value, str) and value.strip().isdecimal():
         value = int(value.strip())
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
         raise hand.HandError(f'"{name}" is a whole number from {low} to {high}')

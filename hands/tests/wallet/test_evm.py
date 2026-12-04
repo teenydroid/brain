@@ -153,6 +153,14 @@ class CapsTest(Scratch):
         with self.assertRaises(caps.CapsError):
             caps.load(hand.secrets())
 
+    def test_a_loss_in_non_ascii_digits_is_refused_as_a_caps_error(self):
+        # "²" and "①" are str.isdigit() but int() cannot read them.
+        for value in ("²", "3²", "①"):
+            with self.subTest(value=value):
+                self.configure(WALLET_MAX_CONVERT_LOSS_BPS=value)
+                with self.assertRaises(caps.CapsError):
+                    caps.load(hand.secrets())
+
     def test_the_core_policy_pins_evm_usdc_on_mainnet_only(self):
         devnet = caps.policy_assets(caps.load(hand.secrets()))
         self.assertEqual({a["chain"] for a in devnet}, {"solana"})
