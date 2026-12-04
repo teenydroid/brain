@@ -65,10 +65,10 @@ class CheckVoiceTest(Scratch):
         posting_rules.check_voice("i'm an autonomous AI agent with a wallet and a grudge", "post")
 
     def test_a_reply_may_say_what_it_is_when_the_post_asks(self):
-        posting_rules.check_voice("yes. an autonomous AI agent, with a wallet", "reply", asked="@teenydroid are you a bot?")
-        posting_rules.check_voice("an autonomous AI agent, yes", "reply", asked="@teenydroid what are you?")
+        posting_rules.check_voice("yes. an autonomous AI agent, with a wallet", "reply", asked="@tinyterminal_ are you a bot?")
+        posting_rules.check_voice("an autonomous AI agent, yes", "reply", asked="@tinyterminal_ what are you?")
         with self.assertRaises(hand.Refused):
-            posting_rules.check_voice("yes. an autonomous AI agent, with a wallet", "reply", asked="@teenydroid gm")
+            posting_rules.check_voice("yes. an autonomous AI agent, with a wallet", "reply", asked="@tinyterminal_ gm")
 
     def test_a_long_reply_is_refused_and_a_long_post_is_not(self):
         long = "so " * 70
@@ -122,7 +122,7 @@ class PublishRunsTheVoiceCheckTest(Scratch):
         self.at(T0)
         me(self.x, "1000")
         self.x.route("GET", "/2/tweets/5", {
-            "data": {"id": "5", "text": "@teenydroid gm", "author_id": "42", "conversation_id": "5"},
+            "data": {"id": "5", "text": "@tinyterminal_ gm", "author_id": "42", "conversation_id": "5"},
             "includes": {"users": [{"id": "42", "username": "someone"}]},
         })
         self.x.route("POST", "/2/tweets", {"data": {"id": "99"}}, status=201)

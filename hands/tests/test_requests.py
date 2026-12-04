@@ -57,7 +57,7 @@ class Scratch(unittest.TestCase):
 class AskTest(unittest.TestCase):
     def test_hears_the_asks_people_make(self):
         for text in (
-            "@teenydroid build me a bot that waters my plants",
+            "@tinyterminal_ build me a bot that waters my plants",
             "can you make a site for my cat",
             "hey teeny could u build a cli for todo lists",
             "make a tool that counts my commits",
@@ -402,19 +402,19 @@ class VoteTest(Scratch):
         return out
 
     def test_choice_reads_a_number_first(self):
-        for text, want in (("2", 2), ("@teenydroid 3!", 3), ("vote #1 please", 1), ("#2", 2), ("i like 2", None),
+        for text, want in (("2", 2), ("@tinyterminal_ 3!", 3), ("vote #1 please", 1), ("#2", 2), ("i like 2", None),
                            ("12", None), ("4", None), ("@a @b, 1", 1)):
             self.assertEqual(self.votes.choice(text, 3), want, text)
 
     def test_one_account_one_vote_counted_by_code(self):
         self.opened()
-        self.reply("ann", "@teenydroid 1", T0 + 100)
-        self.reply("ann", "@teenydroid 2", T0 + 200)  # changed her mind: the last one counts
+        self.reply("ann", "@tinyterminal_ 1", T0 + 100)
+        self.reply("ann", "@tinyterminal_ 2", T0 + 200)  # changed her mind: the last one counts
         self.reply("bob", "2", T0 + 300)
         self.reply("cat", "3 for sure", T0 + 400, status="held")  # the guard held it
         self.reply("gus", "3", T0 + 450, status="unscreened")  # the guard has not read it yet
         self.reply("dan", "1", T0 + 500, conversation="other")  # another thread
-        self.reply("teenydroid", "1", T0 + 600)  # its own
+        self.reply("tinyterminal_", "1", T0 + 600)  # its own
         self.reply("eve", "nice idea", T0 + 700)  # not a vote
         self.reply("fay", "1", T0 + 8 * 86400)  # after the close
         got = self.votes.current()["vote"]["so_far"]

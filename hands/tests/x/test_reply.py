@@ -21,7 +21,7 @@ from teeny_hands.x.client import XError
 
 def target(post_id: str, author_id: str = "42", username: str = "someone") -> dict:
     return {
-        "data": {"id": post_id, "text": "@teenydroid gm", "author_id": author_id, "conversation_id": "4"},
+        "data": {"id": post_id, "text": "@tinyterminal_ gm", "author_id": author_id, "conversation_id": "4"},
         "includes": {"users": [{"id": author_id, "username": username}]},
     }
 
@@ -35,7 +35,7 @@ class Replying(Scratch):
         me(self.x, "1000")
         for post_id in ("5", "6", "7"):
             self.x.route("GET", f"/2/tweets/{post_id}", target(post_id))
-        self.x.route("GET", "/2/tweets/10", target("10", author_id="1000", username="teenydroid"))
+        self.x.route("GET", "/2/tweets/10", target("10", author_id="1000", username="tinyterminal_"))
         self.created = self.x.route("POST", "/2/tweets", {"data": {"id": "99"}}, status=201)
         self.guard = Guard()
         patcher = mock.patch.object(publish, "check_outbound", self.guard)
@@ -227,7 +227,7 @@ class ColdReplyReserveTest(Replying):
 
     def cold(self, post_id: str, author_id: str = "42", username: str = "someone") -> None:
         self.x.route("GET", f"/2/tweets/{post_id}", {
-            "data": {"id": post_id, "text": "@teenydroid what do you think?", "author_id": author_id,
+            "data": {"id": post_id, "text": "@tinyterminal_ what do you think?", "author_id": author_id,
                      "conversation_id": "900", "referenced_tweets": [{"type": "replied_to", "id": "900"}]},
             "includes": {"users": [{"id": author_id, "username": username}]},
         })
@@ -235,7 +235,7 @@ class ColdReplyReserveTest(Replying):
     def mention(self, post_id: str, author_id: str = "42", username: str = "someone", parent: str | None = None) -> None:
         self.conn.execute(
             "INSERT OR REPLACE INTO x_mentions (id, author_id, author_username, conversation_id, text, post, status, seen_at, updated_at)"
-            " VALUES (?, ?, ?, '900', '@teenydroid earlier', ?, 'offered', 0, 0)",
+            " VALUES (?, ?, ?, '900', '@tinyterminal_ earlier', ?, 'offered', 0, 0)",
             (post_id, author_id, username, json.dumps({"inReplyToId": parent} if parent else {})))
         self.conn.commit()
 
@@ -459,7 +459,7 @@ class EngagedFirstTest(Replying):
         self.assertEqual(caught.exception.detail["rule"], "unsolicited")
 
     def test_a_handle_that_only_starts_like_the_account_s_is_not_a_tag(self):
-        self.stranger("20", "ask @teenydroid_fan about memory")
+        self.stranger("20", "ask @tinyterminal__fan about memory")
         with self.assertRaises(hand.Refused) as caught:
             publish.reply("20", {"text": "hi"})
         self.assertEqual(caught.exception.detail["rule"], "unsolicited")
@@ -474,7 +474,7 @@ class EngagedFirstTest(Replying):
         conn.commit()
 
     def test_a_stored_mention_that_tags_the_account_is_answered(self):
-        self.stranger("21", "@teenydroid what do you think of this")
+        self.stranger("21", "@tinyterminal_ what do you think of this")
         self.stored("21")
         publish.reply("21", {"text": "hi"})
         self.assertEqual(len(self.posted()), 1)
@@ -497,7 +497,7 @@ class EngagedFirstTest(Replying):
         self.assertEqual(self.table("x_replies"), [])
 
     def test_a_post_quoting_an_own_post_is_answered(self):
-        self.x.route("GET", "/2/tweets/80", target("80", author_id="1000", username="teenydroid"))
+        self.x.route("GET", "/2/tweets/80", target("80", author_id="1000", username="tinyterminal_"))
         self.stranger("27", "this is the part most people overlook", referenced_tweets=[{"type": "quoted", "id": "80"}])
         publish.reply("27", {"text": "hi"})
         self.assertEqual(len(self.posted()), 1)
@@ -516,7 +516,7 @@ class EngagedFirstTest(Replying):
     def test_a_stored_mention_whose_copy_does_not_say_what_it_quotes_is_read_again(self):
         from teeny_hands.x import cache
 
-        self.x.route("GET", "/2/tweets/82", target("82", author_id="1000", username="teenydroid"))
+        self.x.route("GET", "/2/tweets/82", target("82", author_id="1000", username="tinyterminal_"))
         # The webhook's copy, cached: no word of the quote.
         cache.remember([{"id": "29", "text": "we outship the leaderboard", "authorId": "42", "authorUsername": "someone",
                          "conversationId": "29"}])
@@ -596,7 +596,7 @@ class EngagedFirstTest(Replying):
         # stored mention, but it quotes an own post, so it is answered.
         from teeny_hands.x import cache
 
-        self.x.route("GET", "/2/tweets/86", target("86", author_id="1000", username="teenydroid"))
+        self.x.route("GET", "/2/tweets/86", target("86", author_id="1000", username="tinyterminal_"))
         cache.remember([{"id": "34", "text": "we outship the leaderboard", "authorId": "42", "authorUsername": "someone",
                          "conversationId": "34"}])
         self.stranger("34", "we outship the leaderboard", referenced_tweets=[{"type": "quoted", "id": "86"}])
@@ -628,7 +628,7 @@ class EngagedFirstTest(Replying):
         self.assertEqual(post["quotedId"], "")
 
     def test_a_post_that_tags_the_account_in_any_case_is_answered(self):
-        self.stranger("22", "@TeenyDroid what are you")
+        self.stranger("22", "@TinyTerminal_ what are you")
         publish.reply("22", {"text": "a frog that ships"})
         self.assertEqual(len(self.posted()), 1)
 
@@ -665,7 +665,7 @@ class EngagedFirstTest(Replying):
         self.assertEqual(self.x.requests("GET", "/2/tweets/35"), [])
 
     def test_a_post_under_an_own_post_the_ledger_never_saw_is_answered(self):
-        self.x.route("GET", "/2/tweets/78", target("78", author_id="1000", username="teenydroid"))
+        self.x.route("GET", "/2/tweets/78", target("78", author_id="1000", username="tinyterminal_"))
         self.stranger("25", "deep in the thread", conversation_id="78")
         publish.reply("25", {"text": "hi"})
         self.assertEqual(len(self.posted()), 1)

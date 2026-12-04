@@ -298,10 +298,11 @@ def setting(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
-#: My X handle when X_BOT_USERNAME is unset. It stays teenydroid until the
-#: account itself is renamed to @tinyterminal_ (#793): then this one line
-#: moves, together with X_BOT_USERNAME on the box.
-DEFAULT_X_HANDLE = "teenydroid"
+#: My X handle when X_BOT_USERNAME is unset. The account was renamed from
+#: @teenydroid to @tinyterminal_ on 2026-12-04 (#793). A handle left behind
+#: here or on the box makes every mention read as untagged, and the queue
+#: skips them all as "not replyable".
+DEFAULT_X_HANDLE = "tinyterminal_"
 
 
 def x_handle(settings: Mapping[str, str] | None = None) -> str:
