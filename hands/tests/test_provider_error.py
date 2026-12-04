@@ -19,6 +19,10 @@ LIVE_402 = ("[oh] openhuman.inference_agent_chat: driver failed: model error: lo
 LIVE_CUT = ("[oh] openhuman.inference_agent_chat: driver failed: model error: local-openai returned:"
             " provider stream ended before a completion signal")
 
+# What the core said on the box, 2026-12-02: openclaw's run ended in status
+# "error" with no reason, and the goals run exited 1 as the playbook's fault.
+LIVE_BARE = "[oh] openhuman.inference_agent_chat: agent turn failed (error): error"
+
 
 class ProviderErrorTest(unittest.TestCase):
     def test_each_kind_of_provider_failure_has_its_class(self):
@@ -29,6 +33,8 @@ class ProviderErrorTest(unittest.TestCase):
             "local-openai returned HTTP 429: rate limit reached": "rate_limit",
             "local-openai returned HTTP 502 Bad Gateway": "server",
             LIVE_CUT: "server",
+            LIVE_BARE: "server",
+            LIVE_BARE + "\n": "server",
             "core unreachable: timed out": "timeout",
             "error sending request: connection refused": "connection",
         }
@@ -37,7 +43,10 @@ class ProviderErrorTest(unittest.TestCase):
                 self.assertEqual(provider_error.classify(text), kind)
 
     def test_a_failure_that_is_not_the_providers_has_no_class(self):
-        for text in ("invalid params: message too long", "nothing to ask", ""):
+        for text in ("invalid params: message too long", "nothing to ask", "",
+                     # an agent failure that names its reason is not the bare line
+                     "agent turn failed (error): error in the playbook's own tool call",
+                     "agent turn failed (guardrails_not_loaded): teeny-guardrails is not loaded"):
             with self.subTest(text=text):
                 self.assertIsNone(provider_error.classify(text))
 
@@ -50,6 +59,7 @@ class ProviderErrorTest(unittest.TestCase):
                                   capture_output=True, text=True, check=True).stdout.strip()
         self.assertEqual(run(LIVE_402), "payment lasting")
         self.assertEqual(run(LIVE_CUT), "server passing")
+        self.assertEqual(run(LIVE_BARE), "server passing")
         self.assertEqual(run("invalid params"), "")
 
 
