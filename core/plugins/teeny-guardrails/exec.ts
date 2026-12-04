@@ -223,15 +223,17 @@ export function repositoryOf(dir: string): string[] | undefined {
  */
 function judgeGit(rules: PathRules, args: Word[], cwd: string): string | undefined {
   let i = 0;
-  let dir = cwd;
+  // git applies each -C from where the last one left it (`-C a -C b` runs in a/b), so they are followed the same way:
+  // judging only the last one, from cwd, would pass `-C mine/../repo-a1 -C mine` as the agent's own repository `mine`.
+  let dir = resolve(cwd);
   for (; i < args.length; i++) {
     const a = (args[i] as Word).text;
     if (a === "-C") {
       const d = args[i + 1];
       if (!d) return "git -C needs a folder";
-      const w = checkArgPaths(rules, [d], "write", "git -C");
+      const w = checkArgPaths({ ...rules, workspace: dir }, [d], "write", "git -C");
       if (w) return w;
-      dir = d.text;
+      dir = resolve(dir, d.text);
       i++;
       continue;
     }
@@ -246,7 +248,7 @@ function judgeGit(rules: PathRules, args: Word[], cwd: string): string | undefin
   if (!GIT_NO_REPO.has(sub)) {
     // Every other subcommand works on the repository around the folder, reading or writing its .git: only one this
     // agent may write, never one that merely holds its folder (the live checkout, for a folder with no .git of its own).
-    const where = resolve(cwd, dir);
+    const where = dir;
     const top = repositoryOf(where)?.find((folder) => checkPath(rules, folder, "write"));
     if (top) {
       return `git ${sub} in ${where} would work on the repository at ${top}, which this agent may not change: ${where} has no .git of its own. Run git only in a repository of yours`;
@@ -278,7 +280,7 @@ function judgeGit(rules: PathRules, args: Word[], cwd: string): string | undefin
     if (name === "-u" && ["clone", "ls-remote", "fetch", "pull"].includes(sub)) return `git ${sub} -u runs a program (upload-pack)`;
   }
   // After -C, relative paths start in that folder.
-  return checkArgPaths({ ...rules, workspace: resolve(cwd, dir) }, rest, GIT_WRITES.has(sub) ? "write" : "read", `git ${sub}`);
+  return checkArgPaths({ ...rules, workspace: dir }, rest, GIT_WRITES.has(sub) ? "write" : "read", `git ${sub}`);
 }
 
 /** npm, pnpm and yarn subcommands that run a program named on the command line (or fetch one and run it). */

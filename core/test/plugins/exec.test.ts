@@ -310,6 +310,14 @@ describe("exec: the other agents", () => {
     write(join(f.root, "state", "sitter", "home", "mine", ".git", "HEAD"), "ref: refs/heads/main\n");
     expect(blocked(await run(f, "babysitter", "git -C mine status"))).toBeUndefined();
     expect(blocked(await run(f, "babysitter", "git -C mine checkout -b x"))).toBeUndefined();
+    // -C folders add up, as git applies them: the last one alone is not where git runs.
+    write(join(job, "mine", "README.md"));
+    for (const c of ["git -C mine/../repo-a1 -C mine checkout main", "git -C repo-a1 -C mine status",
+                     "git -C repo-a1 -C ../repo-a1 checkout main"]) {
+      expect(blocked(await run(f, "babysitter", c)), c).toMatch(/may not change/);
+    }
+    expect(blocked(await run(f, "babysitter", "git -C repo-a1 -C ../mine status"))).toBeUndefined();
+    expect(blocked(await run(f, "babysitter", "git -C mine -C ../../../.. status"))).toMatch(/may write|may not change/);
     expect(blocked(await run(f, "babysitter", "git clone https://github.com/a/b b2"))).toBeUndefined();
     expect(blocked(await run(f, "babysitter", "git init fresh"))).toBeUndefined();
     expect(blocked(await run(f, "babysitter", "git version"))).toBeUndefined();
