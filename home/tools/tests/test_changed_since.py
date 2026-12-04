@@ -168,7 +168,9 @@ class ChangedSinceTest(unittest.TestCase):
     def test_mind_prompt_gates_the_dispatch_read(self):
         text = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
         self.assertIn("$C dispatches --due", text)
-        self.assertIn("else skip", text)
+        self.assertIn("else no", text)
+        self.assertIn("dispatches > work/d.json &&", text)
+        self.assertNotIn("dispatches |", text)
         self.assertLess(len(text), 9_400)
 
 
