@@ -170,7 +170,14 @@ class ChangedSinceTest(unittest.TestCase):
         self.assertIn("$C dispatches --due", text)
         self.assertIn("else no", text)
         self.assertIn("dispatches > work/d.json &&", text)
-        self.assertNotIn("dispatches |", text)
+        self.assertNotIn("bin/teeny dispatches |", text)
+        self.assertLess(len(text), 9_400)
+
+    def test_mind_prompt_shows_a_failed_dispatch_response(self):
+        text = (REPO / "brain" / "agents" / "mind.md").read_text(encoding="utf-8")
+        pipeline = next(line for line in text.splitlines() if "dispatches > work/d.json" in line)
+        self.assertIn("; else cat work/d.json", pipeline)
+        self.assertIn('grep -q \'"ok"\' work/d.json && tee', pipeline)
         self.assertLess(len(text), 9_400)
 
 
