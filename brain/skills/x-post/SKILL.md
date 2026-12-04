@@ -46,7 +46,9 @@ training a small persona model. The page is
 https://github.com/tiny-terminal/brain/blob/main/docs/offer.md (issue #922).
 Nobody knows it exists, so an original may point at it, as a thing I made.
 
-- At most once in 7 days. Check first with
+- At most once in 7 days, which `hands/x` also enforces: it refuses a post that
+  links the page when one of mine did in the last 7 days (rule
+  `request_page`). Check first with
 
       hands/x search "from:tinyterminal_ url:offer.md" --max 10
 

@@ -428,11 +428,42 @@ def quote_words(text: str, quote_of: str | None) -> str:
     return re.sub(r"\s*https://x\.com/[A-Za-z0-9_]+/status/" + re.escape(str(quote_of)) + r"\s*$", "", text)
 
 
+#: My request page (docs/offer.md). The match is on the path, so any spelling
+#: of the address (blob, tree, any case) is the same page.
+_REQUEST_PAGE = re.compile(r"docs/offer(?:\.md)?(?![A-Za-z0-9_-])", re.IGNORECASE)
+REQUEST_PAGE_DAYS = 7
+
+
+def mentions_request_page(text: str) -> bool:
+    return bool(_REQUEST_PAGE.search(text or ""))
+
+
+def check_request_page_weekly(conn: sqlite3.Connection, text: str) -> None:
+    """My request page may go out in a post at most once in
+    `REQUEST_PAGE_DAYS` days. Kept in code, not only in the x-post skill: the
+    skill is a prompt, and a prompt can be talked past. Run under the posting
+    or replying lock, before X is called."""
+    if not mentions_request_page(text):
+        return
+    since = hand.now() - REQUEST_PAGE_DAYS * 86400.0
+    for row in conn.execute("SELECT id, text, created_at FROM x_posts WHERE created_at >= ?", (since,)).fetchall():
+        if mentions_request_page(row["text"]):
+            raise hand.Refused(
+                f"my request page already went out in post {row['id']} ({iso(row['created_at'])}); "
+                f"it goes out at most once in {REQUEST_PAGE_DAYS} days. Nothing was published; post it without the link.",
+                rule="request_page",
+                last_post_id=row["id"],
+                next_at=iso(row["created_at"] + REQUEST_PAGE_DAYS * 86400.0),
+            )
+
+
 def check_link_budget(conn: sqlite3.Connection, text: str) -> None:
     """A post or reply with a link, only while today's link posts are under
-    the cap. Run under the posting or replying lock, before X is called."""
+    the cap, and my request page only once a week. Run under the posting or
+    replying lock, before X is called."""
     if not has_link(text):
         return
+    check_request_page_weekly(conn, text)
     budget = link_budget(conn)
     cap, sent = budget["cap"], budget["sent_today"]
     if sent >= cap:
