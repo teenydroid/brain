@@ -502,7 +502,7 @@ class TrendingTest(SuggestBase):
             {"id": "s1", "title": "a lab ships an agent that books flights", "rank": 1, "score": 900, "posts": [
                 {"kind": "x", "by": "A Stranger", "text": "my agent booked me a flight to the wrong paris", "at": recent,
                  "url": "https://x.com/stranger/status/801"},
-                {"kind": "x", "text": "an own post", "url": "https://x.com/teenydroid/status/802"},
+                {"kind": "x", "text": "an own post", "url": "https://x.com/tinyterminal_/status/802"},
                 {"kind": "x", "text": "a page", "url": "https://example.com/story"},
             ]},
             {"id": "s2", "title": "benchmarks are broken again", "rank": 2, "score": 700, "posts": [

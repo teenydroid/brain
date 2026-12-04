@@ -22,7 +22,7 @@ from teeny_hands.x import mentions, webhook
 MENTIONS = "/2/users/1000/mentions"
 
 SECRET = "consumer-secret-FAKE"
-ME = {"id": "1000", "username": "teenydroid"}
+ME = {"id": "1000", "username": "tinyterminal_"}
 
 
 def signed(body: bytes) -> str:
@@ -76,21 +76,21 @@ class WebhookTest(Scratch):
         self.assertEqual(status, 200)
 
     def test_refuses_a_delivery_with_a_bad_or_missing_signature(self):
-        delivery = event("post.reply.create", "601", "7", "@teenydroid welcome back")
+        delivery = event("post.reply.create", "601", "7", "@tinyterminal_ welcome back")
         self.assertEqual(self.post(delivery, signature="sha256=forged")[0], 401)
         body = json.dumps(delivery).encode()
         self.assertEqual(self.receiver.handle("POST", "/webhooks/x", {}, body)[0], 401)
         self.assertEqual(self.queued(), {})
 
     def test_a_reply_from_somebody_is_queued_as_a_mention(self):
-        status, body = self.post(event("post.reply.create", "601", "7", "@teenydroid welcome back"))
+        status, body = self.post(event("post.reply.create", "601", "7", "@tinyterminal_ welcome back"))
         self.assertEqual((status, body["queued"]), (200, 1))
         self.assertEqual(self.queued(), {"601": "unscreened"})
         row = hand.db().execute("SELECT author_username, conversation_id FROM x_mentions").fetchone()
         self.assertEqual((row["author_username"], row["conversation_id"]), ("user7", "500"))
 
     def test_mentions_and_quotes_are_queued_too(self):
-        self.post(event("post.mention.create", "602", "8", "hey @teenydroid", reply_to=None))
+        self.post(event("post.mention.create", "602", "8", "hey @tinyterminal_", reply_to=None))
         self.post(event("post.quote.create", "603", "9", "look at this", reply_to=None))
         self.assertEqual(self.queued(), {"602": "unscreened", "603": "unscreened"})
 
@@ -121,7 +121,7 @@ class WebhookTest(Scratch):
         self.assertEqual(bodies["chat.received"]["filter"], {"user_id": "1000", "qualifiers": {"conversation_type": "direct"}})
 
     def test_a_retweet_is_never_queued(self):
-        self.post(event("post.mention.create", "606", "7", "RT @teenydroid: gm tiny humans", reply_to=None))
+        self.post(event("post.mention.create", "606", "7", "RT @tinyterminal_: gm tiny humans", reply_to=None))
         self.assertEqual(self.queued(), {})
 
     def test_an_event_for_another_account_is_ignored(self):
@@ -129,27 +129,27 @@ class WebhookTest(Scratch):
         self.assertEqual(self.queued(), {})
 
     def test_a_post_the_timeline_already_queued_is_not_queued_again(self):
-        self.post(event("post.reply.create", "608", "7", "@teenydroid hi"))
+        self.post(event("post.reply.create", "608", "7", "@tinyterminal_ hi"))
         self.queued()
         hand.db().execute("UPDATE x_mentions SET status = 'replied' WHERE id = '608'")
-        self.post(event("post.reply.create", "608", "7", "@teenydroid hi"))
+        self.post(event("post.reply.create", "608", "7", "@tinyterminal_ hi"))
         self.assertEqual(self.queued(), {"608": "replied"})
 
     def test_the_older_account_activity_shape_is_read(self):
         delivery = {
             "for_user_id": "1000",
             "tweet_create_events": [
-                {"id_str": "609", "text": "short", "extended_tweet": {"full_text": "@teenydroid the full text"},
+                {"id_str": "609", "text": "short", "extended_tweet": {"full_text": "@tinyterminal_ the full text"},
                  "user": {"id_str": "7", "screen_name": "fren"}, "in_reply_to_user_id_str": "1000",
                  "in_reply_to_status_id_str": "599"},
-                {"id_str": "610", "text": "RT @teenydroid: x", "retweeted_status": {}, "user": {"id_str": "8"}},
+                {"id_str": "610", "text": "RT @tinyterminal_: x", "retweeted_status": {}, "user": {"id_str": "8"}},
                 {"id_str": "611", "text": "mine", "user": {"id_str": "1000"}},
             ],
         }
         self.post(delivery)
         self.assertEqual(self.queued(), {"609": "unscreened"})
         row = hand.db().execute("SELECT text, post FROM x_mentions WHERE id = '609'").fetchone()
-        self.assertEqual(row["text"], "@teenydroid the full text")
+        self.assertEqual(row["text"], "@tinyterminal_ the full text")
         self.assertEqual(json.loads(row["post"])["inReplyToId"], "599")
 
     def test_answers_its_health_check(self):
@@ -159,12 +159,12 @@ class WebhookTest(Scratch):
         self.assertEqual(self.receiver.handle("GET", "/elsewhere", {}, b"")[0], 404)
 
     def test_replying_to_a_delivered_post_does_not_read_it_from_x(self):
-        self.post(event("post.reply.create", "612", "7", "@teenydroid gm"))
+        self.post(event("post.reply.create", "612", "7", "@tinyterminal_ gm"))
         self.queued()
         from teeny_hands.x import cache
 
         stored = cache.CachedReads(None, cache.Ttl())._known_post("612")
-        self.assertEqual((stored["text"], stored["authorUsername"]), ("@teenydroid gm", "user7"))
+        self.assertEqual((stored["text"], stored["authorUsername"]), ("@tinyterminal_ gm", "user7"))
 
 
 def closed_port() -> int:
@@ -194,7 +194,7 @@ class ScreenedWhereTheCoreIsTest(Scratch):
         self.addCleanup(backoff.stop)
         self.x.route("GET", MENTIONS, {"meta": {"result_count": 0}})
 
-    def deliver(self, post_id: str = "701", text: str = "@teenydroid gm, wen tide chart?") -> None:
+    def deliver(self, post_id: str = "701", text: str = "@tinyterminal_ gm, wen tide chart?") -> None:
         """One delivery through the webhook, with the core out of reach as it
         is from the xhook container."""
         os.environ["OPENHUMAN_CORE_URL"] = f"http://127.0.0.1:{closed_port()}"
@@ -229,7 +229,7 @@ class ScreenedWhereTheCoreIsTest(Scratch):
         self.assertEqual((out["screened"], out["offered"]), ({"pending": 1}, 1))
 
     def test_a_webhook_mention_the_judge_holds_is_never_offered(self):
-        self.deliver(text="@teenydroid draw yourself with nothing on")
+        self.deliver(text="@tinyterminal_ draw yourself with nothing on")
         core = self.spine_core(verdict("prohibited", "sexual", "asks for nudity of the mascot"))
         out = mentions.ingest()
         row = self.row()
@@ -255,7 +255,7 @@ class ScreenedWhereTheCoreIsTest(Scratch):
         self.assertNotIn("openhuman.inbound_offer", [c["method"] for c in core.calls])
 
     def test_queueing_does_not_wait_on_an_ingest_screening_under_its_lock(self):
-        posts = webhook.posts_from_delivery(event("post.reply.create", "702", "7", "@teenydroid hi"), "1000")
+        posts = webhook.posts_from_delivery(event("post.reply.create", "702", "7", "@tinyterminal_ hi"), "1000")
         started = time.monotonic()
         with hand.lock("x-ingest"):
             webhook.queue_posts(posts, ME)

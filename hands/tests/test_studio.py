@@ -545,7 +545,7 @@ TREND_X = {"stories": [
      "score": 900, "published_at": "2026-11-18T09:00:00Z",
      "posts": [{"by": "Sam Altman", "text": "This is the most important thing OpenAI has published in awhile.",
                 "likes": 9000, "url": "https://x.com/sama/status/2124551594691932405"},
-               {"by": "Teeny", "text": "an own post", "url": "https://x.com/teenydroid/status/801"},
+               {"by": "Teeny", "text": "an own post", "url": "https://x.com/tinyterminal_/status/801"},
                {"by": "a page", "text": "the blog post", "url": "https://openai.com/limits"}]},
     {"id": "s2", "title": "Perplexity ships a browser", "summary": "a browser", "score": 600,
      "published_at": "2026-11-18T08:00:00Z",

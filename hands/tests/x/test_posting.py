@@ -544,7 +544,7 @@ class QuoteAsLinkTest(Posting):
         self.assertEqual(self.posted(), [{"text": f"look at this {self.LINK}", "media": {"media_ids": ["m1"]}}])
 
     def test_a_quote_of_the_accounts_own_post_still_quotes(self):
-        self.quotable("777", "1000", "teenydroid")
+        self.quotable("777", "1000", "tinyterminal_")
         out = publish.post({"text": "as i said", "quote_of": "777"})
         self.assertEqual(self.posted(), [{"text": "as i said", "quote_tweet_id": "777"}])
         self.assertNotIn("linked", out)
@@ -844,7 +844,7 @@ class OutwardTest(Posting):
                                                   "https://x.com/builder/status/555"}])
 
     def test_an_own_post_or_a_quote_of_its_own_post_is_not_outward(self):
-        self.quotable("556", "1000", "teenydroid")
+        self.quotable("556", "1000", "tinyterminal_")
         publish.post({"text": "my own thread, $TINY holders", "quote_of": "556"})
         self.at(T0 + HOUR)
         publish.post({"anchor": "hn:1", "text": "the $TINY page has the numbers"})
@@ -989,7 +989,7 @@ class CommunityQuoteTest(Posting):
         self.assertIn("X's search failed", refused.reason)
 
     def test_my_own_post_may_always_be_quoted(self):
-        self.quotable("556", "1000", "teenydroid", "my own post")
+        self.quotable("556", "1000", "tinyterminal_", "my own post")
         publish.post({"text": "this one aged well", "quote_of": "556"})
         self.assertEqual(len(self.posted()), 1)
 
@@ -1049,8 +1049,8 @@ class PeerRotationTest(Posting):
         self.assertEqual(caught.exception.detail["rule"], "peer_rotation")
 
     def test_own_posts_are_never_rotated(self):
-        self.quotable("556", "1000", "teenydroid", "my own post")
-        self.quotable("558", "1000", "teenydroid", "my other post")
+        self.quotable("556", "1000", "tinyterminal_", "my own post")
+        self.quotable("558", "1000", "tinyterminal_", "my other post")
         publish.post({"text": "this one aged well", "quote_of": "556"})
         self.at(T0 + HOUR)
         publish.post({"text": "and this one did not", "quote_of": "558"})
