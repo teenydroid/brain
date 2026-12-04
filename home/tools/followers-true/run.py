@@ -211,14 +211,15 @@ def record():
             return 0
         line = {"at": stamp(now()), "read_at": read_at, **judge(rows, raw)}
         try:
-            with open(path, "a+", encoding="utf-8") as fh:
+            with open(path, "a+b") as fh:
                 # A line cut short by an earlier failed write must not swallow this one.
+                # Binary mode, so the last byte is a real byte even if it is not ASCII.
                 fh.seek(0, os.SEEK_END)
-                lead = ""
+                lead = b""
                 if fh.tell():
-                    fh.seek(fh.tell() - 1)
-                    lead = "" if fh.read(1) == "\n" else "\n"
-                fh.write(lead + json.dumps(line) + "\n")
+                    fh.seek(-1, os.SEEK_END)
+                    lead = b"" if fh.read(1) == b"\n" else b"\n"
+                fh.write(lead + (json.dumps(line) + "\n").encode("utf-8"))
         except OSError as exc:
             emit({**line, "error": f"cannot write {path}: {exc}"})
             return 4

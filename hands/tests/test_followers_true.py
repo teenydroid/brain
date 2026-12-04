@@ -183,6 +183,13 @@ class FollowersTrueTest(unittest.TestCase):
         self.assertEqual(self.lines_kept()[-1]["raw"], 335)
         self.assertEqual(self.record(336)["median5"], 334, "the next run sees 333, 334 and 335")
 
+    def test_a_file_ending_in_a_multibyte_character_does_not_stop_a_reading(self):
+        self.series(333, 334)
+        with self.state.open("ab") as fh:
+            fh.write("{\"raw\": \"\u00e9".encode("utf-8"))
+        self.record(335)
+        self.assertEqual(self.lines_kept()[-1]["raw"], 335)
+
     def test_a_stored_line_with_a_boolean_count_is_skipped(self):
         self.series(333, 334, 333, 333)
         with self.state.open("a") as fh:
