@@ -194,5 +194,16 @@ class WanderTest(unittest.TestCase):
         self.assertEqual(len(self.reads()), 1)
 
 
+class TimeOfDayTest(unittest.TestCase):
+    def test_after_midnight_is_night_not_afternoon(self):
+        os.environ.update(CALENDAR_TZ="UTC", TEENY_QUIET_HOURS="off")
+        hand._ENV_CACHE = None
+        # 2026-09-14 00:30 UTC and the 12:00 / 17:00 boundaries
+        self.assertIn("00:30 at night", rhythm.time_of_day(T0 - 6.5 * 3600))
+        self.assertIn("04:30 at night", rhythm.time_of_day(T0 - 2.5 * 3600))
+        self.assertIn("12:00 in the afternoon", rhythm.time_of_day(T0 + 5 * 3600))
+        self.assertIn("17:00 in the evening", rhythm.time_of_day(T0 + 10 * 3600))
+
+
 if __name__ == "__main__":
     unittest.main()
