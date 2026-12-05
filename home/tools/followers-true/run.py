@@ -83,6 +83,13 @@ def read_raw():
         raise ReadFailed(f"could not run {cli}: {exc}") from None
     try:
         answer = json.loads(proc.stdout)
+    except RecursionError:
+        # A pulse answer nested deeper than this interpreter can parse
+        # (3.11's json scanner recurses per level; 600-deep fails there)
+        # is a failed read, the same as a refused answer - name the cause
+        # instead of crashing with a traceback (thread-walk treats a
+        # broker answer nested too deeply the same way).
+        raise ReadFailed("pulse answer nested too deeply") from None
     except ValueError:
         raise ReadFailed(f"pulse did not answer JSON: {(proc.stdout + proc.stderr)[:200]}") from None
     if not isinstance(answer, dict) or answer.get("status") != "ok":
