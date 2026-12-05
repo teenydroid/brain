@@ -90,7 +90,10 @@ def check(data, manifest, min_own):
             counts[label] += 1
         else:
             unknown += 1
-        texts.add(json.dumps(squeeze(record), sort_keys=True))
+        try:
+            texts.add(json.dumps(squeeze(record), sort_keys=True))
+        except RecursionError:
+            raise Unreadable(f"line {number} is nested too deeply") from None
     if not total:
         raise Unreadable("the dataset has no records")
     duplicates = total - len(texts)
