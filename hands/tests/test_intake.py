@@ -137,6 +137,16 @@ class IntakeTest(unittest.TestCase):
         skill = (BRAIN / "skills" / "x-post" / "SKILL.md").read_text()
         for read in ("hands/x metrics list", "hands/x search", "hands/trend top", "hands/listen digest"):
             self.assertIn(read, skill)
+        # Issue #922: the skill may point at my request page, at most weekly,
+        # as requests only (docs/offer.md takes no payment), with no new job.
+        self.assertIn("https://github.com/tiny-terminal/brain/blob/main/docs/offer.md", skill)
+        self.assertTrue((BRAIN.parent / "docs" / "offer.md").is_file())
+        for rule in ("At most once in 7 days", 'url:offer.md',
+                     "cuts each post short", "no payment is taken",
+                     "Never name a price, $TINY", "Never claim orders",
+                     "`hands/x links`", "No new schedule"):
+            self.assertIn(rule, skill)
+        self.assertNotIn("offer-show", jobs)
         # Issue #759: the 2026-11-30 evening run died in preflight compaction,
         # and the material input was the bloat, so the gm reads no Moltbook
         # material either.

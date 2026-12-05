@@ -245,6 +245,19 @@ class RulesTest(Threading):
         self.assertEqual(caught.exception.detail["rule"], "links")
         self.assertEqual(self.x.writes(), [])
 
+    def test_the_request_page_goes_out_once_a_week_in_code(self):
+        conn = hand.db()
+        posting_rules.ensure_schema(conn)
+        page = "https://github.com/tiny-terminal/brain/blob/main/docs/offer.md"
+        posting_rules.check_request_page_weekly(conn, "a post " + page)
+        posting_rules.record_post(conn, "50", "post", "requests open: " + page, created_at=T0 - 3 * 86400)
+        with self.assertRaises(hand.Refused) as caught:
+            posting_rules.check_link_budget(conn, "again " + page.upper())
+        self.assertEqual(caught.exception.detail["rule"], "request_page")
+        posting_rules.check_link_budget(conn, "another page github.com/tiny-terminal/brain")
+        conn.execute("UPDATE x_posts SET created_at = ?", (T0 - 8 * 86400,))
+        posting_rules.check_request_page_weekly(conn, "a week on " + page)
+
     def test_a_thread_without_a_link_ignores_the_spent_link_budget(self):
         conn = hand.db()
         posting_rules.ensure_schema(conn)
