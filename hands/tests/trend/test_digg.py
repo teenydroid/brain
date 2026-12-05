@@ -146,10 +146,14 @@ class UnwrapTest(Scratch):
 
     def test_bad_json_and_the_wrong_shape(self):
         for raw in (b"<html>no</html>", b"", b"event: message\ndata: {oops\n\n", b"[1]", b'{"jsonrpc": "2.0"}',
-                    b'{"result": 3}'):
+                    b'{"result": 3}',
+             b'{"result": {"content": 3}}'):
             with self.subTest(raw=raw), self.assertRaises(digg.DiggError) as caught:
                 digg.unwrap("t", raw)
             self.assertEqual(caught.exception.reason, "bad_json")
+        # A malformed content field does not hide structured content.
+        raw = b'{"result": {"content": 3, "structuredContent": {"a": 1}}}'
+        self.assertEqual(digg.unwrap("t", raw), {"a": 1})
 
 
 class FailureTest(Scratch):
