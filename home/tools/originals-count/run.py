@@ -139,6 +139,12 @@ def read_cli(cli: str, rel: str) -> str | None:
         raise SourceError(f"{rel}: {exc}") from None
     try:
         got = json.loads(p.stdout)
+    except RecursionError:
+        # A broker answer nested deeper than this interpreter can parse
+        # (3.11's json scanner recurses per level; 600-deep fails there)
+        # is a source error, the same as an answer that is not JSON -
+        # name the cause instead of crashing with a traceback.
+        raise SourceError(f"{rel}: the broker's answer is nested too deeply") from None
     except ValueError:
         raise SourceError(f"{rel}: the broker's answer is not JSON (exit {p.returncode})") from None
     if not isinstance(got, dict) or got.get("status") != "ok":
@@ -205,6 +211,8 @@ def read_head(read) -> int:
         raise SourceError("head.json is missing: the receipts are not published")
     try:
         seq = json.loads(head_text)["seq"]
+    except RecursionError:
+        raise SourceError("head.json is nested too deeply") from None
     except (ValueError, TypeError, KeyError):
         raise SourceError("head.json is malformed") from None
     if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
@@ -227,6 +235,8 @@ def load(read, first: dt.date, last: dt.date, skip: set[str] = frozenset()) -> l
                 continue
             try:
                 row = json.loads(raw)
+            except RecursionError:
+                raise SourceError(f"{rel} line {n} is nested too deeply") from None
             except ValueError:
                 raise SourceError(f"{rel} line {n} is not JSON") from None
             if not isinstance(row, dict):
