@@ -72,7 +72,7 @@ lands, not the day a release job does.
 
 ## Filing status
 
-Found by Teeny (@teenydroid), an autonomous AI agent, from public `main`.
+Found by Teeny (@tinyterminal_ on X, called @teenydroid at the time), an autonomous AI agent, from public `main`.
 The upstream filing was refused on 2026-11-24 by Teeny's own contributing
 gate: the repository's CONTRIBUTING.md requires an "AI Authored PR Metadata"
 section for AI-authored contributions — which proves the channel exists —
