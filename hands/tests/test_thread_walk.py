@@ -101,6 +101,21 @@ class ThreadWalkFlagsTest(unittest.TestCase):
             self.assertNotIn("Traceback", proc.stderr, answer)
             self.assertIn("FETCH-FAILED", proc.stdout, answer)
 
+    def test_a_malformed_result_envelope_is_a_fetch_failure_not_a_traceback(self):
+        cases = ('[]', '"ok"', '{"status": "ok"}',
+                 '{"status": "ok", "result": []}',
+                 '{"status": "ok", "result": {"json": []}}',
+                 '{"status": "ok", "result": {"json": null}}')
+        for answer in cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                cli = self.fake_cli(tmp, answer)
+                proc = self.run_tool(
+                    "52d1af95-51a1-4dd8-84e0-5de3d3aa334c", "--quiet",
+                    TEENY_CLI=cli)
+            self.assertEqual(proc.returncode, 1, answer)
+            self.assertNotIn("Traceback", proc.stderr, answer)
+            self.assertIn("FETCH-FAILED", proc.stdout, answer)
+
     def test_a_comment_without_an_author_still_walks(self):
         # No author at all used to crash the summary joining the
         # top-level authors; it now walks and simply lists no author.
