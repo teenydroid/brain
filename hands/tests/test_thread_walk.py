@@ -5,6 +5,7 @@ an IndexError/ValueError traceback instead of saying what is missing)."""
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -39,6 +40,20 @@ class ThreadWalkFlagsTest(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertNotIn("Traceback", proc.stderr)
         self.assertIn("not found", proc.stderr)
+
+    def test_a_config_of_the_wrong_shape_is_a_clean_error(self):
+        # Valid JSON that is not the config object the tool reads (or
+        # whose threads/find are not the lists it walks) used to crash
+        # with an AttributeError/TypeError traceback.
+        for raw in ("[]", '"x"', '{"threads": "abc"}', '{"threads": [123]}',
+                    '{"find": ["abc"]}', '{"find": [123]}', '{"json": 123}'):
+            with tempfile.TemporaryDirectory() as tmp:
+                cfg = Path(tmp) / "thread-walk.json"
+                cfg.write_text(raw)
+                proc = self.run_tool("--config", str(cfg))
+            self.assertNotEqual(proc.returncode, 0, raw)
+            self.assertNotIn("Traceback", proc.stderr, raw)
+            self.assertIn("config", proc.stderr, raw)
 
     def test_a_missing_cli_binary_is_a_fetch_failure_not_a_traceback(self):
         # A plain clone has no bin/teeny: the page failed, so the run ends
