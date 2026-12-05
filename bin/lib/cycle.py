@@ -92,6 +92,13 @@ CORE_MODEL = os.environ.get("CYCLE_CORE_MODEL", "")
 #: leaves headroom for what bin/ask wraps it in (evolve.MAX_PROPOSER_PROMPT_BYTES).
 CORE_PROMPT_BYTES = 60 * 1024
 CORE_RETRY_SECS = int(os.environ.get("CYCLE_CORE_RETRY_SECS", "30"))
+#: How many times a tool-less turn that hangs is asked, in all. The stage's
+#: time is split between the tries, so a stalled answer costs one share of it,
+#: not the whole run, and a stage never takes longer than it did with one try.
+MODEL_TRIES = max(1, int(os.environ.get("CYCLE_MODEL_TRIES", "2")))
+#: Claude Code's own stall watchdog: a response stream that sends nothing for
+#: this long is dropped and asked again. 0 leaves it off.
+STREAM_IDLE_MS = int(os.environ.get("CYCLE_STREAM_IDLE_MS", "120000"))
 SCREEN_REFUSAL = re.compile(r"prompt flagged for security review|prompt blocked by security policy", re.I)
 #: What each new evidence section of the plan's message is clipped to.
 CLIP = {"findings": 8000, "learnings": 6000, "tried_before": 8000}
@@ -152,37 +159,60 @@ Claude = Callable[..., Json]
 def claude_run(prompt: str, *, model: str, cwd: Path, tools: list[str] | None, max_turns: int,
                timeout: int, cost_log: Path, stage: str, budget_usd: float | None = None) -> Json:
     """One headless Claude Code session. `tools` None means none at all.
-    Answers {text, cost_usd, turns, ok}; the cost goes to cost.jsonl."""
-    cmd = ["claude", "-p", "--output-format", "json", "--model", model, "--max-turns", str(max_turns),
-           "--no-session-persistence", "--disallowedTools", *denied()]
+    Answers {text, cost_usd, turns, ok}; the cost goes to cost.jsonl.
+
+    Its events stream as they come to <stage>.stream.jsonl beside cost.jsonl,
+    each try after a `cycle_try` line, so a turn that hangs still shows how
+    far it got: on 2026-12-04 three synthesize turns ran out their 900
+    seconds and left nothing to say where they stopped. Claude Code's stall
+    watchdog is on (STREAM_IDLE_MS) unless the environment already sets it."""
+    cmd = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--model", model,
+           "--max-turns", str(max_turns), "--no-session-persistence", "--disallowedTools", *denied()]
     if tools is None:
         cmd += ["--tools", ""]
     else:
         cmd += ["--allowedTools", *tools, "--permission-mode", "dontAsk" if stage == "audit" else "acceptEdits"]
     if budget_usd:
         cmd += ["--max-budget-usd", str(budget_usd)]
+    env = dict(os.environ)
+    if STREAM_IDLE_MS > 0:
+        env.setdefault("CLAUDE_ENABLE_STREAM_WATCHDOG", "1")
+        env.setdefault("CLAUDE_STREAM_IDLE_TIMEOUT_MS", str(STREAM_IDLE_MS))
+    stream = cost_log.parent / f"{re.sub(r'[^A-Za-z0-9_.-]', '-', stage)}.stream.jsonl"
     started = time.time()
-    try:
-        out = subprocess.run(cmd, input=prompt, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-        raw = out.stdout
-    except subprocess.TimeoutExpired as exc:
-        raw = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        out = None
-    try:
-        result = json.loads(raw.strip().splitlines()[-1]) if raw.strip() else {}
-    except ValueError:
-        result = {}
-    answer = {"ok": bool(out and out.returncode == 0 and not result.get("is_error")),
+    with stream.open("ab") as fh:
+        fh.write((json.dumps({"type": "cycle_try", "stage": stage, "model": model, "timeout": timeout,
+                              "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started))}) + "\n").encode())
+        fh.flush()
+        begin = fh.tell()
+        try:
+            out = subprocess.run(cmd, input=prompt.encode("utf-8"), cwd=cwd, stdout=fh, stderr=subprocess.PIPE,
+                                 timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            out = None
+    with stream.open("rb") as fh:
+        fh.seek(begin)
+        events = [e for e in map(_event, fh.read().decode("utf-8", "replace").splitlines()) if e]
+    result = next((e for e in reversed(events) if e.get("type") == "result"), {})
+    answer = {"ok": bool(out and out.returncode == 0 and result and not result.get("is_error")),
               "text": result.get("result") or "", "cost_usd": result.get("total_cost_usd"),
               "turns": result.get("num_turns"), "seconds": round(time.time() - started),
-              "error": None if out else "timeout"}
+              "error": None if out else "timeout", "events": len(events)}
     if out and out.returncode != 0:
-        answer["error"] = (out.stderr or result.get("subtype") or "")[:300]
+        answer["error"] = (out.stderr.decode("utf-8", "replace") or result.get("subtype") or "")[:300]
     with cost_log.open("a") as fh:
         fh.write(json.dumps({"stage": stage, "runner": "claude", "model": model,
-                             **{k: answer[k] for k in ("ok", "cost_usd", "turns", "seconds", "error")}})
+                             **{k: answer[k] for k in ("ok", "cost_usd", "turns", "seconds", "error", "events")}})
                  + "\n")
     return answer
+
+
+def _event(line: str) -> Json | None:
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    return event if isinstance(event, dict) else None
 
 
 def runner_name() -> str:
@@ -195,10 +225,20 @@ def runner_name() -> str:
 
 def model_run(prompt: str, **kw: Any) -> Json:
     """One stage's turn on the runner CYCLE_RUNNER names. A turn with tools
-    runs on Claude Code whatever it says: the core runner is tool-less."""
-    if runner_name() == "claude" or kw.get("tools") is not None:
-        return claude_run(prompt, **kw)
-    return core_run(prompt, **kw)
+    runs on Claude Code whatever it says: the core runner is tool-less.
+
+    A tool-less turn whose time runs out is asked again, MODEL_TRIES in all,
+    each try given an equal share of the stage's time. A turn with tools is
+    never asked twice: it may already have acted."""
+    run = claude_run if runner_name() == "claude" or kw.get("tools") is not None else core_run
+    tries = MODEL_TRIES if kw.get("tools") is None else 1
+    share = {**kw, "timeout": max(1, kw["timeout"] // tries)} if "timeout" in kw else kw
+    for n in range(1, tries + 1):
+        answer = run(prompt, **share)
+        if answer.get("error") != "timeout" or n == tries:
+            return answer
+        say(f"{kw.get('stage')}: no answer in {share['timeout']}s; asking again ({n + 1} of {tries})")
+    return answer
 
 
 def ask_command() -> list[str]:

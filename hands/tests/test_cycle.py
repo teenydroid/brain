@@ -670,46 +670,84 @@ class SynthesizeTest(unittest.TestCase):
 
 
 class ClaudeRunTest(unittest.TestCase):
-    """claude_run against a fake `claude` on PATH: the flags it passes and
-    what it does with the answer."""
+    """claude_run against a fake `claude` on PATH: the flags it passes, what
+    it does with the answer, and the stream it leaves beside cost.jsonl."""
 
-    def run_fake(self, reply, code=0, **kw):
+    def run_fake(self, *events, code=0, after="", timeout=30, **kw):
+        stage = kw.pop("stage", "audit")
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            args_file = tmp / "args"
+            args_file, env_file = tmp / "args", tmp / "env"
             fake = tmp / "claude"
-            fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > " + str(args_file) + "\ncat > /dev/null\n"
-                            f"printf '%s' '{reply}'\nexit {code}\n")
+            lines = "".join(f"printf '%s\\n' '{e}'\n" for e in events)
+            fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > " + str(args_file) + "\n"
+                            "env > " + str(env_file) + "\ncat > /dev/null\n" + lines + after + f"exit {code}\n")
             fake.chmod(0o755)
-            old = os.environ["PATH"]
-            os.environ["PATH"] = f"{tmp}:{old}"
-            try:
-                answer = cycle.claude_run("hi", model="m", cwd=tmp, max_turns=3, timeout=30,
-                                          cost_log=tmp / "cost.jsonl", stage=kw.pop("stage", "audit"), **kw)
-                cost = (tmp / "cost.jsonl").read_text()
-                args = args_file.read_text().splitlines()
-            finally:
-                os.environ["PATH"] = old
-        return answer, args, cost
+            with unittest.mock.patch.dict(os.environ, {"PATH": f"{tmp}:{os.environ['PATH']}"}):
+                os.environ.pop("CLAUDE_ENABLE_STREAM_WATCHDOG", None)
+                os.environ.pop("CLAUDE_STREAM_IDLE_TIMEOUT_MS", None)
+                answer = cycle.claude_run("hi", model="m", cwd=tmp, max_turns=3, timeout=timeout,
+                                          cost_log=tmp / "cost.jsonl", stage=stage, **kw)
+            self.cost = (tmp / "cost.jsonl").read_text()
+            self.args = args_file.read_text().splitlines()
+            self.env = env_file.read_text().splitlines()
+            self.streams = {f.name: f.read_text() for f in tmp.glob("*.stream.jsonl")}
+        return answer
 
     def test_the_auditor_is_read_only_and_kept_from_secrets(self):
-        answer, args, cost = self.run_fake('{"result": "# Audit", "total_cost_usd": 1.5, "num_turns": 4}',
-                                           tools=cycle.AUDIT_TOOLS)
+        answer = self.run_fake('{"type": "result", "result": "# Audit", "total_cost_usd": 1.5, "num_turns": 4}',
+                               tools=cycle.AUDIT_TOOLS)
         self.assertTrue(answer["ok"])
         self.assertEqual(answer["text"], "# Audit")
-        self.assertIn("dontAsk", args)
-        self.assertNotIn("Edit", args[args.index("--allowedTools"):])
-        self.assertTrue(any(a.startswith("Read(/") and "secrets" in a for a in args))
-        self.assertIn('"cost_usd": 1.5', cost)
+        self.assertIn("dontAsk", self.args)
+        self.assertNotIn("Edit", self.args[self.args.index("--allowedTools"):])
+        self.assertTrue(any(a.startswith("Read(/") and "secrets" in a for a in self.args))
+        self.assertIn('"cost_usd": 1.5', self.cost)
 
     def test_no_tools_means_none(self):
-        _, args, _ = self.run_fake('{"result": "{}"}', tools=None, stage="synthesize")
-        self.assertEqual(args[args.index("--tools") + 1], "")
-        self.assertNotIn("--allowedTools", args)
+        self.run_fake('{"type": "result", "result": "{}"}', tools=None, stage="synthesize")
+        self.assertEqual(self.args[self.args.index("--tools") + 1], "")
+        self.assertNotIn("--allowedTools", self.args)
 
     def test_a_failure_is_not_ok(self):
-        answer, _, _ = self.run_fake('{"is_error": true, "result": ""}', code=1, tools=None)
+        answer = self.run_fake('{"type": "result", "is_error": true, "result": ""}', code=1, tools=None)
         self.assertFalse(answer["ok"])
+
+    def test_an_answer_with_no_result_event_is_not_ok(self):
+        answer = self.run_fake('{"type": "system"}', tools=None)
+        self.assertFalse(answer["ok"])
+        self.assertEqual(answer["text"], "")
+
+    def test_the_answer_is_streamed_and_its_result_is_the_last_result_event(self):
+        answer = self.run_fake('{"type": "system", "subtype": "init"}',
+                               '{"type": "assistant", "message": {"content": []}}',
+                               '{"type": "result", "result": "the plan", "total_cost_usd": 0.5, "num_turns": 1}',
+                               tools=None, stage="synthesize")
+        self.assertEqual(self.args[self.args.index("--output-format") + 1], "stream-json")
+        self.assertIn("--verbose", self.args)
+        self.assertEqual((answer["text"], answer["cost_usd"], answer["events"]), ("the plan", 0.5, 3))
+        stream = self.streams["synthesize.stream.jsonl"].splitlines()
+        self.assertEqual(json.loads(stream[0])["type"], "cycle_try")
+        self.assertEqual([json.loads(l)["type"] for l in stream[1:]], ["system", "assistant", "result"])
+
+    def test_the_stall_watchdog_is_on(self):
+        self.run_fake('{"type": "result", "result": "x"}', tools=None)
+        self.assertIn("CLAUDE_ENABLE_STREAM_WATCHDOG=1", self.env)
+        self.assertIn(f"CLAUDE_STREAM_IDLE_TIMEOUT_MS={cycle.STREAM_IDLE_MS}", self.env)
+
+    def test_a_hung_turn_still_leaves_how_far_it_got(self):
+        # 2026-12-04: three synthesize turns ran out their time and left an
+        # empty reply. The stream keeps what came before the hang.
+        answer = self.run_fake('{"type": "system", "subtype": "init"}', after="exec sleep 30\n",
+                               timeout=1, tools=None, stage="synthesize")
+        self.assertEqual((answer["ok"], answer["error"], answer["events"]), (False, "timeout", 1))
+        stream = self.streams["synthesize.stream.jsonl"].splitlines()
+        self.assertEqual(json.loads(stream[-1]).get("subtype"), "init")
+        self.assertEqual(json.loads(self.cost)["events"], 1)
+
+    def test_a_stage_with_a_colon_gets_a_plain_file_name(self):
+        self.run_fake('{"type": "result", "result": "x"}', tools=None, stage="implement:42")
+        self.assertEqual(list(self.streams), ["implement-42.stream.jsonl"])
 
 
 class GatherTest(unittest.TestCase):
