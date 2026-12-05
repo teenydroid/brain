@@ -411,9 +411,10 @@ def cmd_sent(flags, pos, at):
 
 
 def cmd_stats(flags, pos, at):
-    since = parse_time(flags.get("since") or (pos[0] if pos else None))
-    if pos and since is None and not flags.get("since"):
-        return fail(f"bad time {pos[0]!r}")
+    since_text = flags.get("since") or (pos[0] if pos else None)
+    since = parse_time(since_text)
+    if since_text is not None and since is None:
+        return fail(f"bad time {since_text!r}")
     days = None
     if flags.get("days"):
         try:
