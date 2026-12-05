@@ -67,6 +67,17 @@ class TopTest(Scratch):
         self.assertFalse(top.top("2026-11-18:morning", 10, 1, 3, fresh=True)["cached"])
         self.assertGreater(len(self.calls()), n)
 
+    def test_slots_differing_only_by_colon_and_underscore_do_not_share_a_cache(self):
+        first = top.top("2026-11-18:morning", 10, 1, 3)
+        n = len(self.calls())
+        other = top.top("2026-11-18_morning", 10, 1, 3)
+        self.assertGreater(len(self.calls()), n)
+        self.assertFalse(other["cached"])
+        self.assertEqual(other["key"], "2026-11-18_morning")
+        again = top.top("2026-11-18:morning", 10, 1, 3)
+        self.assertTrue(again["cached"])
+        self.assertEqual(again["key"], first["key"])
+
     def test_with_no_slot_the_key_is_the_utc_hour(self):
         self.assertEqual(top.top(None, 10, 0, 1)["key"], "2026-11-18T11")
         with self.assertRaises(hand.HandError):
