@@ -229,7 +229,8 @@ def moltbook_writes(conn: sqlite3.Connection, since: float, until: float | None 
     rows = conn.execute(
         "SELECT w.*, m.checkpoint, m.score, m.comment_count FROM (" + " UNION ALL ".join(parts) + ") w"
         " JOIN moltbook_post_metrics m ON m.kind = w.kind AND m.target_id = w.id"
-        " JOIN (SELECT kind, target_id, max(checkpoint) AS checkpoint FROM moltbook_post_metrics GROUP BY kind, target_id)"
+        " JOIN (SELECT kind, target_id, max(checkpoint) AS checkpoint FROM moltbook_post_metrics WHERE score IS NOT NULL"
+        "       GROUP BY kind, target_id)"
         "   newest ON newest.kind = m.kind AND newest.target_id = m.target_id AND newest.checkpoint = m.checkpoint"
         " ORDER BY w.at DESC",
         params,
