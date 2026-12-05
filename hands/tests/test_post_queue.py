@@ -382,6 +382,24 @@ class PostQueueTest(unittest.TestCase):
             else:
                 os.environ["TEENY_CLI"] = old
 
+    def test_out_of_range_offset_time_is_unusable_not_a_crash(self):
+        # The same OverflowError #954 fixed in changed-since: fromisoformat
+        # parses these, but astimezone(utc) overflows the datetime range.
+        for bad in ("9999-12-31T23:59:59-14:00", "0001-01-01T00:00:00+14:00"):
+            self.assertIsNone(post_queue.parse_time(bad))
+        # A bad --now is a clean usage failure, not a traceback.
+        code, _ = self.run_tool("next", "--now", "9999-12-31T23:59:59-14:00")
+        self.assertEqual(code, 1)
+        # A stored entry whose expiry overflows is treated as never
+        # expiring, so the queue still answers instead of crashing.
+        entry = self.add("notes/old-thought.md", "0", now=T0)
+        entries = post_queue.load_queue(self.queue)
+        entries[0]["expires"] = "9999-12-31T23:59:59-14:00"
+        post_queue.save_queue(self.queue, entries)
+        code, data = self.run_tool("next", "--now", T1)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["entry"]["id"], entry["id"])
+
     def test_the_mind_prompt_names_a_command_its_shell_can_run(self):
         # The mind's home has bin/teeny only, not bin/box: it runs a tool from
         # its copy of the repo, as the voice-data-gate skill does.
