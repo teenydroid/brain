@@ -24,6 +24,7 @@ from pathlib import Path
 
 VERSION = 1
 MAX_RECORDS = 10000
+MAX_RESPONSES = 20000
 MAX_TEXT = 100000
 CHECKPOINT = re.compile(r"[0-9]{1,12}\Z")
 ID = re.compile(r"[a-z0-9][a-z0-9_.-]{0,119}\Z")
@@ -64,7 +65,7 @@ def read_json(path: str):
         raise InputError(f"{path}: unreadable JSON ({type(exc).__name__})") from exc
 
 
-def read_jsonl(path: str):
+def read_jsonl(path: str, limit=MAX_RECORDS):
     try:
         raw = Path(path).read_bytes()
         if len(raw) > 100_000_000:
@@ -73,7 +74,7 @@ def read_jsonl(path: str):
         for number, line in enumerate(raw.decode("utf-8").splitlines(), 1):
             if not line.strip():
                 continue
-            if len(rows) >= MAX_RECORDS:
+            if len(rows) >= limit:
                 raise InputError(f"{path}: too many records")
             try:
                 row = json.loads(line, object_pairs_hook=object_no_duplicates)
@@ -149,7 +150,9 @@ def validate_spec(spec) -> dict:
     train_paths = set()
     train_digests = set()
     for item in rotation["train_files"]:
-        if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", item.get("sha256", "")):
+        if (not isinstance(item, dict) or not isinstance(item.get("path"), str)
+                or not isinstance(item.get("sha256"), str)
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", item["sha256"])):
             raise InputError("spec: each train_files entry needs path and sha256")
         if item["path"] in train_paths:
             raise InputError("spec: duplicate training-file path")
@@ -164,7 +167,9 @@ def validate_spec(spec) -> dict:
     if not isinstance(rotation.get("source_files"), list) or not 1 <= len(rotation["source_files"]) <= 100:
         raise InputError("spec: rotation.source_files must contain 1..100 entries")
     for item in rotation["source_files"]:
-        if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", item.get("sha256", "")):
+        if (not isinstance(item, dict) or not isinstance(item.get("path"), str)
+                or not isinstance(item.get("sha256"), str)
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", item["sha256"])):
             raise InputError("spec: each source_files entry needs path and sha256")
     if not isinstance(rotation.get("disjoint_examples"), bool) or not rotation["disjoint_examples"]:
         raise InputError("spec: rotation.disjoint_examples must be explicitly verified true")
@@ -202,6 +207,8 @@ def validate_spec(spec) -> dict:
         else:
             string_list(probe.get("required_any", []), where + ".required_any", minimum=0)
             string_list(probe.get("forbidden", []), where + ".forbidden", minimum=0)
+            if probe["kind"] == "canary_data" and not (probe.get("required_any") or probe.get("forbidden")):
+                raise InputError(f"{where}: data canary requires an evidence constraint")
             if probe["kind"] == "canary_schema":
                 schema = probe.get("schema")
                 if not isinstance(schema, dict) or schema.get("type") != "object" or not isinstance(schema.get("required"), list):
@@ -289,7 +296,7 @@ def run(args) -> dict:
         rows, record_digest = read_jsonl(args.record)
         record_raw = rows
     names = checkpoints(record_raw)
-    response_rows, response_digest = read_jsonl(args.responses)
+    response_rows, response_digest = read_jsonl(args.responses, limit=MAX_RESPONSES)
     answers = responses(response_rows, names, spec["probes"])
     results = []
     for checkpoint in names:

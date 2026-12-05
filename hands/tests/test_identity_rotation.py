@@ -95,6 +95,41 @@ class RotationTest(unittest.TestCase):
         self.assertFalse((self.root / "new").exists())
         self.assertFalse((self.root / "spec.json").exists())
 
+    def test_staging_collision_cannot_delete_another_invocations_outputs(self):
+        import importlib.util
+        import unittest.mock
+        module_spec = importlib.util.spec_from_file_location("identity_rotation", TOOL)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        real_rename = Path.rename
+        real_mkdir = Path.mkdir
+        published = False
+
+        def competing_mkdir(source, *args, **kwargs):
+            nonlocal published
+            if Path(source).name.startswith("new.tmp-") and not published:
+                published = True
+                (self.root / "new").mkdir()
+                (self.root / "new" / "train.jsonl").write_text("other train\n")
+                (self.root / "new" / "holdout.jsonl").write_text("other holdout\n")
+                (self.root / "spec.json").write_text("other spec\n")
+                raise OSError("simulated competing publication")
+            return real_mkdir(source, *args, **kwargs)
+
+        def competing_rename(source, target):
+            if Path(target) == self.root / "new":
+                return None
+            return real_rename(source, target)
+
+        with unittest.mock.patch.object(Path, "mkdir", competing_mkdir), unittest.mock.patch.object(Path, "rename", competing_rename):
+            code = module.main(["--source", str(self.root / "a.jsonl"), "--source", str(self.root / "b.jsonl"),
+                                "--holdout", str(self.root / "b.jsonl"), "--seed", "8008", "--holdout-size", "7",
+                                "--out", str(self.root / "new"), "--spec", str(self.root / "spec.json")])
+        self.assertEqual(code, 2)
+        self.assertEqual((self.root / "new" / "train.jsonl").read_text(), "other train\n")
+        self.assertEqual((self.root / "new" / "holdout.jsonl").read_text(), "other holdout\n")
+        self.assertEqual((self.root / "spec.json").read_text(), "other spec\n")
+
     def test_existing_output_is_never_overwritten(self):
         (self.root / "new").mkdir()
         proc = self.rotate()

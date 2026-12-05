@@ -17,6 +17,7 @@ import json
 import random
 import re
 import sys
+import uuid
 from pathlib import Path
 
 MAX_BYTES = 100_000_000
@@ -136,27 +137,34 @@ def main(argv=None) -> int:
             raise InputError("new holdout has the same digest as the previous holdout; choose another seed/size")
         spec = {"version": 1, "run": 8, "rotation": rotation,
                 "probes": [], "canary": {"arms": ["data", "schema"]}}
-        # Publish all three files together. No final output exists until the
-        # temporary directory and spec are complete and ready for rename.
-        staging = out.parent / (out.name + ".tmp-" + str(args.seed))
-        staging_spec = spec_path.parent / (spec_path.name + ".tmp-" + str(args.seed))
-        if staging.exists() or staging_spec.exists():
-            raise InputError("temporary output paths must not already exist")
+        # Unique staging paths cannot collide with another invocation. Track
+        # publication so cleanup removes only artifacts this invocation owns.
+        token = uuid.uuid4().hex
+        staging = out.parent / (out.name + ".tmp-" + token)
+        staging_spec = spec_path.parent / (spec_path.name + ".tmp-" + token)
+        published_out = False
+        published_spec = False
         try:
             staging.mkdir()
             (staging / "train.jsonl").write_bytes(train_raw)
             (staging / "holdout.jsonl").write_bytes(holdout_raw)
             staging_spec.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
             staging.rename(out)
+            published_out = True
             staging_spec.rename(spec_path)
+            published_spec = True
         except OSError:
-            for path in (out / "train.jsonl", out / "holdout.jsonl", spec_path,
-                         staging / "train.jsonl", staging / "holdout.jsonl", staging_spec):
+            owned = [staging / "train.jsonl", staging / "holdout.jsonl", staging_spec]
+            if published_out:
+                owned.extend((out / "train.jsonl", out / "holdout.jsonl"))
+            if published_spec:
+                owned.append(spec_path)
+            for path in owned:
                 try:
                     path.unlink()
                 except OSError:
                     pass
-            for path in (out, staging):
+            for path in ((out,) if published_out else ()) + (staging,):
                 try:
                     path.rmdir()
                 except OSError:

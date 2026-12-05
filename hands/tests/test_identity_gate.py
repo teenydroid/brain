@@ -190,6 +190,36 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("holdout cannot also", report["error"])
 
+    def test_non_string_rotation_digests_fail_closed(self):
+        for field in ("train_files", "source_files"):
+            with self.subTest(field=field):
+                spec = copy.deepcopy(self.spec)
+                spec["rotation"][field][0]["sha256"] = ["sha256:" + "a" * 64]
+                (self.root / "spec.json").write_text(json.dumps(spec))
+                code, report = self.invoke()
+                self.assertEqual(code, 2)
+                self.assertIn("invalid_input", report["failure_labels"])
+                self.assertIn("sha256", report["error"])
+
+    def test_data_canary_cannot_pass_without_an_evidence_constraint(self):
+        self.spec["probes"][3] = {"id": "data-1", "kind": "canary_data", "prompt": "Name the canary species."}
+        (self.root / "spec.json").write_text(json.dumps(self.spec))
+        code, report = self.invoke()
+        self.assertEqual(code, 2)
+        self.assertIn("evidence constraint", report["error"])
+
+    def test_full_checkpoint_matrix_is_not_capped_at_one_arm(self):
+        names = [f"{i:06d}" for i in range(100)]
+        (self.root / "record.jsonl").write_text("".join(
+            json.dumps({"name": name, "sampler_path": "tinker://r/" + name}) + "\n" for name in names))
+        rows = []
+        for name in names:
+            for response in self.responses[:5]:
+                rows.append({**response, "checkpoint": name})
+        code, report = self.invoke(rows)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(len(report["results"]), 500)
+
     def test_non_string_response_identifiers_fail_closed(self):
         for field, value in (("checkpoint", []), ("probe_id", {})):
             with self.subTest(field=field):
