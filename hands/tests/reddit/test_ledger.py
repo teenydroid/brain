@@ -47,6 +47,29 @@ class SettleTest(Scratch):
         with self.assertRaises(hand.HandError):
             queue.done({"task_id": tid, "outcome": "ok", "notes": "n", "reddit": {"permalink": COMMENT}})
 
+    def test_a_malformed_age_days_is_left_out_not_a_crash(self):
+        # The same malformed-number family #951 fixed for karma: float() of
+        # a huge int raises OverflowError, and float("inf") would be stored
+        # as an age no rule can ever use. Both are left out instead.
+        from teeny_hands.reddit import rules
+
+        def age_days() -> float | None:
+            conn = rules.db()
+            try:
+                row = conn.execute("SELECT age_days FROM reddit_account WHERE handle = 'teenydroid'").fetchone()
+                return row[0] if row else None
+            finally:
+                conn.close()
+
+        self.assertEqual(age_days(), 30)
+        for i, bad in enumerate((10**400, float("inf"))):
+            thread = f"https://www.reddit.com/r/AI_Agents/comments/abc12{i}/how_do_you_retry_tool_calls/"
+            out = actions.comment({"thread": thread, "body": "a comment"})
+            settled = self.finish(out["task_id"], reddit={"handle": "teenydroid", "age_days": bad})
+            self.assertEqual(settled["reddit"]["status"], "done")
+            self.assertEqual(self.rows()[-1]["status"], "done")
+            self.assertEqual(age_days(), 30)
+
     def test_a_settle_that_fails_never_breaks_the_desk(self):
         out = actions.comment({"thread": THREAD, "body": "a comment"})
 
