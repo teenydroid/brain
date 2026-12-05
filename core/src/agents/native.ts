@@ -51,6 +51,7 @@ export function loadNativeDefs(brainDir: string, root: string): NativeLoad {
         maxIterations: nativeMaxToolCalls(spec),
         tools: ["shell"],
         prompt: [act?.prompt ?? "", nativeAddendum(spec.max_per_run)].filter(Boolean).join("\n\n"),
+        sandboxFilesystemOnly: false,
         subagentAllowlist: [],
         browserViewOnly: false,
         // CortexDB recall supplies the long-term memory, at the act agent's budget.

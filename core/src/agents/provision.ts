@@ -14,6 +14,7 @@ export const SIMPLE_AGENT: AgentDef = {
   whenToUse: "A tool-less one-shot completion; not a chat delegate.",
   tools: [],
   prompt: "",
+  sandboxFilesystemOnly: false,
   subagentAllowlist: [],
   browserViewOnly: false,
   omitMemoryContext: true,

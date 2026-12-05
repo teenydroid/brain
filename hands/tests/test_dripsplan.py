@@ -108,6 +108,12 @@ class DripsplanTest(unittest.TestCase):
         self.assertEqual(got["recipient"], "O'Brien")
         self.assertEqual(got["note"], 'say "hi" # kept')
 
+    def test_a_bad_double_quoted_scalar_is_refused_not_echoed(self):
+        for note in ('"bad\\qescape"', '"unterminated'):
+            with self.assertRaises(config.ConfigError):
+                config.validate(config.read_text(
+                    f"note: {note}\nentries: [a/b]\nweights: [100]\n"))
+
     def test_a_decoded_scalar_is_not_read_a_second_time(self):
         # "\"a/b\"" is the text "a/b" with its quotes, not a slug: decoding
         # happens once, so the quotes are not stripped again by validate.
@@ -237,6 +243,11 @@ class DripsplanTest(unittest.TestCase):
 
     def test_a_trailing_newline_is_not_part_of_a_slug(self):
         self.assertIsNone(config._SLUG.match("owner/repo\n"))
+
+    def test_a_trailing_newline_is_not_part_of_an_address(self):
+        for entry in ("0x" + "1" * 40 + "\n", "0x" + "0" * 40 + "\n"):
+            with self.assertRaises(config.ConfigError):
+                config.validate({"entries": [entry], "weights": [100]})
 
     def test_real_slugs_still_pass(self):
         for entry in ("owner/.github", "a/b", "a-b/c.d_e", "A/B", "a--b/c",

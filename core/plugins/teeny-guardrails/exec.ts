@@ -418,7 +418,7 @@ function judgeNative(n: NativePolicy, handName: string, args: string[]): { kind:
   return { reason: `${n.playbook} may not run ${argv.slice(0, 3).join(" ")}: it runs its own inputs${verbs} (docs/native-playbooks.md)` };
 }
 
-function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment, cwd: string): { rewrites: Rewrite[]; acting?: number } | { reason: string } {
+function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment, cwd: string): { rewrites: Rewrite[]; acting?: number; jail?: boolean } | { reason: string } {
   const exec = agent.exec as NonNullable<AgentPolicy["exec"]>;
   const rules = pathRules(policy, agent, cwd);
   const rewrites: { start: number; end: number; to: string }[] = [];
@@ -456,7 +456,7 @@ function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment
       const cwdWhy = checkPath(rules, cwd, "write");
       if (cwdWhy) return { reason: `${basename(interpreter)} writes where it runs, and ${cwdWhy}` };
       rewrites.push({ start: prog.start, end: prog.start + prog.text.length, to: shellQuote(interpreter) });
-      return { rewrites };
+      return { rewrites, jail: true };
     }
   }
   if (prog.text.includes("/")) {
@@ -566,7 +566,7 @@ function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment
     if (name === "git") {
       const why = judgeGit(rules, args, cwd);
       if (why) return { reason: why };
-      return { rewrites };
+      return { rewrites, jail: true };
     }
     if (["npm", "pnpm", "yarn"].includes(name)) {
       const pm = judgePackageManager(name, args);
@@ -577,7 +577,7 @@ function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment
     // The tools write where they run: that folder must be writable.
     const cwdWhy = checkPath(rules, cwd, "write");
     if (cwdWhy) return { reason: `${name} writes where it runs, and ${cwdWhy}` };
-    return { rewrites };
+    return { rewrites, jail: true };
   }
   if (isWriter) {
     if (name === "cp" || name === "mv" || name === "ln") {
@@ -590,6 +590,17 @@ function checkSegment(policy: GuardrailsPolicy, agent: AgentPolicy, seg: Segment
   const why = checkArgPaths(rules, args, "read", name);
   if (why) return { reason: why };
   return { rewrites };
+}
+
+/** The jail runner put in front of a sandboxed agent's tool and interpreter segments (jail-run.py). */
+function jailPrefix(policy: GuardrailsPolicy, agent: AgentPolicy): string {
+  const jail = agent.jail as NonNullable<AgentPolicy["jail"]>;
+  const parts = ["python3", shellQuote(join(policy.root, "core", "scripts", "jail-run.py"))];
+  for (const p of jail.ro) parts.push("--ro", shellQuote(p));
+  for (const p of jail.rw) parts.push("--rw", shellQuote(p));
+  for (const p of jail.protect) parts.push("--protect", shellQuote(p));
+  parts.push("--");
+  return `${parts.join(" ")} `;
 }
 
 /** Judges one exec tool call. Returns the command to run (hands/<name> made absolute) or a refusal. */
@@ -629,6 +640,16 @@ export function judgeExec(policy: GuardrailsPolicy, agent: AgentPolicy, params: 
     const verdict = checkSegment(policy, agent, seg, cwd);
     if ("reason" in verdict) return { ok: false, reason: verdict.reason };
     rewrites.push(...verdict.rewrites);
+    // A sandboxed agent's tool and interpreter segments run inside the files-only Landlock jail
+    // (core/scripts/jail-run.py): this guard checks the paths a command names, the jail closes the
+    // files a program reads without naming them. Hands and the broker client are not wrapped: they
+    // are the sanctioned key holders. The jail is inherited, so a background session (and the
+    // `process` tool feeding it) stays inside it. Pushed after the segment's own rewrites, so at
+    // the same offset the replacement lands first and the prefix in front of it.
+    if (verdict.jail && agent.jail) {
+      const at = (seg.words[0] as Word).start;
+      rewrites.push({ start: at, end: at, to: jailPrefix(policy, agent) });
+    }
     acting += verdict.acting ?? 0;
     lastActing = verdict.acting ?? 0;
     for (const path of seg.catReads) {

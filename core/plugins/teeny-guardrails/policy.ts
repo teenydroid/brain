@@ -63,6 +63,13 @@ export interface AgentPolicy {
   /** Folders the shell may write and read; the file tools' rw/ro when absent. */
   execRw?: string[];
   execRo?: string[];
+  /**
+   * The files-only Landlock jail a sandboxed agent's tool and interpreter
+   * segments run inside (core/scripts/jail-run.py, bin/lib/jail.py): the
+   * guard checks the paths a command names, the jail closes the files a
+   * program reads without naming them. Absent: no jail.
+   */
+  jail?: { ro: string[]; rw: string[]; protect: string[] };
   exec?: ExecPolicy;
   browser?: BrowserPolicy;
   /** Ids sessions_spawn may start. */
@@ -202,6 +209,15 @@ export function parsePolicy(config: unknown): GuardrailsPolicy {
     }
     for (const k of ["execRw", "execRo"] as const) {
       if (a[k] !== undefined && !isStringArray(a[k])) throw new Error(`teeny-guardrails: agents.${id}.${k} must be a list`);
+    }
+    if (a.jail !== undefined) {
+      const j = a.jail as unknown as Record<string, unknown>;
+      if (typeof j !== "object" || j === null || !isStringArray(j.ro) || !isStringArray(j.rw) || !isStringArray(j.protect)) {
+        throw new Error(`teeny-guardrails: agents.${id}.jail must be {ro, rw, protect} lists`);
+      }
+      for (const k of ["ro", "rw", "protect"] as const) {
+        if (!(j[k] as string[]).every((x) => x.startsWith("/"))) throw new Error(`teeny-guardrails: agents.${id}.jail.${k} must be absolute paths`);
+      }
     }
     if (a.repeatLimit !== undefined && (!Number.isInteger(a.repeatLimit) || a.repeatLimit < 2)) throw new Error(`teeny-guardrails: agents.${id}.repeatLimit must be a whole number, 2 or more`);
     if (!Number.isInteger(a.maxToolCalls) || a.maxToolCalls < 1) throw new Error(`teeny-guardrails: agents.${id}.maxToolCalls must be a positive integer`);

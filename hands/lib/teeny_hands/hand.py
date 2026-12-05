@@ -6,6 +6,7 @@ on stdin. It prints exactly one JSON object and exits:
   0  done              {"ok": true, ...}
   2  refused by a rule {"ok": false, "refused": "<why>", ...}
   1  error             {"ok": false, "error": "<what>"}
+  3  store unwritable  {"ok": false, "error": "<what>"}
 
 Refused is an answer, not a failure: the caller (a job script, the operator)
 decides what to do with a hold or a rule, and the message says which rule.
@@ -62,6 +63,13 @@ class HandError(Exception):
     def __init__(self, *args: Any, **detail: Any) -> None:
         super().__init__(*args)
         self.detail = detail
+
+
+class StoreError(HandError):
+    """The store could not be opened or written: exit 3. A store a caller
+    holds locked is retried first by the verb that needs it; this is what
+    comes back when the wait runs out, or the store cannot be written at
+    all, with nothing changed."""
 
 
 # --- paths and secrets --------------------------------------------------------------
@@ -539,6 +547,9 @@ def run(name: str, parser: argparse.ArgumentParser, argv: list[str]) -> int:
     except Refused as refused:
         emit({"ok": False, "refused": refused.reason, **refused.detail})
         return 2
+    except StoreError as exc:
+        emit({"ok": False, "error": str(exc), **exc.detail})
+        return 3
     except HandError as exc:
         emit({"ok": False, "error": str(exc), **exc.detail})
         return 1

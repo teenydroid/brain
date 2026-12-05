@@ -22,7 +22,7 @@ Run it from the repository root with your shell (exec) tool: `hands/guard <verb>
 ## Side effects
 
 - Acting (side effects in the world, each goes through the guard and the caps): holds list/approve/reject/release; review [--limit N]; rescreen
-- Job (writes state or calls the core): none
+- Job (writes state or calls the core): expire --category C --direction D --older-than-days N [--dry-run]
 - Operator only (never call): none
 - Read only: check; check --fields title,body; inbound; quote; truth; clarity; view; skit; view-skit; remake; view-remake; style; repeats [--days N]; reviews [--sampled] [--limit N]
 
@@ -47,11 +47,12 @@ Run it from the repository root with your shell (exec) tool: `hands/guard <verb>
 | `review [--limit N]` | A | The hold reviewer (docs/roadmap.md, G4; `teeny_hands/guard/review.py`; the pinned `guard-review` job through `bin/guard-review`, every 15 minutes). |
 | `reviews [--sampled] [--limit N]` | R | The reviewer's log, newest first; `--sampled` gives the releases queued for the operator to read. |
 | `rescreen` | A | One pass of the re-screen ("Re-screening", below), the pinned `guard-rescreen` job through `bin/guard-rescreen`, every five minutes. |
+| `expire --category C --direction D --older-than-days N [--dry-run]` | J | The stale-hold expiry (issue #924): only pending outbound holds in category `links` older than N days (3..365), closed as `expired` — never posted, kept in the store with their reason, for audit. |
 
 Kinds: R = read: no side effect beyond its read cache; A = acting: posts, sends, pays or opens something in the world; O = operator-only: the operator runs it, never you; J = job: writes state or calls the core, says nothing to anyone; scheduled jobs run it, you do not.
 
-Verbs named in the hand's source: `approve`, `check`, `holds`, `links`, `list`, `release`, `repeats`, `rescreen`, `review`, `reviews`.
+Verbs named in the hand's source: `approve`, `check`, `expire`, `holds`, `links`, `list`, `release`, `repeats`, `rescreen`, `review`, `reviews`.
 
-Flags named in the hand's source: `--days`, `--fields`, `--limit`, `--note`, `--quiet`, `--sampled`, `--status`.
+Flags named in the hand's source: `--category`, `--days`, `--direction`, `--dry-run`, `--fields`, `--limit`, `--note`, `--older-than-days`, `--quiet`, `--sampled`, `--status`.
 
 For one verb's exact flags, run `hands/guard <verb> --help` (never put a VAR= in front of a command: the shell refuses it, and DRY_RUN is not yours to set). The full account is in docs/hands.md.

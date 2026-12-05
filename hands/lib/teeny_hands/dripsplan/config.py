@@ -30,7 +30,7 @@ TOTAL_WEIGHT = 100
 _SLUG = re.compile(
     r"(?=[^/]{1,39}/)[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
     r"/(?!\.{1,2}\Z)(?![^\n]*\.git\Z)[A-Za-z0-9._-]{1,100}\Z")
-_ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
+_ADDR = re.compile(r"^0x[0-9a-fA-F]{40}\Z")
 _INT = re.compile(r"^[+-]?\d+$")
 
 
@@ -50,8 +50,10 @@ def _scalar(raw):
         try:
             decoded = json.loads(text)
         except ValueError:
-            return text[1:-1]
+            raise ConfigError([f"bad double-quoted scalar: {text!r}"]) from None
         return decoded if isinstance(decoded, str) else text[1:-1]
+    if text.startswith('"'):
+        raise ConfigError([f"unterminated double-quoted scalar: {text!r}"])
     return text
 
 
