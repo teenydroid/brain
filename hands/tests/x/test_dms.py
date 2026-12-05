@@ -232,6 +232,21 @@ class ThreadQueueTest(DmTest):
         with self.assertRaises(hand.HandError):
             dms.mark({"conversation_id": CID, "event_ids": ["e1"], "status": "pending"})
 
+    def test_mark_ignores_echoed_ids_that_are_not_sent_row_ids(self):
+        self.received(("e1", "hi", THEM, 1))
+        self.ingest()
+        conn = dms.db()
+        with hand.transaction(conn):
+            conn.execute("INSERT INTO x_dm_sent (at, conversation_id, text, via) VALUES (?,?,?,?)", (NOW, CID, "from the mind", "mind"))
+        # True is not sent row 1, a superscript digit is not a number int() reads,
+        # and an id past SQLite's INTEGER range names no row: none may mark or crash.
+        got = dms.mark({"conversation_id": CID, "event_ids": ["e1"], "status": "answered",
+                        "echoed": [True, "²", 2**63, "x", None]})
+        self.assertEqual(got["marked"], 1)
+        self.assertEqual(self.rows("SELECT echoed FROM x_dm_sent"), [(0,)])
+        dms.mark({"conversation_id": CID, "event_ids": [], "status": "answered", "echoed": ["1"]})
+        self.assertEqual(self.rows("SELECT echoed FROM x_dm_sent"), [(1,)])
+
     def test_messages_lists_the_queue_without_its_text(self):
         self.received(("e1", "my secret", THEM, 1))
         self.ingest()

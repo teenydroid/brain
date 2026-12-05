@@ -470,7 +470,12 @@ def mark(body: Any) -> Json:
                 "UPDATE x_dm_messages SET status = ?, note = ?, updated_at = ? WHERE event_id = ? AND conversation_id = ?"
                 " AND status IN ('pending', 'failed')",
                 (status, note, hand.now(), str(event_id), cid)).rowcount
-        echoed = [int(i) for i in body.get("echoed") or [] if isinstance(i, int) or str(i).isdigit()]
+        echoed = []
+        for i in body.get("echoed") if isinstance(body.get("echoed"), list) else []:
+            if isinstance(i, int) and not isinstance(i, bool) and 0 < i <= 2**63 - 1:
+                echoed.append(i)
+            elif isinstance(i, str) and i.isascii() and i.isdigit() and len(i) <= 19 and 0 < int(i) <= 2**63 - 1:
+                echoed.append(int(i))
         for sent_id in echoed:
             conn.execute("UPDATE x_dm_sent SET echoed = 1 WHERE id = ? AND conversation_id = ?", (sent_id, cid))
     return {"conversation_id": cid, "marked": changed, "status": status}
