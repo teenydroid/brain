@@ -80,10 +80,15 @@ def walk(post_id, sort="new"):
     while True:
         d = call(f"/posts/{post_id}/comments",
                  {"sort": sort, "limit": 100, "page": page})
-        if d.get("status") != "ok":
+        if not isinstance(d, dict) or d.get("status") != "ok":
             errs.append(f"fetch-error p{page}: {json.dumps(d)[:200]}")
             return rows, f"fetch-error p{page}", errs
-        j = d["result"]["json"]
+        result = d.get("result")
+        j = result.get("json") if isinstance(result, dict) else None
+        if not isinstance(j, dict):
+            errs.append(f"fetch-error p{page}: broker answer has a "
+                        f"malformed result")
+            return rows, f"fetch-error p{page}", errs
 
         def entry_ok(r):
             # A comment the walk reads must be an object with a string id,
