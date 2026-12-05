@@ -139,10 +139,15 @@ class ThreadWalkFlagsTest(unittest.TestCase):
         # Both the shape check and the flatten walk replies recursively,
         # so a comment nested deeper than the interpreter can follow used
         # to crash with a RecursionError traceback instead of failing the
-        # page the way a refused answer does. A chain 600 deep parses as
-        # JSON (the broker could deliver it) but blows the walk on the
-        # base code; a chain 400 deep still walks, so the fix does not
-        # refuse deep-but-walkable threads.
+        # page the way a refused answer does. A chain 600 deep fails on
+        # both interpreters (on 3.11 the broker answer itself is too deep
+        # for json.loads; on 3.12 it parses but blows the walk) and lands
+        # as the same fetch-error either way. A chain 300 deep still
+        # walks, so the fix does not refuse deep-but-walkable threads:
+        # 300 is below the shape check's ceiling on both interpreters
+        # (about 330 on 3.11, about 498 on 3.12 — the check recurses
+        # about two frames a level), while 400 already exceeds it on
+        # 3.11 and CI runs 3.11.
         with tempfile.TemporaryDirectory() as tmp:
             cli = self.fake_cli(tmp, self.nested_comment(600))
             proc = self.run_tool(
@@ -154,13 +159,13 @@ class ThreadWalkFlagsTest(unittest.TestCase):
         self.assertIn("FETCH-FAILED", proc.stdout)
         self.assertIn("nested too deeply", proc.stdout)
         with tempfile.TemporaryDirectory() as tmp:
-            cli = self.fake_cli(tmp, self.nested_comment(400))
+            cli = self.fake_cli(tmp, self.nested_comment(300))
             proc = self.run_tool(
                 "52d1af95-51a1-4dd8-84e0-5de3d3aa334c", "--quiet",
                 TEENY_CLI=cli)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertNotIn("Traceback", proc.stderr)
-        self.assertIn("rows=400", proc.stdout)
+        self.assertIn("rows=300", proc.stdout)
 
     def test_a_comment_without_an_author_still_walks(self):
         # No author at all used to crash the summary joining the

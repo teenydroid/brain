@@ -71,6 +71,13 @@ def call(path, query=None):
         return {"status": "error", "raw": f"cannot run {cli}: {exc}"}
     try:
         return json.loads(p.stdout)
+    except RecursionError:
+        # A broker answer nested deeper than this interpreter can parse
+        # (3.11's json scanner recurses per level; 600-deep fails there
+        # while 3.12 parses it) is a failed page, the same as a malformed
+        # one — name the cause instead of echoing the raw bytes, so the
+        # fetch-error line says why the page failed.
+        return {"status": "error", "raw": "broker answer nested too deeply"}
     except Exception:
         return {"status": "error", "raw": (p.stdout + p.stderr)[:300]}
 
