@@ -455,17 +455,33 @@ def accept(body: Any) -> Json:
     return _accept(conn, job["id"], application.strip())
 
 
+def _exact(value: Any) -> Decimal | None:
+    """An amount as written, without truncating it: 18.5 dollars is not 18
+    dollars, and 1800.9 cents is not 1800 cents. None when it is not a
+    finite number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        amount = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return amount if amount.is_finite() else None
+
+
 def _own_price(application: Any, pay_cents: int, any_amount: bool = False) -> list[str]:
     """Where an application names an amount other than the posted pay
     (outside its copy of the bounty): RentAHuman would charge it on accept.
     With ANY_AMOUNT, an amount equal to the posted pay counts too (the
-    timed auto-accept hires only an application that names no price)."""
+    timed auto-accept hires only an application that names no price). A bare
+    number may be cents or whole dollars; either way it must equal the pay
+    exactly, not merely truncate to it."""
     found: list[str] = []
 
     def walk(value: Any, path: str) -> None:
         if isinstance(value, Mapping):
-            if "amount" in value and _amount(value) is not None and _PRICE_KEY.search(path or "amount"):
-                if any_amount or _amount(value) != pay_cents:
+            exact = _exact(value.get("amount")) if "amount" in value else None
+            if exact is not None and _PRICE_KEY.search(path or "amount"):
+                if any_amount or exact != pay_cents:
                     found.append(path or "amount")
                 return
             for key, inner in value.items():
@@ -473,7 +489,8 @@ def _own_price(application: Any, pay_cents: int, any_amount: bool = False) -> li
                     continue
                 walk(inner, f"{path}.{key}" if path else str(key))
         elif isinstance(value, (int, float)) and not isinstance(value, bool) and _PRICE_KEY.search(path.rsplit(".", 1)[-1]):
-            if any_amount or int(value) not in (pay_cents, round(pay_cents / 100)):
+            exact = _exact(value)
+            if any_amount or exact is None or exact not in (Decimal(pay_cents), Decimal(pay_cents) / 100):
                 found.append(path)
 
     walk(application, "")

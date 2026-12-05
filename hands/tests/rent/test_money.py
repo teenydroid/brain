@@ -67,6 +67,25 @@ class AcceptTest(Hired):
         self.assertEqual(self.rah.made("accept_application"), [])
         self.assertEqual(self.jobs()[0]["status"], "posted")
 
+    def test_an_application_naming_a_fractional_price_is_never_hired(self) -> None:
+        # The posted pay is 1800 cents ($18.00): a price of $18.50, or of
+        # 1800.9 cents, is more than the posted pay, not the posted pay.
+        # int() must not truncate either down to it.
+        for application in ({"id": "a7", "bountyId": "b1", "proposedPrice": 18.5},
+                            {"id": "a7", "bountyId": "b1", "proposedPay": {"amount": 1800.9}}):
+            with self.subTest(application=application):
+                self.rah.on("get_application", application)
+                with self.assertRaises(hand.Refused) as caught:
+                    actions.accept({"job": 1, "application": "a7"})
+                self.assertIn("price of its own", caught.exception.reason)
+        self.assertEqual(self.rah.made("accept_application"), [])
+
+    def test_an_application_naming_the_posted_pay_exactly_is_hired(self) -> None:
+        # The same price in dollars, exactly: 18.0 is the posted $18.00.
+        self.rah.on("get_application", {"id": "a7", "bountyId": "b1", "proposedPrice": 18.0})
+        out = actions.accept({"job": 1, "application": "a7"})
+        self.assertEqual(out["status"], "hired")
+
     def test_a_hire_while_renting_is_off_is_refused(self) -> None:
         self.configure(RENT_MAX_PER_DAY_USD="0")
         with self.assertRaises(hand.Refused) as caught:
