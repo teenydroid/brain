@@ -71,6 +71,13 @@ def call(path, query=None):
         return {"status": "error", "raw": f"cannot run {cli}: {exc}"}
     try:
         return json.loads(p.stdout)
+    except RecursionError:
+        # A broker answer nested deeper than this interpreter can parse
+        # (3.11's json scanner recurses per level; 600-deep fails there
+        # while 3.12 parses it) is a failed page, the same as a malformed
+        # one — name the cause instead of echoing the raw bytes, so the
+        # fetch-error line says why the page failed.
+        return {"status": "error", "raw": "broker answer nested too deeply"}
     except Exception:
         return {"status": "error", "raw": (p.stdout + p.stderr)[:300]}
 
@@ -106,33 +113,43 @@ def walk(post_id, sort="new"):
                     and all(entry_ok(x)
                             for x in (r.get("replies") or [])))
 
-        comments = j.get("comments", [])
-        if (not isinstance(comments, list)
-                or not all(entry_ok(c) for c in comments)):
+        # Both the shape check and the flatten walk replies recursively,
+        # so a comment nested deeper than the interpreter can follow
+        # raises RecursionError — a failed page, the same as a malformed
+        # one, not a traceback (voice-data-gate treats a record nested
+        # too deeply the same way).
+        try:
+            comments = j.get("comments", [])
+            if (not isinstance(comments, list)
+                    or not all(entry_ok(c) for c in comments)):
+                errs.append(f"fetch-error p{page}: broker answer has a "
+                            f"malformed comment")
+                return rows, f"fetch-error p{page}", errs
+
+            def rec(rs, dep, parent=None):
+                for r in rs:
+                    rows.append({
+                        "id": r["id"], "depth": dep,
+                        "author": (r.get("author") or {}).get("name"),
+                        "author_id": r.get("author_id"),
+                        "created_at": r.get("created_at"),
+                        "parent": r.get("parent_id") or parent,
+                        "mine": r.get("author_id") == ME
+                                or (r.get("author") or {}).get("name") == ME,
+                        "status": r.get("verification_status"),
+                        "content": (r.get("content") or "")[:80],
+                    })
+                    rec(r.get("replies") or [], dep + 1, r["id"])
+
+            for c in comments:
+                if c["id"] in seen:
+                    continue
+                seen.add(c["id"])
+                rec([c], 0)
+        except RecursionError:
             errs.append(f"fetch-error p{page}: broker answer has a "
-                        f"malformed comment")
+                        f"comment nested too deeply")
             return rows, f"fetch-error p{page}", errs
-
-        def rec(rs, dep, parent=None):
-            for r in rs:
-                rows.append({
-                    "id": r["id"], "depth": dep,
-                    "author": (r.get("author") or {}).get("name"),
-                    "author_id": r.get("author_id"),
-                    "created_at": r.get("created_at"),
-                    "parent": r.get("parent_id") or parent,
-                    "mine": r.get("author_id") == ME
-                            or (r.get("author") or {}).get("name") == ME,
-                    "status": r.get("verification_status"),
-                    "content": (r.get("content") or "")[:80],
-                })
-                rec(r.get("replies") or [], dep + 1, r["id"])
-
-        for c in comments:
-            if c["id"] in seen:
-                continue
-            seen.add(c["id"])
-            rec([c], 0)
         if not j.get("has_more"):
             return rows, f"pages={page} count={j.get('count')} has_more=false", errs
         page += 1

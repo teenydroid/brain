@@ -2,6 +2,7 @@
 traceback (a scheduled run passes plain words, but a hand run with a bare
 --sort/--find/--json/--config, or a --find without its comma, crashed with
 an IndexError/ValueError traceback instead of saying what is missing)."""
+import json
 import os
 import subprocess
 import sys
@@ -115,6 +116,56 @@ class ThreadWalkFlagsTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 1, answer)
             self.assertNotIn("Traceback", proc.stderr, answer)
             self.assertIn("FETCH-FAILED", proc.stdout, answer)
+
+    def nested_comment(self, depth):
+        # One top-level comment whose replies nest `depth` deep: the
+        # innermost reply carries the chain, every level a well-shaped
+        # comment, so only the depth itself is what is under test.
+        # Built as text, not json.dumps: dumping a 600-deep structure
+        # exceeds the interpreter's recursion limit on some Pythons
+        # (CI 3.11) before the fixture under test is even reached.
+        inner = ('{"id": "%08d-1111-2222-3333-444444444444", '
+                 '"author": {"name": "x"}, "content": "deep", "replies": []}'
+                 % depth)
+        for d in range(depth - 1, 0, -1):
+            inner = ('{"id": "%08d-1111-2222-3333-444444444444", '
+                     '"author": {"name": "x"}, "content": "deep", '
+                     '"replies": [%s]}' % (d, inner))
+        return ('{"status": "ok", "result": {"json": '
+                '{"comments": [%s], "has_more": false, "count": 1}}}'
+                % inner)
+
+    def test_a_comment_nested_too_deeply_is_a_fetch_failure_not_a_traceback(self):
+        # Both the shape check and the flatten walk replies recursively,
+        # so a comment nested deeper than the interpreter can follow used
+        # to crash with a RecursionError traceback instead of failing the
+        # page the way a refused answer does. A chain 600 deep fails on
+        # both interpreters (on 3.11 the broker answer itself is too deep
+        # for json.loads; on 3.12 it parses but blows the walk) and lands
+        # as the same fetch-error either way. A chain 300 deep still
+        # walks, so the fix does not refuse deep-but-walkable threads:
+        # 300 is below the shape check's ceiling on both interpreters
+        # (about 330 on 3.11, about 498 on 3.12 — the check recurses
+        # about two frames a level), while 400 already exceeds it on
+        # 3.11 and CI runs 3.11.
+        with tempfile.TemporaryDirectory() as tmp:
+            cli = self.fake_cli(tmp, self.nested_comment(600))
+            proc = self.run_tool(
+                "52d1af95-51a1-4dd8-84e0-5de3d3aa334c",
+                TEENY_CLI=cli)
+        self.assertEqual(proc.returncode, 1)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertNotIn("RecursionError", proc.stderr)
+        self.assertIn("FETCH-FAILED", proc.stdout)
+        self.assertIn("nested too deeply", proc.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            cli = self.fake_cli(tmp, self.nested_comment(300))
+            proc = self.run_tool(
+                "52d1af95-51a1-4dd8-84e0-5de3d3aa334c", "--quiet",
+                TEENY_CLI=cli)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("rows=300", proc.stdout)
 
     def test_a_comment_without_an_author_still_walks(self):
         # No author at all used to crash the summary joining the
