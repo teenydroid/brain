@@ -65,10 +65,10 @@ def _first_path(where: object) -> str:
     """The first word of WHERE, as a path: a skip writes `brain/MEMORY.md
     ([m67] ...)` or `./MEMORY.md,` as readily as the bare path."""
     words = str(where or "").split()
-    path = words[0] if words else ""
+    path = words[0].strip("`'\"()[]<>") if words else ""
     while path.startswith("./"):
         path = path[2:]
-    return path.rstrip(",;:").lower()
+    return path.rstrip(".,;:!?`'\"()[]<>").lower()
 
 
 def memory_skip_reason(why: str, where: str, note: str) -> str | None:
