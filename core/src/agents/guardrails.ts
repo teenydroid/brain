@@ -201,6 +201,8 @@ export function buildAgentPolicies(input: PolicyInput) {
       continue;
     }
     const p = perAgent(def, input);
+    const execRw = p.home ? [p.home] : [];
+    const execRo = [...codeRoots(input.paths.root, input.paths.brainDir), input.workspaceOf(def.id)];
     const exec = p.hasShell
       ? {
           hands: def.id === "mind" || def.id === "worker",
@@ -229,7 +231,28 @@ export function buildAgentPolicies(input: PolicyInput) {
       closed: p.closed,
       // The shell's jail was narrower than the file tools' roots (mind.toml: "its shell writes only its
       // home and reads the checkout's code"): no live brain, no workbench.
-      ...(exec ? { execRw: p.home ? [p.home] : [], execRo: [...codeRoots(input.paths.root, input.paths.brainDir), input.workspaceOf(def.id)] } : {}),
+      ...(exec ? { execRw, execRo } : {}),
+      // An agent that declares `sandbox_mode = "sandboxed"` runs its tool and interpreter segments
+      // inside the files-only Landlock jail (core/scripts/jail-run.py): the guard checks the paths a
+      // command names, the jail closes the files a program reads without naming them (a script's
+      // open(), a package script, a git hook) — secrets/, the wallet's state and the gateway's
+      // tokens are outside every grant. Hands and the broker client are not jailed: they are the
+      // sanctioned key holders, with their own in-process key filtering.
+      ...(exec && def.sandboxMode === "sandboxed"
+        ? {
+            jail: {
+              ro: execRo,
+              rw: execRw,
+              protect: [
+                input.paths.secretsDir,
+                join(input.paths.stateDir, "wallet"),
+                join(input.paths.openclawDir, "gateway.token"),
+                join(input.paths.openclawDir, "model.key"),
+                join(input.paths.root, ".git"),
+              ],
+            },
+          }
+        : {}),
       ...(exec ? { exec } : {}),
       ...(browser ? { browser } : {}),
       subagents: def.subagentAllowlist,

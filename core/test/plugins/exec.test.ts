@@ -18,7 +18,9 @@ describe("exec allowlist: python for the mind's own models", () => {
     const f = makeFixture();
     const d = await run(f, "mind", "timeout 1200 /opt/ml/bin/python work/a.txt --steps 10");
     expect(blocked(d)).toBeUndefined();
-    expect(rewritten(d)?.command).toBe("timeout 1200 /opt/ml/bin/python work/a.txt --steps 10");
+    // The mind is sandboxed: its interpreter runs inside the Landlock jail (jail-run.py).
+    expect(rewritten(d)?.command).toMatch(/^python3 \S*core\/scripts\/jail-run\.py --ro /);
+    expect(rewritten(d)?.command).toContain(" -- timeout 1200 /opt/ml/bin/python work/a.txt --steps 10");
     expect(blocked(await run(f, "mind", "/opt/ml/bin/python3 -m pip --version"))).toBeUndefined();
   });
 
@@ -557,5 +559,70 @@ describe("review findings: exec", () => {
     expect(blocked(await run(f, "mind", "cp ../../hands/x work/copy"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "jq .a work/a.txt"))).toBeUndefined();
     expect(blocked(await run(f, "mind", "sort work/a.txt"))).toBeUndefined();
+  });
+});
+
+describe("exec jail: sandboxed agents run tools inside the Landlock jail", () => {
+  it("wraps a tool segment (python3) in jail-run.py with the agent's grants and the protected paths", async () => {
+    const f = makeFixture();
+    const d = await run(f, "mind", "python3 work/a.txt");
+    expect(blocked(d)).toBeUndefined();
+    const cmd = rewritten(d)?.command as string;
+    expect(cmd).toMatch(/^python3 \S*core\/scripts\/jail-run\.py /);
+    expect(cmd).toContain(`--rw ${f.home}`);
+    expect(cmd).toContain(`--protect ${join(f.root, "secrets")}`);
+    expect(cmd).toContain(`--protect ${join(f.root, "state", "wallet")}`);
+    expect(cmd.endsWith(" -- python3 work/a.txt")).toBe(true);
+  });
+
+  it("wraps git and npm, and an interpreter by path, but not read-only commands or writers", async () => {
+    const f = makeFixture();
+    ownRepo(f);
+    for (const c of ["git status", "npm test", "/opt/ml/bin/python work/a.txt"]) {
+      const d = await run(f, "mind", c);
+      expect(blocked(d), c).toBeUndefined();
+      expect(rewritten(d)?.command, c).toMatch(/^python3 \S*core\/scripts\/jail-run\.py /);
+    }
+    for (const c of ["cat work/a.txt", "ls work", "mkdir work/new"]) {
+      const d = await run(f, "mind", c);
+      expect(blocked(d), c).toBeUndefined();
+      expect(rewritten(d)?.command, c).toBe(c);
+    }
+  });
+
+  it("does not wrap hands or the broker client: they are the sanctioned key holders", async () => {
+    const f = makeFixture();
+    const d = await run(f, "mind", "hands/stats top --max 3");
+    expect(rewritten(d)?.command).toBe(`${join(f.root, "hands/stats")} top --max 3`);
+    const b = await run(f, "mind", "bin/teeny pulse");
+    expect(rewritten(b)?.command).toBe(`${join(f.home, "bin/teeny")} pulse`);
+  });
+
+  it("wraps each tool segment of a pipeline and leaves the hand segment bare", async () => {
+    const f = makeFixture();
+    const d = await run(f, "mind", "python3 work/a.txt | hands/stats top");
+    expect(blocked(d)).toBeUndefined();
+    const cmd = rewritten(d)?.command as string;
+    expect(cmd).toMatch(/^python3 \S*core\/scripts\/jail-run\.py .* -- python3 work\/a\.txt \| /);
+    expect(cmd).toContain(`| ${join(f.root, "hands/stats")} top`);
+    expect(cmd.match(/jail-run\.py/g)).toHaveLength(1);
+  });
+
+  it("wraps a background interpreter session too, so the process tool only ever feeds a jailed process", async () => {
+    const f = makeFixture();
+    const d = await run(f, "mind", "python3", { background: true });
+    expect(blocked(d)).toBeUndefined();
+    expect(rewritten(d)?.command).toMatch(/^python3 \S*core\/scripts\/jail-run\.py .* -- python3$/);
+  });
+
+  it("gives every sandboxed shell agent a jail and no other agent one", async () => {
+    const f = makeFixture();
+    for (const id of ["mind", "worker", "babysitter"]) {
+      expect(f.agent(id).jail, id).toBeDefined();
+      expect(f.agent(id).jail?.protect).toContain(join(f.root, "secrets"));
+    }
+    // The evolver declares the sandbox but holds no shell; the operator declares none.
+    expect(f.agent("evolver").jail).toBeUndefined();
+    expect(f.agent("operator").jail).toBeUndefined();
   });
 });
