@@ -204,9 +204,12 @@ def read_head(read) -> int:
     if head_text is None:
         raise SourceError("head.json is missing: the receipts are not published")
     try:
-        return int(json.loads(head_text)["seq"])
+        seq = json.loads(head_text)["seq"]
     except (ValueError, TypeError, KeyError):
         raise SourceError("head.json is malformed") from None
+    if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
+        raise SourceError("head.json is malformed")
+    return seq
 
 
 def load(read, first: dt.date, last: dt.date, skip: set[str] = frozenset()) -> list[dict]:
