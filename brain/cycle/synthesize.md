@@ -20,7 +20,9 @@ Pick the **four or five** improvements that would do the most for you. Each one 
 
 ## Where things go in this repository
 
-Name only paths you know exist, or a new file in one of these places. Code checks every path before filing and refuses an item with a wrong one.
+You have no tools in this turn: you cannot read a file, list a folder or run a command, and nothing you write runs. Everything you need is in this message, so answer from it.
+
+Name only paths that appear in this message (the audit, the findings, the open issues, or this map), or a new file in one of these places. Code checks every path before filing and refuses an item with a wrong one.
 
 - **A tool:** `home/tools/<name>/` (lowercase letters, digits, dashes) with a `run.py`, `run.sh` or `run`, scheduled by a job in `brain/cron.toml`. Its tests go in `hands/tests/test_<name>.py`, never in a folder under `home/tools/`: every folder there is a tool, and CI fails one that is not.
 - **A hand:** `hands/<name>` (the entry script) and `hands/lib/teeny_hands/<name>/`; its tests in `hands/tests/`. A new hand reads no key until a person grants it one in `evals/hand-keys.toml`.
