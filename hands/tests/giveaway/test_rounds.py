@@ -374,6 +374,21 @@ class SettleTest(RoundCase):
         self.assertEqual([(r["id"], r["status"]) for r in index], [(1, "drawn")])
         self.assertEqual(rounds.settle_round(1)["publish"].get("unchanged"), True)  # nothing new to push
 
+    def test_a_refused_settle_does_not_spend_the_claim_window(self):
+        self.remote()
+        out = rounds.settle_round(1)
+        self.assertEqual(out["chain"]["rule"], "chain_not_ready")
+        first_clawback = self.row()["clawback_at"]
+        self.at(first_clawback + DAY)  # the chain step arrives after that date
+        chain.use(self.chain_fake)
+        rounds.settle_round(1)
+        row = self.row()
+        plan = self.chain_fake.created[0]
+        self.assertEqual(row["status"], "settled")
+        self.assertEqual(plan["clawback_ts"], int(row["clawback_at"]))
+        self.assertGreaterEqual(row["clawback_at"], first_clawback + 31 * DAY)
+        self.assertLess(row["clawback_at"], first_clawback + 32 * DAY)
+
     def test_settle_and_clawback_with_the_chain(self):
         bare = self.remote()
         chain.use(self.chain_fake)
