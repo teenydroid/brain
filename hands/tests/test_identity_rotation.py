@@ -67,6 +67,30 @@ class RotationTest(unittest.TestCase):
         self.assertFalse((self.root / "new").exists())
         self.assertFalse((self.root / "spec.json").exists())
 
+    def test_lone_surrogate_in_source_is_a_json_error(self):
+        (self.root / "a.jsonl").write_text(
+            '{"messages": [{"role": "user", "content": "\\ud800"}]}\n'
+        )
+        proc = self.rotate()
+        self.assertEqual(proc.returncode, 2)
+        self.assertEqual(json.loads(proc.stdout)["ok"], False)
+        self.assertIn("invalid source (UnicodeEncodeError)", proc.stdout)
+        self.assertEqual(proc.stderr, "")
+        self.assertFalse((self.root / "new").exists())
+        self.assertFalse((self.root / "spec.json").exists())
+
+    def test_lone_surrogate_in_previous_holdout_is_a_json_error(self):
+        (self.root / "b.jsonl").write_text(
+            '{"messages": [{"role": "user", "content": "\\ud800"}]}\n'
+        )
+        proc = self.rotate()
+        self.assertEqual(proc.returncode, 2)
+        self.assertEqual(json.loads(proc.stdout)["ok"], False)
+        self.assertIn("invalid source (UnicodeEncodeError)", proc.stdout)
+        self.assertEqual(proc.stderr, "")
+        self.assertFalse((self.root / "new").exists())
+        self.assertFalse((self.root / "spec.json").exists())
+
     def test_missing_spec_parent_leaves_no_output(self):
         proc = subprocess.run([sys.executable, "-I", str(TOOL), "--source", str(self.root / "a.jsonl"),
                                "--source", str(self.root / "b.jsonl"), "--holdout", str(self.root / "b.jsonl"),

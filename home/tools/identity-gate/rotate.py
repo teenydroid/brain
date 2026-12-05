@@ -60,6 +60,10 @@ def source(path: str):
                     raise InputError(f"{path}:{number}: each message needs string role and content")
                 if len(message["content"]) > MAX_TEXT:
                     raise InputError(f"{path}:{number}: message too large")
+            # JSON permits lone surrogate escapes, but UTF-8 JSONL cannot
+            # encode them. Validate the whole row while source() still knows
+            # which input file failed, before canonicalization in main().
+            canonical(value)
             rows.append(value)
         if not rows:
             raise InputError(f"{path}: no examples")
