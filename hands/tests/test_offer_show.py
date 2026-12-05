@@ -10,7 +10,9 @@ runner still parses."""
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -63,7 +65,7 @@ class OfferShowTest(unittest.TestCase):
         recent = by_name["recent"]
         self.assertTrue(recent["required"])
         self.assertEqual(
-            recent["argv"], ["hands/x", "metrics", "list", "--days", "6", "--format", "offer"]
+            recent["argv"], ["hands/x", "metrics", "list", "--days", "3", "--format", "offer"]
         )
         self.assertEqual(by_name["links"]["argv"], ["hands/x", "links"])
         self.assertEqual(by_name["stats"]["argv"], ["hands/stats", "report", "--days", "7"])
@@ -160,6 +162,90 @@ class OfferShowTest(unittest.TestCase):
         self.assertIn("offer-show", text)
         for reason in ("recent_offer_post", "page_down", "no_number"):
             self.assertIn(f"`{reason}`", text)
+
+
+class OfferShowWindowTest(unittest.TestCase):
+    """The playbook's `recent` window is `--days 3` because `metrics list`
+    counts back from when a checkpoint was *measured*, and the newest
+    checkpoint lands 72 hours after the post: a 3-day measurement window
+    is a 6-day post window, which is what "the last 6 days" means. With
+    `--days 6` the window would reach 9 days back, and a weekly post would
+    skip itself forever after the first one went out — the 72h checkpoint
+    of last week's post was measured 4 days ago, inside a 6-day window."""
+
+    # A Tuesday 18:05 UTC slot time; the hourly pinned `metrics` job records
+    # each checkpoint within the hour it comes due.
+    T0 = 1796753100.0
+    DAY = 86400.0
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+        self._env = dict(os.environ)
+        os.environ["TEENY_ROOT"] = str(self.root)
+        os.environ["TEENY_NOW"] = str(self.T0)
+        sys.path.insert(0, str(REPO / "hands" / "lib"))
+        from teeny_hands import hand
+        from teeny_hands.x import metrics as x_metrics
+        from teeny_hands.x import posting_rules
+
+        self.hand = hand
+        self.metrics = x_metrics
+        conn = x_metrics.db()
+        # Last week's offer post: 7 days old, its 72h checkpoint measured 4 days ago.
+        posting_rules.record_post(
+            conn, "111", "post", "my dataset health report is live",
+            created_at=self.T0 - 7 * self.DAY, format="offer",
+        )
+        conn.execute(
+            "INSERT INTO x_post_metrics (post_id, checkpoint, at, likes) VALUES ('111', 72, ?, 5)",
+            (self.T0 - 4 * self.DAY,),
+        )
+        # Six days old, its 72h checkpoint measured 3 days ago: still inside the last 6 days.
+        posting_rules.record_post(
+            conn, "333", "post", "my dataset health report is live",
+            created_at=self.T0 - 6 * self.DAY, format="offer",
+        )
+        conn.execute(
+            "INSERT INTO x_post_metrics (post_id, checkpoint, at, likes) VALUES ('333', 72, ?, 5)",
+            (self.T0 - 3 * self.DAY,),
+        )
+        # Two days old, its 24h checkpoint measured 1 day ago.
+        posting_rules.record_post(
+            conn, "222", "post", "my dataset health report is live",
+            created_at=self.T0 - 2 * self.DAY, format="offer",
+        )
+        conn.execute(
+            "INSERT INTO x_post_metrics (post_id, checkpoint, at, likes) VALUES ('222', 24, ?, 7)",
+            (self.T0 - 1 * self.DAY,),
+        )
+        conn.commit()
+        conn.close()
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._env)
+        self.hand._ENV_CACHE = None
+        self.tmp.cleanup()
+
+    def _ids(self, days: int) -> list[str]:
+        return [m["post_id"] for m in self.metrics.listing(days, "offer")["metrics"]]
+
+    def test_the_playbooks_three_day_window_is_a_six_day_post_window(self):
+        # Newest first: the 2-day-old post, then the 6-day-old one.
+        self.assertEqual(self._ids(3), ["222", "333"])
+
+    def test_last_weeks_post_is_out_of_the_three_day_window(self):
+        self.assertNotIn("111", self._ids(3))
+
+    def test_six_days_still_counts_as_the_last_six_days(self):
+        self.assertIn("333", self._ids(3))
+
+    def test_six_days_would_have_seen_last_weeks_post(self):
+        # Why the playbook must not ask for `--days 6`: the 7-day-old post
+        # is listed, so the run would skip with `recent_offer_post` — and
+        # would keep skipping every week after, the job firing at most once.
+        self.assertIn("111", self._ids(6))
 
 
 if __name__ == "__main__":
