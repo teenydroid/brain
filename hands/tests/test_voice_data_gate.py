@@ -90,7 +90,8 @@ class VoiceDataGateTest(unittest.TestCase):
         bad = {"not JSON": (b"{oops\n", labels), "not an object": (b"[1]\n", labels), "empty": (b"\n", labels),
                "not UTF-8": (b'{"id": "\xff"}\n', labels), "a repeated id": ((good + good).encode(), labels),
                "a broken manifest": (good.encode(), "{"), "a list manifest": (good.encode(), "[]"),
-               "an id labelled twice": (good.encode(), '{"r0": "other", "r0": "own"}')}
+               "an id labelled twice": (good.encode(), '{"r0": "other", "r0": "own"}'),
+               "nested too deeply": (b'{"id": "r0", "x": ' + b"[" * 2000 + b"]" * 2000 + b"}\n", labels)}
         for why, (data, manifest) in bad.items():
             with self.subTest(why=why):
                 (self.home / "data.jsonl").write_bytes(data)
