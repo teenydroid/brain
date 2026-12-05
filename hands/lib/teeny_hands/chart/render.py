@@ -114,6 +114,13 @@ def render(candles: list[tuple], path: Path) -> dict[str, Any]:
             l <= h and l <= min(o, c) <= max(o, c) <= h
         ):
             raise hand.Refused("chart: bad candle range")
+    first_open = float(candles[0][1])
+    last_close = float(candles[-1][4])
+    change_pct = round((last_close - first_open) / first_open * 100.0, 2) if first_open else 0.0
+    if not math.isfinite(change_pct):
+        # A subnormal first open against an ordinary close overflows the
+        # percent change; quoting Infinity would not even be JSON.
+        raise hand.Refused("chart: bad candle range")
     pixels = bytearray(WIDTH * HEIGHT * 3)
     for i in range(len(pixels) // 3):
         pixels[i * 3 : i * 3 + 3] = bytes(BACKGROUND)
@@ -166,15 +173,13 @@ def render(candles: list[tuple], path: Path) -> dict[str, Any]:
     label = _fmt(high) + " high"
     text(WIDTH - MARGIN_L - 6 * len(label), MARGIN_T, label, TEXT)
     Path(path).write_bytes(_png(pixels, WIDTH, HEIGHT))
-    first_open = float(candles[0][1])
-    last_close = float(candles[-1][4])
     return {
         "path": str(path),
         "width": WIDTH,
         "height": HEIGHT,
         "candles": n,
         "last_close": _sig(last_close),
-        "change_pct": round((last_close - first_open) / first_open * 100.0, 2) if first_open else 0.0,
+        "change_pct": change_pct,
         "high": _sig(high),
         "low": _sig(low),
     }
