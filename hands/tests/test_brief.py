@@ -158,6 +158,19 @@ class BriefTest(unittest.TestCase):
         x_brief = briefs.add("the x topic")["brief"]["id"]
         self.assertEqual(briefs.next_open()["brief"]["id"], x_brief)
 
+    def test_a_lead_cannot_be_posted_to_x(self):
+        # A lead is never an X brief and never marked used: naming its id
+        # in `post` must not put it on X or mark it posted.
+        self.x_answers({"id": "1902", "kind": "post", "text": "hello"})
+        for surface in ("moltbook", "reddit"):
+            with self.subTest(surface=surface):
+                lead_id = briefs.add(f"a {surface} thread", surface=surface)["brief"]["id"]
+                with self.assertRaises(hand.Refused):
+                    briefs.post({"id": lead_id, "text": "hello"})
+                self.assertEqual(self.status(lead_id), "open")
+                self.assertIn(lead_id, [lead["id"] for lead in briefs.leads(surface)["leads"]])
+        self.assertFalse(self.log.exists())
+
     def test_leads_are_the_open_moltbook_ones_from_the_last_two_days_newest_first(self):
         old = briefs.add("old thread", surface="moltbook")["brief"]["id"]
         os.environ["TEENY_NOW"] = str(T0 + 47 * 3600)
