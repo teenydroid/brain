@@ -278,6 +278,33 @@ class FailureTest(Base):
                 oc.read_cli(str(cli), "head.json")
 
 
+    def test_a_broker_answer_nested_too_deeply_is_a_source_error(self):
+        # json.loads recurses per nesting level, so a broker answer nested
+        # deeper than the interpreter can follow used to crash with a
+        # RecursionError traceback instead of failing the way a refused
+        # answer does. 20000 deep breaks json.loads on both interpreters
+        # (about 600 on 3.11, about 10000 on 3.12).
+        cli = Path(self.tmp.name) / "teeny"
+        cli.write_text("#!/bin/sh\ncat <<'EOF'\n" + "[" * 20000 + "]" * 20000 + "\nEOF\n")
+        cli.chmod(cli.stat().st_mode | stat.S_IXUSR)
+        with self.assertRaises(oc.SourceError) as caught:
+            oc.read_cli(str(cli), "head.json")
+        self.assertIn("nested too deeply", str(caught.exception))
+        code, out, _ = self.run_tool("days=1", read=lambda rel: oc.read_cli(str(cli), rel))
+        self.assert_source_failed(code, out)
+        self.assertIn("nested too deeply", out["error"])
+
+    def test_a_head_nested_too_deeply_is_a_source_error(self):
+        with self.assertRaises(oc.SourceError) as caught:
+            oc.read_head(lambda rel: "[" * 20000 + "]" * 20000)
+        self.assertIn("nested too deeply", str(caught.exception))
+
+    def test_a_receipt_line_nested_too_deeply_is_a_source_error(self):
+        self.diary.write("2026-12-04", ["[" * 20000 + "]" * 20000], head=1)
+        code, out, _ = self.run_tool("days=1")
+        self.assert_source_failed(code, out)
+        self.assertIn("nested too deeply", out["error"])
+
 class LogTest(Base):
     def test_log_appends_beside_the_mind_home(self):
         home = Path(self.tmp.name) / "home"
