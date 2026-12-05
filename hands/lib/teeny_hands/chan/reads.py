@@ -156,7 +156,8 @@ def raw_catalog(board: str, api: RestApi | None = None) -> list[Mapping[str, Any
     threads: list[Mapping[str, Any]] = []
     for page in got if isinstance(got, list) else []:
         for thread in (page.get("threads") if isinstance(page, Mapping) else None) or []:
-            if isinstance(thread, Mapping) and isinstance(thread.get("no"), int):
+            no = thread.get("no") if isinstance(thread, Mapping) else None
+            if isinstance(no, int) and not isinstance(no, bool) and 0 < no < client._MAX_NO:
                 threads.append(thread)
     return threads
 
@@ -209,8 +210,10 @@ def _shape(board: str, thread: Mapping[str, Any], dropped: Dropped) -> Json | No
     if hateful(text):
         dropped.screened += 1
         return None
+    replies = thread.get("replies")
     out: Json = {"id": f"chan:{board}:{thread['no']}", "board": board, "no": thread["no"], "premise": text,
-                 "replies": thread.get("replies") if isinstance(thread.get("replies"), int) else 0}
+                 "replies": replies if isinstance(replies, int) and not isinstance(replies, bool)
+                 and replies >= 0 else 0}
     age = _age_hours(thread.get("time"))
     if age is not None:
         out["age_hours"] = age
