@@ -640,6 +640,23 @@ class ReuseTest(SuggestBase):
         out = peers.read(skip_quoted=True, reuse_hours=4)
         self.assertEqual([p["id"] for p in out["posts"]], ["201"])
 
+    def test_a_reused_read_holds_the_per_peer_cap(self):
+        # A read that kept two posts a peer answers a later --per-peer 1
+        # with one a peer, as a fresh read would, not both it kept. The
+        # fresh read asks a younger window, so it is not the set-up read
+        # the search cache hands back.
+        self.x.route("GET", SEARCH, found(
+            ("204", "bob_builder", "bob newest", T0 - HOUR),
+            ("203", "alice", "alice newest", T0 - 2 * HOUR),
+            ("202", "bob_builder", "bob older", T0 - 3 * HOUR),
+            ("201", "alice", "alice older", T0 - 4 * HOUR),
+        ))
+        peers.read(per_peer=2, max_age_hours=6)
+        self.at(T0 + 3 * HOUR)
+        out = peers.read(per_peer=1, reuse_hours=4)
+        self.assertTrue(out["reused"])
+        self.assertEqual([p["id"] for p in out["posts"]], ["204", "203"])
+
 
 class TouchTest(PeersBase):
     """publish writes x_peer_touches for any quote of a peer, take's too."""
