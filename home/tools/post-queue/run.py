@@ -73,7 +73,7 @@ ACTIVE_STATUSES = ("queued", "waiting")
 
 def parse_time(text):
     """Parse an ISO 8601 time into an aware UTC datetime, or None."""
-    if text is None:
+    if not isinstance(text, str):
         return None
     try:
         dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
@@ -108,6 +108,31 @@ def default_queue_path():
     return os.path.join(base, "post-queue.jsonl")
 
 
+def _is_entry(row):
+    """A queue row the commands can run without crashing: an object whose
+    typed fields have the types the tool itself writes. A hand edit, a
+    corrupt write or an old row with a mistyped field fails this, so the
+    load below reports it instead of a command crashing on it later."""
+    if not isinstance(row, dict):
+        return False
+    for key in ("id", "ref", "kind", "status"):
+        if key in row and not isinstance(row[key], str):
+            return False
+    for key in ("added", "ready", "expires", "next_try"):
+        if key in row and row[key] is not None and not isinstance(row[key], str):
+            return False
+    for key in ("priority", "refusal_count"):
+        if key in row and (not isinstance(row[key], int)
+                           or isinstance(row[key], bool)):
+            return False
+    for key in ("events", "refusals"):
+        if key in row and (not isinstance(row[key], list)
+                           or any(not isinstance(item, dict)
+                                  for item in row[key])):
+            return False
+    return True
+
+
 def load_queue(path):
     """Read the queue file. Returns a list of entries; a missing file is empty."""
     if not os.path.exists(path):
@@ -123,10 +148,14 @@ def load_queue(path):
         if not line.strip():
             continue
         try:
-            entries.append(json.loads(line))
+            row = json.loads(line)
         except json.JSONDecodeError:
             print(f"post-queue: unreadable line in {path}: {line[:80]!r}", file=sys.stderr)
             raise SystemExit(2)
+        if not _is_entry(row):
+            print(f"post-queue: unreadable line in {path}: {line[:80]!r}", file=sys.stderr)
+            raise SystemExit(2)
+        entries.append(row)
     return entries
 
 
