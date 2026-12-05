@@ -116,6 +116,19 @@ class StatsTest(unittest.TestCase):
         # The ledger's numbers do not need the profile read.
         self.assertEqual(set(out["written"]), {"x", "moltbook_ledger", "github"})
 
+    def test_a_non_finite_or_huge_number_is_left_out_not_stored(self):
+        # 1e999 in a JSON answer reads as inf, and a 400-digit count does
+        # not fit a float: neither is a number the ledger can hold, and
+        # neither stops the rest of the snapshot landing.
+        self.fake.route("GET", "/agents/me",
+                        {"success": True, "agent": {"karma": float("inf"), "follower_count": 7}})
+        self.fake.route("GET", "/users/tiny-terminal",
+                        {"login": "tiny-terminal", "followers": 10 ** 400, "public_repos": 3})
+        out = collect.snapshot()
+        self.assertEqual(out["written"]["moltbook"], {"followers": 7.0})
+        self.assertEqual(out["written"]["github"], {"public_repos": 3.0, "stars": 7.0})
+        self.assertNotIn(("2026-09-14", "moltbook", "karma"), {(r[0], r[1], r[2]) for r in self.rows()})
+
     def test_report_and_get(self):
         collect.snapshot()
         os.environ["TEENY_NOW"] = str(T0 + 7 * DAY)
