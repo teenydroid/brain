@@ -241,7 +241,7 @@ class ThreadQueueTest(DmTest):
         # True is not sent row 1, a superscript digit is not a number int() reads,
         # and an id past SQLite's INTEGER range names no row: none may mark or crash.
         got = dms.mark({"conversation_id": CID, "event_ids": ["e1"], "status": "answered",
-                        "echoed": [True, "\u00b2", 2**63, "x", None]})
+                        "echoed": [True, "²", 2**63, "x", None]})
         self.assertEqual(got["marked"], 1)
         self.assertEqual(self.rows("SELECT echoed FROM x_dm_sent"), [(0,)])
         dms.mark({"conversation_id": CID, "event_ids": [], "status": "answered", "echoed": ["1"]})
