@@ -85,6 +85,29 @@ def walk(post_id, sort="new"):
             return rows, f"fetch-error p{page}", errs
         j = d["result"]["json"]
 
+        def entry_ok(r):
+            # A comment the walk reads must be an object with a string id,
+            # an object-or-absent author, a string-or-absent content and
+            # parent, and a list-or-absent replies — anything else is a
+            # malformed page, the same as a refused answer, not a
+            # TypeError/KeyError/AttributeError traceback from rec() or
+            # summarize().
+            return (isinstance(r, dict)
+                    and isinstance(r.get("id"), str)
+                    and isinstance(r.get("author"), (dict, type(None)))
+                    and isinstance(r.get("content"), (str, type(None)))
+                    and isinstance(r.get("parent_id"), (str, type(None)))
+                    and isinstance(r.get("replies"), (list, type(None)))
+                    and all(entry_ok(x)
+                            for x in (r.get("replies") or [])))
+
+        comments = j.get("comments", [])
+        if (not isinstance(comments, list)
+                or not all(entry_ok(c) for c in comments)):
+            errs.append(f"fetch-error p{page}: broker answer has a "
+                        f"malformed comment")
+            return rows, f"fetch-error p{page}", errs
+
         def rec(rs, dep, parent=None):
             for r in rs:
                 rows.append({
@@ -100,7 +123,7 @@ def walk(post_id, sort="new"):
                 })
                 rec(r.get("replies") or [], dep + 1, r["id"])
 
-        for c in j.get("comments", []):
+        for c in comments:
             if c["id"] in seen:
                 continue
             seen.add(c["id"])
@@ -121,7 +144,11 @@ def summarize(post_id, rows, meta, errors, targets):
     hist = {}
     for r in rows:
         hist[r["depth"]] = hist.get(r["depth"], 0) + 1
-    top_authors = sorted({r["author"] for r in rows if r["depth"] == 0})
+    # A comment with no author still walks: its author is None, and
+    # joining None would crash the summary — list only string names.
+    top_authors = sorted({r["author"] for r in rows
+                          if r["depth"] == 0
+                          and isinstance(r["author"], str)})
     print(f"== {post_id}")
     if errors:
         print(f"   FETCH-FAILED: rows are partial ({meta}); "
