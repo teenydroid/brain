@@ -213,8 +213,25 @@ def main():
                          f"create it (shipped defaults: {shipped_path()})")
         except json.JSONDecodeError as e:
             sys.exit(f"config {cfg}: JSONDecodeError: {e}; fix the file")
-        threads = threads or c.get("threads") or []
-        targets = targets + [tuple(x) for x in c.get("find") or []]
+        # Valid JSON of the wrong shape (a list, threads as a string, a
+        # find entry that is not a [label, prefix] pair) is a config
+        # error to say plainly, not an AttributeError/TypeError traceback
+        # from the lines below.
+        if not isinstance(c, dict):
+            sys.exit(f"config {cfg}: expected a JSON object; fix the file")
+        cfg_threads = c.get("threads") or []
+        cfg_find = c.get("find") or []
+        if (not isinstance(cfg_threads, list)
+                or not all(isinstance(t, str) for t in cfg_threads)
+                or not isinstance(cfg_find, list)
+                or not all(isinstance(x, (list, tuple)) and len(x) == 2
+                           and all(isinstance(v, str) for v in x)
+                           for x in cfg_find)
+                or not isinstance(c.get("json"), (str, type(None)))):
+            sys.exit(f"config {cfg}: threads must be a list of ids and "
+                     f"find a list of [label, prefix] pairs; fix the file")
+        threads = threads or cfg_threads
+        targets = targets + [tuple(x) for x in cfg_find]
         out = out or c.get("json")
         quiet = quiet or c.get("quiet", False)
         if "--sort" not in args:
