@@ -146,6 +146,21 @@ class FollowersTrueTest(unittest.TestCase):
             self.assertEqual(out["accepted"], 334)
         self.assertEqual(len(self.lines()), 2)
 
+    def test_a_pulse_answer_nested_too_deeply_is_a_failed_read_not_a_traceback(self):
+        # json.loads recurses per nesting level, so a pulse answer nested
+        # deeper than the interpreter can follow used to crash with a
+        # RecursionError traceback instead of failing the read the way a
+        # refused answer does. 20000 deep breaks json.loads on both
+        # interpreters (about 600 on 3.11, about 10000 on 3.12).
+        self.record(333)
+        self.pulse('{"status": "ok", "audience": ' + "[" * 20000 + "]" * 20000 + "}")
+        code, out = self.run_tool("record")
+        self.assertEqual(code, 3, out)
+        self.assertEqual(out["verdict"], "read_failed")
+        self.assertIn("nested too deeply", out["error"])
+        self.assertEqual(out["accepted"], 333)
+        self.assertEqual(len(self.lines()), 1)
+
     def test_a_read_that_times_out_or_cannot_run_exits_3(self):
         self.record(333)
         (self.dir / "sleep").write_text("5")
