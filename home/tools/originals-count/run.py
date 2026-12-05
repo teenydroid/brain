@@ -192,11 +192,11 @@ def parse_time(value) -> dt.datetime | None:
         return None
     try:
         when = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
+        if when.tzinfo is None:
+            return None
+        return when.astimezone(dt.timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    if when.tzinfo is None:
-        return None
-    return when.astimezone(dt.timezone.utc)
 
 
 def read_head(read) -> int:

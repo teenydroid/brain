@@ -185,6 +185,21 @@ class CountTest(Base):
         self.assertEqual(out["days"][0]["originals"], 1)
 
 
+    def test_row_with_out_of_range_offset_time_is_skipped_not_a_crash(self):
+        # The same OverflowError #954 fixed in changed-since: fromisoformat
+        # parses these, but astimezone(utc) overflows the datetime range.
+        for bad in ("9999-12-31T23:59:59-14:00", "0001-01-01T00:00:00+14:00"):
+            self.assertIsNone(oc.parse_time(bad))
+        self.diary.write("2026-12-04", [receipt(1, "2026-12-03T08:00:00Z", "x.post", id="1"),
+                                        receipt(2, "9999-12-31T23:59:59-14:00", "x.post", id="2")],
+                         head=2)
+        code, out, _ = self.run_tool("days=1", "until=2026-12-03")
+        self.assertEqual(code, 0)
+        self.assertEqual(out["skipped"], 1)
+        self.assertEqual(out["days"][0]["so_far"], 1)
+        self.assertEqual(out["days"][0]["ids"], ["1"])
+
+
 class FailureTest(Base):
     def assert_source_failed(self, code, out):
         self.assertEqual(code, 3)
