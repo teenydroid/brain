@@ -216,12 +216,13 @@ def quoted() -> Json:
     return {"days": QUOTED_DAYS, "handles": sorted(handles)}
 
 
-def _reused(conn: sqlite3.Connection, reuse_hours: float, max_age_hours: float, skip_quoted: bool) -> list[Json] | None:
+def _reused(conn: sqlite3.Connection, reuse_hours: float, max_age_hours: float, skip_quoted: bool,
+            per_peer: int) -> list[Json] | None:
     """The posts of a peers search younger than `reuse_hours`, from the kept
     reads, or None when there is none (then `read` searches). X bills a search
     per post it returns, so the third run of the day draws on the second's
-    read instead of paying again. Held to what a fresh read is: the age, and
-    with `skip_quoted` the authors quoted since."""
+    read instead of paying again. Held to what a fresh read is: the age, the
+    per-peer cap, and with `skip_quoted` the authors quoted since."""
     if reuse_hours <= 0:
         return None
     now = hand.now()
@@ -243,7 +244,16 @@ def _reused(conn: sqlite3.Connection, reuse_hours: float, max_age_hours: float, 
         if skip_quoted and (post.get("authorId") in quoted_ids or str(post.get("authorUsername") or "").lower() in quoted_handles):
             continue
         posts.append(post)
-    return sorted(posts, key=lambda p: int(p["id"]), reverse=True)
+    # Newest first, then the per-peer cap, as a fresh read keeps them.
+    kept: list[Json] = []
+    per: dict[str, int] = {}
+    for post in sorted(posts, key=lambda p: int(p["id"]), reverse=True):
+        author = str(post.get("authorUsername") or "").lower()
+        if per.get(author, 0) >= per_peer:
+            continue
+        per[author] = per.get(author, 0) + 1
+        kept.append(post)
+    return kept
 
 
 def read(max_age_hours: float = 8.0, per_peer: int = 2, skip_quoted: bool = False, x: XApi | None = None,
@@ -269,7 +279,7 @@ def read(max_age_hours: float = 8.0, per_peer: int = 2, skip_quoted: bool = Fals
         _remember_read(conn, [])
         out["posts"] = []
         return out
-    again = _reused(conn, reuse_hours, max_age_hours, skip_quoted)
+    again = _reused(conn, reuse_hours, max_age_hours, skip_quoted, per_peer)
     if again is not None:
         out["posts"] = again
         out["reused"] = True
