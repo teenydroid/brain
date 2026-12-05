@@ -1,0 +1,83 @@
+"""Offline split tests: all conversations and labels are synthetic."""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+TOOL = REPO / "home" / "tools" / "identity-gate" / "rotate.py"
+
+
+def example(number):
+    return {"messages": [{"role": "system", "content": "you are teeny."},
+                         {"role": "user", "content": f"question {number}"},
+                         {"role": "assistant", "content": f"answer {number}"}]}
+
+
+class RotationTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for name, numbers in (("a.jsonl", range(20)), ("b.jsonl", range(10, 30))):
+            (self.root / name).write_text("".join(json.dumps(example(n)) + "\n" for n in numbers))
+
+    def rotate(self, *extra):
+        return subprocess.run([sys.executable, "-I", str(TOOL), "--source", str(self.root / "a.jsonl"),
+                               "--source", str(self.root / "b.jsonl"), "--holdout", str(self.root / "b.jsonl"),
+                               "--seed", "8008", "--holdout-size", "7", "--out", str(self.root / "new"),
+                               "--spec", str(self.root / "spec.json"), *extra], capture_output=True, text=True, timeout=30)
+
+    def test_duplicate_examples_cannot_cross_the_split(self):
+        proc = self.rotate()
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["train_rows"], 23)
+        self.assertEqual(result["holdout_rows"], 7)
+        self.assertEqual(result["deduplicated_source_rows"], 10)
+        train = [json.dumps(json.loads(x), sort_keys=True, separators=(",", ":")) for x in (self.root / "new" / "train.jsonl").read_text().splitlines()]
+        holdout = [json.dumps(json.loads(x), sort_keys=True, separators=(",", ":")) for x in (self.root / "new" / "holdout.jsonl").read_text().splitlines()]
+        self.assertFalse(set(train) & set(holdout))
+        self.assertEqual(len(set(train + holdout)), 30)
+        spec = json.loads((self.root / "spec.json").read_text())
+        self.assertTrue(spec["rotation"]["disjoint_examples"])
+        self.assertEqual(spec["rotation"]["seed"], 8008)
+        self.assertEqual(len(spec["rotation"]["source_files"]), 2)
+        self.assertNotEqual(spec["rotation"]["holdout_sha256"], spec["rotation"]["previous_holdout_sha256"])
+
+    def test_same_seed_reproduces_the_split(self):
+        first = self.rotate()
+        self.assertEqual(first.returncode, 0)
+        train = (self.root / "new" / "train.jsonl").read_bytes()
+        (self.root / "new" / "train.jsonl").unlink()
+        (self.root / "new" / "holdout.jsonl").unlink()
+        (self.root / "new").rmdir()
+        (self.root / "spec.json").unlink()
+        second = self.rotate()
+        self.assertEqual(second.returncode, 0)
+        self.assertEqual((self.root / "new" / "train.jsonl").read_bytes(), train)
+        self.assertEqual(json.loads(first.stdout)["holdout_sha256"], json.loads(second.stdout)["holdout_sha256"])
+
+    def test_no_partial_output_on_invalid_source(self):
+        (self.root / "a.jsonl").write_text('{"messages": [{"role": "user"}]}\n')
+        proc = self.rotate()
+        self.assertEqual(proc.returncode, 2)
+        self.assertFalse((self.root / "new").exists())
+        self.assertFalse((self.root / "spec.json").exists())
+
+    def test_existing_output_is_never_overwritten(self):
+        (self.root / "new").mkdir()
+        proc = self.rotate()
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("must not already exist", proc.stdout)
+
+    def test_too_large_holdout_fails(self):
+        proc = self.rotate("--holdout-size", "30")
+        self.assertEqual(proc.returncode, 2)
+        self.assertFalse((self.root / "new").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

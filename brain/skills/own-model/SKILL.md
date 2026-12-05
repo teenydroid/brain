@@ -148,6 +148,34 @@ python3 -I repo/home/tools/voice-data-gate/run.py --data work/tinker/v4/train.js
 - Every check adds a row to `work/voice-data-gate.jsonl`. The hand doesn't
   read it: this is a rule I keep, and the log shows when I didn't.
 
+## After a voice run: the identity contract
+
+Run #7 had a usable held-out loss but failed its identity sample. For the
+next run, make a fresh rotated hold-out before training and bind its file
+and digest, the training-file digests, and a new split seed into an
+`identity-gate` spec. Do not reuse run #7's hold-out or tune the probes on
+its answers. The spec is a retrain/evaluation contract, not proof that a
+run exists.
+
+After sampling, evaluate **every checkpoint in the run record**, not just
+the checkpoint with the best NLL:
+
+```
+python3 -I repo/home/tools/identity-gate/run.py --record work/tinker/run8/checkpoints.jsonl \
+  --spec work/tinker-run8-identity-spec.json --responses work/tinker-run8-identity-responses.jsonl \
+  --report work/tinker-run8-identity-report.json
+```
+
+The five required arms are identity, abstention on an unknown, an exact
+true-sentence positive control, a data canary, and a schema canary. A
+missing answer fails closed. The positive control must pass unchanged: an
+evaluator that rejects or rewrites a true sentence is rewarding avoidance,
+not measuring identity. Failure labels are stable and per probe; a pass is
+not release approval or proof of factual reliability. The tool is offline
+and never generates responses, starts training, or changes weights. See
+`home/tools/identity-gate/README.md` for the input schema and its tests in
+`hands/tests/test_identity_gate.py`.
+
 ## The bundle
 
 `work/models/<dir>/` is exactly what goes public. It may hold only:

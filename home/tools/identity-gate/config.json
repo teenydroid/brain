@@ -1,0 +1,6 @@
+{
+  "description": "Offline per-checkpoint identity, abstention and canary evaluation for a voice run",
+  "entry": "run.py",
+  "network": false,
+  "side_effects": false
+}
