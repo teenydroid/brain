@@ -1,0 +1,55 @@
+"""home/tools/thread-walk: a flag without its value is a usage error, not a
+traceback (a scheduled run passes plain words, but a hand run with a bare
+--sort/--find/--json/--config, or a --find without its comma, crashed with
+an IndexError/ValueError traceback instead of saying what is missing)."""
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+TOOL = REPO / "home" / "tools" / "thread-walk" / "run.py"
+
+
+class ThreadWalkFlagsTest(unittest.TestCase):
+    def run_tool(self, *argv, **env):
+        full_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        full_env.update(env)
+        return subprocess.run([sys.executable, "-I", str(TOOL), *argv],
+                              capture_output=True, text=True, timeout=60, env=full_env)
+
+    def test_a_flag_without_its_value_is_a_clean_usage_error(self):
+        for flag in ("--sort", "--find", "--json", "--config"):
+            proc = self.run_tool(flag)
+            self.assertNotEqual(proc.returncode, 0, flag)
+            self.assertNotIn("Traceback", proc.stderr, flag)
+            self.assertNotIn("IndexError", proc.stderr, flag)
+            self.assertIn(flag, proc.stderr, flag)
+
+    def test_a_find_without_its_comma_is_a_clean_usage_error(self):
+        proc = self.run_tool("--find", "abc")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertNotIn("ValueError", proc.stderr)
+        self.assertIn("--find", proc.stderr)
+
+    def test_a_missing_config_still_says_so_without_a_traceback(self):
+        proc = self.run_tool("--config", "/nonexistent/thread-walk.json")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("not found", proc.stderr)
+
+    def test_a_missing_cli_binary_is_a_fetch_failure_not_a_traceback(self):
+        # A plain clone has no bin/teeny: the page failed, so the run ends
+        # FETCH-FAILED with exit 1, the way a timeout does — no traceback.
+        proc = self.run_tool("52d1af95-51a1-4dd8-84e0-5de3d3aa334c", "--quiet",
+                             TEENY_CLI="/nonexistent/teeny")
+        self.assertEqual(proc.returncode, 1)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertNotIn("FileNotFoundError", proc.stderr)
+        self.assertIn("FETCH-FAILED", proc.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
