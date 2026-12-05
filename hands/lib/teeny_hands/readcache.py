@@ -53,7 +53,7 @@ class ReadCache:
             finally:
                 conn.close()
             return _MISS if row is None else json.loads(row[0])
-        except (sqlite3.Error, ValueError) as exc:
+        except (sqlite3.Error, TypeError, ValueError) as exc:
             self._warn(f"cache unreadable ({type(exc).__name__}); asking the service")
             return _MISS
 
@@ -69,7 +69,7 @@ class ReadCache:
                 conn.execute(f"DELETE FROM {self.table} WHERE expires_at <= ?", (at,))
             finally:
                 conn.close()
-        except sqlite3.Error as exc:
+        except (sqlite3.Error, TypeError, ValueError, KeyError) as exc:
             self._warn(f"could not cache ({type(exc).__name__})")
 
     def cached(self, kind: str, parts: tuple[Any, ...], fetch: Callable[[], Any]) -> Any:
