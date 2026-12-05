@@ -261,6 +261,10 @@ def stats(args):
         if days < 1:
             return None
     try:
+        now() - dt.timedelta(days=days)
+    except OverflowError:
+        return None
+    try:
         rows = load(state_path())
     except StateError as exc:
         emit({"error": str(exc)})
