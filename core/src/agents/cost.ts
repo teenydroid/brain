@@ -11,6 +11,8 @@ export interface CostRow {
   ts: number;
   agent: string;
   model?: string;
+  /** The Surplus provider family that served a metered call (x-si-provider-family), so a price jump can be traced to a route. */
+  provider?: string;
   costUsd?: number;
   tokens?: number;
 }
@@ -29,6 +31,7 @@ export function chargeRow(c: Charge): CostRow | undefined {
     ts: c.endMs,
     agent: METERED,
     ...(c.model ? { model: c.model } : {}),
+    ...(c.provider ? { provider: c.provider } : {}),
     ...(buyerCostMicro !== undefined ? { costUsd: buyerCostMicro / 1e6 } : {}),
     ...(tokens > 0 ? { tokens } : {}),
   };
