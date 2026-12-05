@@ -38,6 +38,10 @@ fresh() {
   # brain/skills/: a playbook names the skills its prompt carries (skills = [...]).
   cp -R "$repo/brain/playbooks" "$repo/brain/agents" "$repo/brain/narrative" "$repo/brain/skills" "$root/brain/"
   cp "$repo/brain/SOUL.md" "$repo/brain/DRIVE.md" "$repo/brain/CHARTER.md" "$repo/brain/CONTEXT.md" "$repo/brain/cron.toml" "$root/brain/"
+  # home/tools/: a brain job may run one of my tools (bin/box NAME), and the
+  # cron policy checks that the tool exists.
+  mkdir -p "$root/home"
+  cp -R "$repo/home/tools" "$root/home/"
 }
 doctor() { "$root/bin/doctor" >"$scratch/report.json" 2>"$scratch/doctor.log"; }
 fails() { # NAME CHECK-SUBSTRING: the doctor exits 1 and names the failing check
