@@ -17,6 +17,7 @@ raises past the desk. `sync` closes rows whose task ended without a settle
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from typing import Any, Mapping
 
@@ -85,6 +86,19 @@ def _items(conn: sqlite3.Connection, task_id: int, items: Any) -> int:
     return kept
 
 
+def _age(value: Any) -> float | None:
+    """An account age in days, or None when it is not a usable number: a
+    huge int overflows float(), and an infinite float is no age at all.
+    Either is left out, like every other malformed field here."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        age = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return age if age >= 0 and math.isfinite(age) else None
+
+
 def _account(conn: sqlite3.Connection, report: Mapping[str, Any], found: Json | None) -> bool:
     karma = report.get("karma")
     if not isinstance(karma, Mapping) and report.get("age_days") is None:
@@ -97,8 +111,7 @@ def _account(conn: sqlite3.Connection, report: Mapping[str, Any], found: Json | 
     if not handle:
         return False
     karma = karma if isinstance(karma, Mapping) else {}
-    age = report.get("age_days")
-    age = float(age) if isinstance(age, (int, float)) and not isinstance(age, bool) and age >= 0 else None
+    age = _age(report.get("age_days"))
     conn.execute(
         "INSERT INTO reddit_account (handle, karma_post, karma_comment, age_days, checked_at) VALUES (?, ?, ?, ?, ?)"
         " ON CONFLICT(handle) DO UPDATE SET karma_post = coalesce(excluded.karma_post, reddit_account.karma_post),"
