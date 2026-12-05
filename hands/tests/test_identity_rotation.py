@@ -67,6 +67,34 @@ class RotationTest(unittest.TestCase):
         self.assertFalse((self.root / "new").exists())
         self.assertFalse((self.root / "spec.json").exists())
 
+    def test_missing_spec_parent_leaves_no_output(self):
+        proc = subprocess.run([sys.executable, "-I", str(TOOL), "--source", str(self.root / "a.jsonl"),
+                               "--source", str(self.root / "b.jsonl"), "--holdout", str(self.root / "b.jsonl"),
+                               "--seed", "8008", "--holdout-size", "7", "--out", str(self.root / "new"),
+                               "--spec", str(self.root / "missing" / "spec.json")], capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 2)
+        self.assertFalse((self.root / "new").exists())
+        self.assertFalse((self.root / "missing" / "spec.json").exists())
+
+    def test_second_rename_failure_leaves_no_final_output(self):
+        import importlib.util
+        import unittest.mock
+        module_spec = importlib.util.spec_from_file_location("identity_rotation", TOOL)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        real_rename = Path.rename
+        def fail_spec_rename(source, target):
+            if Path(target) == self.root / "spec.json":
+                raise OSError("simulated final rename failure")
+            return real_rename(source, target)
+        with unittest.mock.patch.object(Path, "rename", fail_spec_rename):
+            code = module.main(["--source", str(self.root / "a.jsonl"), "--source", str(self.root / "b.jsonl"),
+                                "--holdout", str(self.root / "b.jsonl"), "--seed", "8008", "--holdout-size", "7",
+                                "--out", str(self.root / "new"), "--spec", str(self.root / "spec.json")])
+        self.assertEqual(code, 2)
+        self.assertFalse((self.root / "new").exists())
+        self.assertFalse((self.root / "spec.json").exists())
+
     def test_existing_output_is_never_overwritten(self):
         (self.root / "new").mkdir()
         proc = self.rotate()

@@ -147,14 +147,16 @@ def validate_spec(spec) -> dict:
     if not isinstance(rotation.get("train_files"), list) or not 1 <= len(rotation["train_files"]) <= 100:
         raise InputError("spec: rotation.train_files must contain 1..100 entries")
     train_paths = set()
+    train_digests = set()
     for item in rotation["train_files"]:
         if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", item.get("sha256", "")):
             raise InputError("spec: each train_files entry needs path and sha256")
         if item["path"] in train_paths:
             raise InputError("spec: duplicate training-file path")
         train_paths.add(item["path"])
-    if rotation["holdout_file"] in train_paths:
-        raise InputError("spec: holdout_file cannot also be a training file")
+        train_digests.add(item["sha256"])
+    if rotation["holdout_file"] in train_paths or rotation["holdout_sha256"] in train_digests:
+        raise InputError("spec: holdout cannot also be a training file by path or digest")
     if not isinstance(rotation.get("holdout_rows"), int) or rotation["holdout_rows"] < 1:
         raise InputError("spec: rotation.holdout_rows must be a positive integer")
     if not isinstance(rotation.get("train_rows"), int) or rotation["train_rows"] < 1:
@@ -226,6 +228,8 @@ def responses(rows, names, probes) -> dict:
     valid_probes = {p["id"] for p in probes}
     for i, row in enumerate(rows):
         name, pid = row.get("checkpoint"), row.get("probe_id")
+        if not isinstance(name, str) or not isinstance(pid, str):
+            raise InputError(f"responses[{i}]: checkpoint and probe_id must be strings")
         if name not in valid_checkpoints or pid not in valid_probes:
             raise InputError(f"responses[{i}]: unknown checkpoint or probe_id")
         key = (name, pid)

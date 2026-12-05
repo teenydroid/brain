@@ -109,13 +109,15 @@ def main(argv=None) -> int:
         train_keys = {canonical(row) for row in train}
         assert all(canonical(row) not in train_keys for row in holdout)
         out = Path(args.out)
-        if out.exists() or Path(args.spec).exists():
+        spec_path = Path(args.spec)
+        if out.exists() or spec_path.exists():
             raise InputError("output directory and spec must not already exist")
-        out.mkdir(parents=True)
+        if out.parent != spec_path.parent:
+            raise InputError("output directory and spec must share a parent directory")
+        if not out.parent.is_dir():
+            raise InputError("output parent directory must already exist")
         train_raw = b"".join(canonical(row) + b"\n" for row in train)
         holdout_raw = b"".join(canonical(row) + b"\n" for row in holdout)
-        (out / "train.jsonl").write_bytes(train_raw)
-        (out / "holdout.jsonl").write_bytes(holdout_raw)
         rotation = {
             "seed": args.seed,
             "holdout_file": str(out / "holdout.jsonl"),
@@ -134,7 +136,32 @@ def main(argv=None) -> int:
             raise InputError("new holdout has the same digest as the previous holdout; choose another seed/size")
         spec = {"version": 1, "run": 8, "rotation": rotation,
                 "probes": [], "canary": {"arms": ["data", "schema"]}}
-        Path(args.spec).write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+        # Publish all three files together. No final output exists until the
+        # temporary directory and spec are complete and ready for rename.
+        staging = out.parent / (out.name + ".tmp-" + str(args.seed))
+        staging_spec = spec_path.parent / (spec_path.name + ".tmp-" + str(args.seed))
+        if staging.exists() or staging_spec.exists():
+            raise InputError("temporary output paths must not already exist")
+        try:
+            staging.mkdir()
+            (staging / "train.jsonl").write_bytes(train_raw)
+            (staging / "holdout.jsonl").write_bytes(holdout_raw)
+            staging_spec.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+            staging.rename(out)
+            staging_spec.rename(spec_path)
+        except OSError:
+            for path in (out / "train.jsonl", out / "holdout.jsonl", spec_path,
+                         staging / "train.jsonl", staging / "holdout.jsonl", staging_spec):
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            for path in (out, staging):
+                try:
+                    path.rmdir()
+                except OSError:
+                    pass
+            raise
         print(json.dumps({"ok": True, "train_rows": len(train), "holdout_rows": len(holdout),
                           "deduplicated_source_rows": rotation["deduplicated_source_rows"],
                           "holdout_sha256": rotation["holdout_sha256"], "spec": args.spec,

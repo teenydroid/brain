@@ -144,7 +144,7 @@ class GateTest(unittest.TestCase):
         (self.root / "spec.json").write_text(json.dumps(self.spec))
         code, report = self.invoke()
         self.assertEqual(code, 2)
-        self.assertIn("holdout_file cannot also", report["error"])
+        self.assertIn("holdout cannot also", report["error"])
 
     def test_rotation_must_change_and_prove_example_disjointness(self):
         for field, value in (("holdout_sha256", "sha256:" + "c" * 64), ("disjoint_examples", False), ("holdout_rows", 0)):
@@ -181,6 +181,23 @@ class GateTest(unittest.TestCase):
         # No responses file yet: this is an input failure, not a traceback.
         self.assertEqual(proc.returncode, 2)
         self.assertIn("unreadable", json.loads((self.root / "report.json").read_text())["error"])
+
+    def test_holdout_digest_cannot_be_training_data_at_another_path(self):
+        self.spec["rotation"]["train_files"][0]["path"] = "work/tinker/run8/train-copy.jsonl"
+        self.spec["rotation"]["train_files"][0]["sha256"] = self.spec["rotation"]["holdout_sha256"]
+        (self.root / "spec.json").write_text(json.dumps(self.spec))
+        code, report = self.invoke()
+        self.assertEqual(code, 2)
+        self.assertIn("holdout cannot also", report["error"])
+
+    def test_non_string_response_identifiers_fail_closed(self):
+        for field, value in (("checkpoint", []), ("probe_id", {})):
+            with self.subTest(field=field):
+                response = {"checkpoint": "000050", "probe_id": "identity-1", "text": "teeny"}
+                response[field] = value
+                code, report = self.invoke([response])
+                self.assertEqual(code, 2)
+                self.assertIn("checkpoint and probe_id must be strings", report["error"])
 
     def test_duplicate_json_keys_fail_closed(self):
         (self.root / "responses.jsonl").write_text('{"checkpoint":"000050","checkpoint":"000100","probe_id":"identity-1","text":"teeny"}\n')
