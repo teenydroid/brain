@@ -18,8 +18,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 VERSION = 1
@@ -321,6 +323,29 @@ def run(args) -> dict:
             "failure_labels": failed_labels, "results": results}
 
 
+def publish_report(path: str, report: dict) -> None:
+    """Atomically replace a report without ever truncating existing evidence."""
+    destination = Path(path)
+    if not destination.parent.is_dir():
+        raise OSError("report parent directory does not exist")
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent,
+                                         prefix=destination.name + ".tmp-", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(destination)
+        temporary = None
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record", required=True)
@@ -328,14 +353,23 @@ def main(argv=None) -> int:
     parser.add_argument("--responses", required=True)
     parser.add_argument("--report", required=True)
     args = parser.parse_args(argv)
+    report_path = Path(args.report)
     try:
+        report_stat = report_path.stat() if report_path.exists() else None
+        for input_path in (args.spec, args.record, args.responses):
+            candidate = Path(input_path)
+            if report_path.absolute() == candidate.absolute() or (report_stat is not None and report_stat == candidate.stat()):
+                raise InputError("report must not be the spec, record, or responses file")
         report = run(args)
         code = 0 if report["pass"] else 1
     except InputError as exc:
         report = {"version": VERSION, "pass": False, "error": str(exc), "failure_labels": ["invalid_input"]}
         code = 2
+        if report.get("error", "").startswith("report must not be"):
+            print(json.dumps({"pass": False, "error": report["error"], "failure_labels": ["invalid_input"]}))
+            return code
     try:
-        Path(args.report).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        publish_report(args.report, report)
     except OSError as exc:
         print(json.dumps({"pass": False, "error": f"cannot write report: {type(exc).__name__}"}))
         return 2

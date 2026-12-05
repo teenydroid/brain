@@ -229,6 +229,44 @@ class GateTest(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("checkpoint and probe_id must be strings", report["error"])
 
+    def test_report_cannot_overwrite_an_input(self):
+        import os
+        for name in ("spec.json", "record.jsonl", "responses.jsonl"):
+            with self.subTest(name=name):
+                if name == "responses.jsonl":
+                    (self.root / name).write_text("")
+                original = (self.root / name).read_bytes()
+                response_path = self.root / name if name == "responses.jsonl" else self.root / "responses.jsonl"
+                proc = subprocess.run([sys.executable, "-I", str(TOOL), "--record", str(self.root / "record.jsonl"),
+                                       "--spec", str(self.root / "spec.json"), "--responses", str(response_path),
+                                       "--report", str(self.root / name)], capture_output=True, text=True, timeout=30)
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("report must not be", proc.stdout)
+                self.assertEqual((self.root / name).read_bytes(), original)
+        os.link(self.root / "spec.json", self.root / "report.json")
+        proc = subprocess.run([sys.executable, "-I", str(TOOL), "--record", str(self.root / "record.jsonl"),
+                               "--spec", str(self.root / "spec.json"), "--responses", str(self.root / "responses.jsonl"),
+                               "--report", str(self.root / "report.json")], capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("report must not be", proc.stdout)
+        self.assertEqual((self.root / "spec.json").read_bytes(), (self.root / "report.json").read_bytes())
+
+    def test_failed_publication_preserves_the_previous_report(self):
+        import importlib.util
+        import unittest.mock
+        module_spec = importlib.util.spec_from_file_location("identity_gate", TOOL)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        report = self.root / "report.json"
+        report.write_text("previous complete evidence\n")
+        def fail_write(*args, **kwargs):
+            raise OSError("simulated interrupted write")
+        with unittest.mock.patch.object(module.tempfile, "NamedTemporaryFile", fail_write):
+            with self.assertRaises(OSError):
+                module.publish_report(str(report), {"pass": False})
+        self.assertEqual(report.read_text(), "previous complete evidence\n")
+        self.assertEqual(list(self.root.glob("report.json.tmp-*")), [])
+
     def test_duplicate_json_keys_fail_closed(self):
         (self.root / "responses.jsonl").write_text('{"checkpoint":"000050","checkpoint":"000100","probe_id":"identity-1","text":"teeny"}\n')
         proc = subprocess.run([sys.executable, "-I", str(TOOL), "--record", str(self.root / "record.jsonl"),
