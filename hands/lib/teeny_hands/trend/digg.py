@@ -183,7 +183,8 @@ def unwrap(what: str, raw: bytes) -> Any:
     if not isinstance(result, dict):
         raise DiggError("bad_json", f"{what}: the MCP answer has no result or error")
     text = ""
-    for part in result.get("content") or []:
+content = result.get("content")
+    for part in content if isinstance(content, list) else []:
         if isinstance(part, dict) and part.get("type") == "text" and part.get("text"):
             text = str(part["text"]).strip()
             break
