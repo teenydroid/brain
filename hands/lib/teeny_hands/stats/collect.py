@@ -25,6 +25,7 @@ day's value rather than adding a row.
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
@@ -57,7 +58,11 @@ def today() -> str:
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _pick(raw: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, float]:
