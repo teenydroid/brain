@@ -95,7 +95,7 @@ class SkipsThatLeanOnTheMemoryPage(unittest.TestCase):
                 self.assertIn("memory page", reason)
 
     def test_the_memory_file_is_found_under_any_of_its_spellings(self):
-        for where in ("MEMORY.md", "./brain/MEMORY.md", "brain/MEMORY.seed.md", "brain/MEMORY.md,"):
+        for where in ("MEMORY.md", "./brain/MEMORY.md", "brain/MEMORY.seed.md", "brain/MEMORY.md,", "`brain/MEMORY.md`", "brain/MEMORY.md.", "(brain/MEMORY.md)", "`./MEMORY.md`"):
             with self.subTest(where=where):
                 self.assertIsNotNone(wr.memory_skip_reason("already", where, "it is written down"))
 
