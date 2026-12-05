@@ -203,6 +203,17 @@ class PostQueueTest(unittest.TestCase):
         code, _ = self.run_tool("stats", "--days", "99999999999")
         self.assertEqual(code, 1)
 
+    def test_stats_rejects_a_bad_since_flag_cleanly(self):
+        # A bad positional time already failed; a bad --since used to parse
+        # to None and silently count the whole queue unfiltered.
+        self.add("notes/stats.md")
+        code, data = self.run_tool("stats", "--since", "garbage")
+        self.assertEqual(code, 1)
+        self.assertIsNone(data)
+        code, data = self.run_tool("stats", "--since", T0)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["total"], 1)
+
     def test_sent_after_expiry_still_records_the_post(self):
         entry = self.add("notes/late-ack.md", expiry=T1, kind="release")
         self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T0)
