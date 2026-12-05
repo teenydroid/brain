@@ -92,6 +92,15 @@ How each stage works:
   far it got. Claude Code's stall watchdog is on: a response stream that
   sends nothing for `CYCLE_STREAM_IDLE_MS` (120000; 0 leaves it off) is
   dropped and asked again.
+- **A tool-less turn is told it has none.** On 2026-12-06 the plan's turn
+  wrote 484 tool calls as plain text (none could run) before it answered,
+  and took 367 seconds. Claude Code's own system prompt and the checkout's
+  `CLAUDE.md` tell the model it is a coding agent in a repository, and the
+  prompt asked for paths it "knows exist". Now a tool-less Claude Code turn
+  runs with `--safe-mode` (no CLAUDE.md, skills, plugins or connectors) and a
+  short system prompt of its own (`TOOLLESS_SYSTEM`), and
+  `brain/cycle/synthesize.md` says the turn has no tools and names paths
+  from its message. The same plan then took 170 seconds, with no such calls.
 - **Open issues.** Every issue is written for a stranger. It is labelled
   `evolve:cycle`, `cycle:<date>` and `help wanted` (`good first issue` when
   small). A person claims one by assigning themselves or saying so in a

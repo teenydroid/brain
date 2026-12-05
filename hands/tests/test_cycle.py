@@ -709,6 +709,19 @@ class ClaudeRunTest(unittest.TestCase):
         self.assertEqual(self.args[self.args.index("--tools") + 1], "")
         self.assertNotIn("--allowedTools", self.args)
 
+    def test_a_tool_less_turn_gets_no_coding_agent_setup(self):
+        # 2026-12-06: with Claude Code's own system prompt and the checkout's
+        # CLAUDE.md, the plan's turn wrote 484 tool calls as text before it answered.
+        self.run_fake('{"type": "result", "result": "{}"}', tools=None, stage="synthesize")
+        self.assertEqual(self.args[self.args.index("--system-prompt") + 1], cycle.TOOLLESS_SYSTEM)
+        self.assertIn("--safe-mode", self.args)
+        self.assertIn("no tools", cycle.TOOLLESS_SYSTEM)
+
+    def test_a_turn_with_tools_keeps_claude_codes_own_setup(self):
+        self.run_fake('{"type": "result", "result": "# Audit"}', tools=cycle.AUDIT_TOOLS)
+        self.assertNotIn("--system-prompt", self.args)
+        self.assertNotIn("--safe-mode", self.args)
+
     def test_a_failure_is_not_ok(self):
         answer = self.run_fake('{"type": "result", "is_error": true, "result": ""}', code=1, tools=None)
         self.assertFalse(answer["ok"])
@@ -797,6 +810,11 @@ class GatherTest(unittest.TestCase):
 
 
 class PromptsTest(unittest.TestCase):
+    def test_the_plan_is_told_it_has_no_tools(self):
+        text = (REPO / "brain" / "cycle" / "synthesize.md").read_text()
+        self.assertIn("You have no tools in this turn", text)
+        self.assertNotIn("paths you know exist", text)
+
     def test_every_placeholder_the_runner_fills_is_in_its_prompt(self):
         for name, keys in {"audit": ("date", "facts", "root", "repo", "cycles", "directive", "facts_inline"),
                            "synthesize": ("date", "audit", "directive", "frozen", "open_issues", "last_cycle",

@@ -96,6 +96,11 @@ CORE_RETRY_SECS = int(os.environ.get("CYCLE_CORE_RETRY_SECS", "30"))
 #: time is split between the tries, so a stalled answer costs one share of it,
 #: not the whole run, and a stage never takes longer than it did with one try.
 MODEL_TRIES = max(1, int(os.environ.get("CYCLE_MODEL_TRIES", "2")))
+#: The whole system prompt of a tool-less Claude Code turn, in place of
+#: Claude Code's own: the turn answers from its message alone.
+TOOLLESS_SYSTEM = ("You answer in a single message, from what the message gives you. You have no tools: you cannot "
+                   "read files, list folders or run commands, and nothing you write is run. Do exactly what the "
+                   "message asks, in the format it asks for.")
 #: Claude Code's own stall watchdog: a response stream that sends nothing for
 #: this long is dropped and asked again. 0 leaves it off.
 STREAM_IDLE_MS = int(os.environ.get("CYCLE_STREAM_IDLE_MS", "120000"))
@@ -169,7 +174,12 @@ def claude_run(prompt: str, *, model: str, cwd: Path, tools: list[str] | None, m
     cmd = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--model", model,
            "--max-turns", str(max_turns), "--no-session-persistence", "--disallowedTools", *denied()]
     if tools is None:
-        cmd += ["--tools", ""]
+        # No tools, and none of Claude Code's coding-agent setup either: its
+        # own system prompt, and the checkout's CLAUDE.md (AGENTS.md), tell
+        # the model it works in a repository. On 2026-12-06 the plan's turn
+        # wrote 484 tool calls as plain text, none of which could run, before
+        # it answered.
+        cmd += ["--tools", "", "--system-prompt", TOOLLESS_SYSTEM, "--safe-mode"]
     else:
         cmd += ["--allowedTools", *tools, "--permission-mode", "dontAsk" if stage == "audit" else "acceptEdits"]
     if budget_usd:
