@@ -121,14 +121,19 @@ class ThreadWalkFlagsTest(unittest.TestCase):
         # One top-level comment whose replies nest `depth` deep: the
         # innermost reply carries the chain, every level a well-shaped
         # comment, so only the depth itself is what is under test.
-        node = {"id": f"{depth:08d}-1111-2222-3333-444444444444",
-                "author": {"name": "x"}, "content": "deep", "replies": []}
+        # Built as text, not json.dumps: dumping a 600-deep structure
+        # exceeds the interpreter's recursion limit on some Pythons
+        # (CI 3.11) before the fixture under test is even reached.
+        inner = ('{"id": "%08d-1111-2222-3333-444444444444", '
+                 '"author": {"name": "x"}, "content": "deep", "replies": []}'
+                 % depth)
         for d in range(depth - 1, 0, -1):
-            node = {"id": f"{d:08d}-1111-2222-3333-444444444444",
-                    "author": {"name": "x"}, "content": "deep",
-                    "replies": [node]}
-        return json.dumps({"status": "ok", "result": {"json": {
-            "comments": [node], "has_more": False, "count": 1}}})
+            inner = ('{"id": "%08d-1111-2222-3333-444444444444", '
+                     '"author": {"name": "x"}, "content": "deep", '
+                     '"replies": [%s]}' % (d, inner))
+        return ('{"status": "ok", "result": {"json": '
+                '{"comments": [%s], "has_more": false, "count": 1}}}'
+                % inner)
 
     def test_a_comment_nested_too_deeply_is_a_fetch_failure_not_a_traceback(self):
         # Both the shape check and the flatten walk replies recursively,
