@@ -15,9 +15,14 @@ required = true
 # twice in a week. A post made by hand through the hand carries format
 # offer too; one made outside the hand leaves no ledger row, so this
 # check cannot see it.
+# `--days 3`, not 6: `metrics list` counts back from when a checkpoint was
+# *measured*, and the newest checkpoint lands 72 hours after the post, so
+# a 3-day measurement window is a 6-day post window. `--days 6` would see
+# a post up to 9 days old, and a weekly post would skip itself forever
+# after the first one went out.
 [[inputs]]
 name = "recent"
-run = "hands/x metrics list --days 6 --format offer"
+run = "hands/x metrics list --days 3 --format offer"
 required = true
 
 # Whether today's one link post is still free. The offer post is a link
