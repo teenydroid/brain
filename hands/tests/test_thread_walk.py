@@ -55,6 +55,67 @@ class ThreadWalkFlagsTest(unittest.TestCase):
             self.assertNotIn("Traceback", proc.stderr, raw)
             self.assertIn("config", proc.stderr, raw)
 
+    def fake_cli(self, tmp, answer):
+        # A stand-in broker that always answers the given JSON, whatever
+        # it is asked: the shape of its answer is what is under test.
+        # (Named differently from #968's fake_broker so the two land
+        # cleanly side by side.)
+        script = Path(tmp) / "teeny"
+        script.write_text("#!/bin/sh\nprintf '%s' '" + answer + "'\n")
+        script.chmod(0o755)
+        return str(script)
+
+    def test_a_malformed_comment_is_a_fetch_failure_not_a_traceback(self):
+        # A broker answer whose comments list holds an entry the walk
+        # cannot read — not an object, no id, replies that are not a
+        # list, an author that is not an object, content that is not a
+        # string, a parent that is not a string — used to crash with a
+        # TypeError/KeyError/AttributeError traceback instead of failing
+        # the page the way a refused answer does.
+        cases = ('{"status": "ok", "result": {"json": {"comments": '
+                 '["not-a-dict"], "has_more": false, "count": 1}}}',
+                 '{"status": "ok", "result": {"json": {"comments": '
+                 '[{"author": {"name": "x"}}], "has_more": false, '
+                 '"count": 1}}}',
+                 '{"status": "ok", "result": {"json": {"comments": '
+                 '[{"id": "aaaaaaaa-1111-2222-3333-444444444444", '
+                 '"replies": "nope"}], "has_more": false, "count": 1}}}',
+                 '{"status": "ok", "result": {"json": {"comments": '
+                 '[{"id": "aaaaaaaa-1111-2222-3333-444444444444", '
+                 '"author": "not-a-dict"}], "has_more": false, '
+                 '"count": 1}}}',
+                 '{"status": "ok", "result": {"json": {"comments": '
+                 '[{"id": "aaaaaaaa-1111-2222-3333-444444444444", '
+                 '"content": 123}], "has_more": false, "count": 1}}}',
+                 '{"status": "ok", "result": {"json": {"comments": '
+                 '[{"id": "aaaaaaaa-1111-2222-3333-444444444444", '
+                 '"author": {"name": "x"}, "parent_id": 123}], '
+                 '"has_more": false, "count": 1}}}')
+        for answer in cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                cli = self.fake_cli(tmp, answer)
+                proc = self.run_tool(
+                    "52d1af95-51a1-4dd8-84e0-5de3d3aa334c", "--quiet",
+                    TEENY_CLI=cli)
+            self.assertEqual(proc.returncode, 1, answer)
+            self.assertNotIn("Traceback", proc.stderr, answer)
+            self.assertIn("FETCH-FAILED", proc.stdout, answer)
+
+    def test_a_comment_without_an_author_still_walks(self):
+        # No author at all used to crash the summary joining the
+        # top-level authors; it now walks and simply lists no author.
+        answer = ('{"status": "ok", "result": {"json": {"comments": '
+                  '[{"id": "aaaaaaaa-1111-2222-3333-444444444444"}], '
+                  '"has_more": false, "count": 1}}}')
+        with tempfile.TemporaryDirectory() as tmp:
+            cli = self.fake_cli(tmp, answer)
+            proc = self.run_tool(
+                "52d1af95-51a1-4dd8-84e0-5de3d3aa334c",
+                TEENY_CLI=cli)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("1 rows", proc.stdout)
+
     def test_a_missing_cli_binary_is_a_fetch_failure_not_a_traceback(self):
         # A plain clone has no bin/teeny: the page failed, so the run ends
         # FETCH-FAILED with exit 1, the way a timeout does — no traceback.
