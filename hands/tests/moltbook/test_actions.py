@@ -835,6 +835,19 @@ class OperatorTest(Scratch, Refusing):
         self.assertEqual(actions.register("teenydroid", "hi")["would_register"], "teenydroid")
         self.assertEqual(self.mb.seen, [])
 
+    def test_a_wrong_operator_answer_counts_a_failure(self):
+        self.created(ver=verification(UNREADABLE))
+        error = self.refused(actions.post, {"submolt": "general", "title": "t"}, "verification")
+        self.assertEqual(failures(), 1)
+        self.verified(ok=False)
+        with self.assertRaises(hand.Refused) as caught:
+            actions.verify(error.detail["pending_id"], "16")
+        self.assertEqual(caught.exception.detail.get("rule"), "verification_failed")
+        self.assertEqual(caught.exception.detail.get("consecutive_failures"), 2)
+        self.assertEqual(failures(), 2)
+        self.assertEqual(rows("moltbook_pending")[0]["status"], "failed")
+        self.assertEqual(rows("moltbook_posts")[0]["status"], "verification_failed")
+
     def test_the_operator_answers_a_pending_challenge(self):
         self.created(ver=verification(UNREADABLE))
         error = self.refused(actions.post, {"submolt": "general", "title": "t"}, "verification")

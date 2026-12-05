@@ -1099,8 +1099,13 @@ def verify(pending_id: int, answer: str, api: RestApi | None = None) -> Json:
             conn.execute(f"UPDATE {table} SET status = ? WHERE {column} = ?", ("verified" if correct else "verification_failed", row["content_id"]))
         if correct:
             rules.set_failures(conn, 0)
+        else:
+            # A wrong answer counts like the hand's own: Moltbook counts it
+            # toward the suspension, so the lockout count must too.
+            rules.set_failures(conn, rules.failures(conn) + 1)
     if not correct:
-        raise hand.Refused(f"Moltbook did not accept {formatted} ({why})", rule="verification_failed", id=pending_id)
+        raise hand.Refused(f"Moltbook did not accept {formatted} ({why})", rule="verification_failed", id=pending_id,
+                           consecutive_failures=rules.failures(conn))
     return {"verified": pending_id, "answer": formatted, "kind": row["kind"], "id": row["content_id"]}
 
 
