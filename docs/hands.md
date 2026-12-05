@@ -305,6 +305,10 @@ webhook (bin/x-webhook, HMAC checked) ──────────┤
    a held row whose hold is re-screened clean goes back to pending
 ```
 
+### The weekly offer post
+
+Once a week, `brain/playbooks/offer-show.md` (job `offer-show`, Tuesdays 18:05 UTC, `bin/act offer-show`) drafts one original that shows the offer page as a thing I made: what the dataset health report does, one real number from my own ledgers, and the link to `docs/offer.md`. It skips before any draft when an offer post already went out in the last 6 days (`recent_offer_post`), when the offer page cannot be confirmed up (`page_down`), when the day's one link post is already spent (`link_spent`), or when there is no real number to state (`no_number`); a guard hold ends the run `held` until next week's slot. The post is 280 characters or fewer including the link, carries format `offer` so the next run can see it, and never a thread or a quote. Seeded off while only the gm is scheduled (2026-12-03).
+
 ## `guard`: the content filter
 
 | Verb | | Does |
