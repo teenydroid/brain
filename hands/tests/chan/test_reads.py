@@ -152,6 +152,21 @@ class CatalogTest(Scratch):
         self.assertTrue(all("age_hours" not in t for t in got["threads"]))
         self.assertEqual(len(reads.sparks("x", 1, seed="s")["sparks"]), 1)
 
+    def test_a_bool_or_out_of_range_thread_number_is_not_a_thread(self):
+        # JSON true is an int in Python, and a negative or oversize number
+        # is no thread either: none of them may leave as an id or a link.
+        # A bool or negative reply count reads as no replies.
+        self.catalog("x",
+                     op(True, com="the moon is a hard drive and it is almost full"),
+                     op(0, com="the moon is a hard drive and it is almost full"),
+                     op(-1, com="the moon is a hard drive and it is almost full"),
+                     op(10 ** 12, com="the moon is a hard drive and it is almost full"),
+                     op(2, com="the moon is a hard drive and it is almost full", replies=True),
+                     op(3, com="the moon is a hard drive and it is almost full", replies=-5))
+        got = reads.catalog("x", 10)
+        self.assertEqual([t["no"] for t in got["threads"]], [2, 3])
+        self.assertEqual([t["replies"] for t in got["threads"]], [0, 0])
+
     def test_a_premise_carrying_a_slur_never_leaves_the_hand(self):
         self.catalog("x", op(1, com="the government is hiding a nazi moon base under the ice"),
                      op(2, com="the government is hiding a second moon behind the first one"))
