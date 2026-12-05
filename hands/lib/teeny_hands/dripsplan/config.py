@@ -153,6 +153,8 @@ def _strip_comment(text):
             out.append(ch)
         else:
             out.append(ch)
+if quote:
+        raise ConfigError([f"unterminated quoted scalar: {text.strip()!r}"])
     return "".join(out).rstrip()
 
 
