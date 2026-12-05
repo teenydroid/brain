@@ -80,6 +80,18 @@ How each stage works:
   cost is not known, and its row carries what the whole box spent while it
   ran (`window_usd`) instead. `CYCLE_RUNNER=claude` is the old way, unchanged.
   `bin/cycle-compare` runs today's facts through both and diffs the plans.
+- **A turn that hangs.** On 2026-12-04 three synthesize turns ran out their
+  900 seconds and left nothing to say where they stopped. Now a tool-less
+  turn (the plan on either runner, the audit on my core) whose time runs out
+  is asked again: `CYCLE_MODEL_TRIES` (2) tries in all, each given an equal
+  share of the stage's time, so a stage never takes longer than it did. A
+  turn with tools (the Claude Code audit, implement) is never asked twice: it
+  may already have acted. On Claude Code each turn streams its events to
+  `<stage>.stream.jsonl` beside `cost.jsonl`, each try after a `cycle_try`
+  line, and its `cost.jsonl` row counts them (`events`), so a hang shows how
+  far it got. Claude Code's stall watchdog is on: a response stream that
+  sends nothing for `CYCLE_STREAM_IDLE_MS` (120000; 0 leaves it off) is
+  dropped and asked again.
 - **Open issues.** Every issue is written for a stranger. It is labelled
   `evolve:cycle`, `cycle:<date>` and `help wanted` (`good first issue` when
   small). A person claims one by assigning themselves or saying so in a

@@ -447,12 +447,51 @@ class ModelRunTest(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"CYCLE_RUNNER": "gpt"}), self.assertRaises(RuntimeError):
             cycle.runner_name()
 
+    def tries(self, runner, answers, tools=None, timeout=900):
+        seen = []
+
+        def fake(prompt, **kw):
+            seen.append(kw["timeout"])
+            return answers[len(seen) - 1]
+
+        with unittest.mock.patch.dict(os.environ, {"CYCLE_RUNNER": runner}), \
+                unittest.mock.patch.object(cycle, "claude_run", fake), \
+                unittest.mock.patch.object(cycle, "core_run", fake), \
+                unittest.mock.patch.object(cycle, "MODEL_TRIES", 2):
+            answer = cycle.model_run("x", tools=tools, stage="synthesize", timeout=timeout)
+        return answer, seen
+
+    def test_a_tool_less_turn_that_hangs_is_asked_again_within_the_stages_time(self):
+        # 2026-12-04: one stalled synthesize turn spent all 900 seconds and
+        # failed the run; three fresh tries of the same turn answered in 3 minutes.
+        for runner in ("claude", "core"):
+            with self.subTest(runner=runner):
+                answer, seen = self.tries(runner, [{"error": "timeout"}, {"ok": True, "text": "plan", "error": None}])
+                self.assertEqual(seen, [450, 450])
+                self.assertEqual(answer["text"], "plan")
+
+    def test_it_gives_up_after_the_last_try(self):
+        answer, seen = self.tries("claude", [{"error": "timeout"}, {"error": "timeout"}])
+        self.assertEqual((len(seen), answer["error"]), (2, "timeout"))
+
+    def test_an_answer_or_another_failure_is_not_asked_again(self):
+        for first in ({"ok": True, "text": "plan", "error": None}, {"ok": False, "error": "rate limited"}):
+            with self.subTest(first=first):
+                answer, seen = self.tries("claude", [first, {"error": "unreachable"}])
+                self.assertEqual((seen, answer), ([450], first))
+
+    def test_a_turn_with_tools_is_never_asked_twice(self):
+        answer, seen = self.tries("claude", [{"error": "timeout"}, {"error": "unreachable"}], tools=["Bash"],
+                                  timeout=3600)
+        self.assertEqual((seen, answer["error"]), ([3600], "timeout"))
+
     def test_the_claude_runner_still_runs_claude_code_with_its_flags(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             fake = tmp / "claude"
             fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > " + str(tmp / "args") + "\ncat > /dev/null\n"
-                            "printf '%s' '{\"result\": \"# Audit\", \"total_cost_usd\": 0.4, \"num_turns\": 9}'\n")
+                            "printf '%s\\n' '{\"type\": \"system\"}' '{\"type\": \"result\", \"result\": \"# Audit\", "
+                            "\"total_cost_usd\": 0.4, \"num_turns\": 9}'\n")
             fake.chmod(0o755)
             with unittest.mock.patch.dict(os.environ, {"PATH": f"{tmp}:{os.environ['PATH']}", "CYCLE_RUNNER": "claude"}):
                 answer = cycle.model_run("hi", model="claude-sonnet-5-5", cwd=tmp, tools=cycle.AUDIT_TOOLS,
