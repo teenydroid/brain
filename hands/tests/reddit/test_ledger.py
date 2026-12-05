@@ -30,6 +30,12 @@ class SettleTest(Scratch):
         self.assertEqual(settled["reddit"]["permalink_refused"], "https://example.com/x")
         self.assertEqual(self.rows()[0]["status"], "done")
 
+def test_malformed_karma_numbers_are_left_out_not_raised(self):
+    self.assertIsNone(ledger._int("²"))
+    self.assertIsNone(ledger._int(float("inf")))
+    self.assertIsNone(ledger._int(float("nan")))
+    self.assertEqual(ledger._int("-3"), -3)
+
     def test_a_failed_task_marks_its_rows_failed(self):
         self.seen(THREAD)
         self.seen(COMMENT)
