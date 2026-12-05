@@ -106,6 +106,97 @@ class DrawOrderTest(unittest.TestCase):
         self.assertEqual(got, {"slot": fake.expected(), "blockhash": fake.blockhash(fake.expected())})
         self.assertNotIn("sendTransaction", fake.calls)
 
+    def test_a_long_skipped_run_after_the_first_block_past_the_deadline_keeps_it(self):
+        """The first produced slot at or after the deadline stays the
+        seed even when every slot after it up to the tip is skipped: the
+        search once set low = middle across that gap and returned the tip."""
+        from teeny_hands.wallet import solana
+
+        times = {100: 999, 120: 1001, 200: 1010}
+
+        def fake_rpc(method, params):
+            if method == "getSlot":
+                return 200
+            if method == "getBlocks":
+                start, end = params[0], params[1]
+                return [s for s in times if start <= s <= min(end, 200)]
+            if method == "getBlockTime":
+                if params[0] not in times:
+                    raise ValueError("slot skipped")
+                return times[params[0]]
+            if method == "getBlock":
+                return {"blockhash": solana.b58encode(hashlib.sha256(f"block-{params[0]}".encode()).digest())}
+            raise AssertionError(f"unexpected RPC {method}")
+
+        original = draw.rpc
+        draw.rpc = fake_rpc
+        self.addCleanup(setattr, draw, "rpc", original)
+        got = draw.seed_slot(1000.0)
+        self.assertEqual(got["slot"], 120)
+        self.assertEqual(got["blockhash"], solana.b58encode(hashlib.sha256(b"block-120").digest()))
+
+    def test_a_late_draw_never_asks_get_blocks_for_more_than_a_window(self):
+        """A draw run long after its deadline still asks getBlocks for at
+        most WINDOW slots at a time: the skipped-run branch once asked for
+        [low, middle - 1] in one call, which passes Solana's 500,000-slot
+        getBlocks range limit once the draw is ~2.3 days late."""
+        from teeny_hands.wallet import solana
+
+        times = {100: 999, 1_001_000: 1001}
+        seen = []
+
+        def fake_rpc(method, params):
+            if method == "getSlot":
+                return 1_001_000
+            if method == "getBlocks":
+                start, end = params[0], params[1]
+                seen.append((start, end))
+                return [s for s in times if start <= s <= min(end, 1_001_000)]
+            if method == "getBlockTime":
+                if params[0] not in times:
+                    raise ValueError("slot skipped")
+                return times[params[0]]
+            if method == "getBlock":
+                return {"blockhash": solana.b58encode(hashlib.sha256(f"block-{params[0]}".encode()).digest())}
+            raise AssertionError(f"unexpected RPC {method}")
+
+        original = draw.rpc
+        draw.rpc = fake_rpc
+        self.addCleanup(setattr, draw, "rpc", original)
+        got = draw.seed_slot(1000.0)
+        self.assertEqual(got["slot"], 1_001_000)
+        self.assertEqual(got["blockhash"], solana.b58encode(hashlib.sha256(b"block-1001000").digest()))
+        self.assertTrue(seen)
+        for start, end in seen:
+            self.assertLessEqual(end - start, draw.WINDOW)
+
+    def test_last_produced_scans_backwards_from_the_end(self):
+        """_last_produced returns on the first non-empty chunk from the
+        end: with dense produced slots the late-draw scan is one getBlocks
+        call, not one per WINDOW chunk across the whole range."""
+        calls = []
+
+        def fake_rpc(method, params):
+            if method == "getBlocks":
+                start, end = params[0], params[1]
+                calls.append((start, end))
+                return list(range(start, end + 1))
+            raise AssertionError(f"unexpected RPC {method}")
+
+        def empty_rpc(method, params):
+            return []
+
+        original = draw.rpc
+        draw.rpc = fake_rpc
+        self.addCleanup(setattr, draw, "rpc", original)
+        got = draw._last_produced(0, 500_449)
+        self.assertEqual(got, 500_449)
+        self.assertEqual(len(calls), 1)
+        self.assertLessEqual(calls[0][1] - calls[0][0], draw.WINDOW)
+        # No produced slot in range still returns None.
+        draw.rpc = empty_rpc
+        self.assertIsNone(draw._last_produced(0, 500_449))
+
     def test_no_seed_before_a_block_past_the_deadline_is_final(self):
         fake = FakeSolana(tip=12000)
         original = draw.rpc

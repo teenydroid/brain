@@ -71,9 +71,10 @@ class XHandleTest(Scratch):
         self.assertEqual(hand.x_handle(), hand.DEFAULT_X_HANDLE)
         self.assertEqual(hand.x_handle({"X_BOT_USERNAME": " @ "}), hand.DEFAULT_X_HANDLE)
 
-    def test_the_default_waits_for_the_account_to_move(self):
-        # The account is renamed by a person; the default moves with it, not before.
-        self.assertEqual(hand.DEFAULT_X_HANDLE, "teenydroid")
+    def test_the_default_is_the_account_after_its_rename(self):
+        # The account moved from @teenydroid to @tinyterminal_ on 2026-12-04;
+        # a default left behind made every mention read as untagged.
+        self.assertEqual(hand.DEFAULT_X_HANDLE, "tinyterminal_")
 
     def test_a_callers_own_settings_are_read_instead_of_the_file(self):
         self.secrets("X_BOT_USERNAME=from-file\n")
@@ -262,6 +263,12 @@ class RunContractTest(Scratch):
     def test_refused_is_exit_2_with_the_reason(self):
         code, out = self.run_hand("def go(a, body): raise hand.Refused('gap', next_at=5)", "go")
         self.assertEqual((code, out), (2, {"ok": False, "refused": "gap", "next_at": 5}))
+
+    def test_a_store_error_is_exit_3(self):
+        # A store that could not be opened or written (issue #924's exit 3)
+        # is neither a refusal nor a plain error.
+        code, out = self.run_hand("def go(a, body): raise hand.StoreError('the store stayed locked')", "go")
+        self.assertEqual((code, out), (3, {"ok": False, "error": "the store stayed locked"}))
 
     def test_an_error_is_exit_1_and_one_json_line(self):
         code, out = self.run_hand("def go(a, body): raise ValueError('bad')", "go")

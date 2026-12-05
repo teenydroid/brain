@@ -57,7 +57,7 @@ class Scratch(unittest.TestCase):
 class AskTest(unittest.TestCase):
     def test_hears_the_asks_people_make(self):
         for text in (
-            "@teenydroid build me a bot that waters my plants",
+            "@tinyterminal_ build me a bot that waters my plants",
             "can you make a site for my cat",
             "hey teeny could u build a cli for todo lists",
             "make a tool that counts my commits",
@@ -402,25 +402,59 @@ class VoteTest(Scratch):
         return out
 
     def test_choice_reads_a_number_first(self):
-        for text, want in (("2", 2), ("@teenydroid 3!", 3), ("vote #1 please", 1), ("#2", 2), ("i like 2", None),
+        for text, want in (("2", 2), ("@tinyterminal_ 3!", 3), ("vote #1 please", 1), ("#2", 2), ("i like 2", None),
                            ("12", None), ("4", None), ("@a @b, 1", 1)):
             self.assertEqual(self.votes.choice(text, 3), want, text)
 
     def test_one_account_one_vote_counted_by_code(self):
         self.opened()
-        self.reply("ann", "@teenydroid 1", T0 + 100)
-        self.reply("ann", "@teenydroid 2", T0 + 200)  # changed her mind: the last one counts
+        self.reply("ann", "@tinyterminal_ 1", T0 + 100)
+        self.reply("ann", "@tinyterminal_ 2", T0 + 200)  # changed her mind: the last one counts
         self.reply("bob", "2", T0 + 300)
         self.reply("cat", "3 for sure", T0 + 400, status="held")  # the guard held it
         self.reply("gus", "3", T0 + 450, status="unscreened")  # the guard has not read it yet
         self.reply("dan", "1", T0 + 500, conversation="other")  # another thread
-        self.reply("teenydroid", "1", T0 + 600)  # its own
+        self.reply("tinyterminal_", "1", T0 + 600)  # its own
         self.reply("eve", "nice idea", T0 + 700)  # not a vote
         self.reply("fay", "1", T0 + 8 * 86400)  # after the close
         got = self.votes.current()["vote"]["so_far"]
         self.assertEqual(got["accounts"], 2)
         self.assertEqual([t["votes"] for t in got["tally"]], [0, 2, 0])
         self.assertEqual(got["winner"], self.ids[1])
+
+    def _rows(self, rows):
+        conn = hand.db()
+        conn.executemany(
+            "INSERT INTO x_mentions (id, author_id, author_username, conversation_id, text, post, status, seen_at, updated_at)"
+            " VALUES (?, ?, ?, '5000', ?, '{}', 'offered', ?, ?)",
+            [(i, aid, name, text, at, at) for i, aid, name, text, at in rows])
+        conn.close()
+
+    def test_id_only_and_name_only_rows_are_one_account(self):
+        # A row with both an id and a username shows they are one account, so
+        # an id-only and a name-only reply from it are one ballot; the last counts.
+        self.opened()
+        self._rows([("r1", "id-ann", None, "1", T0 + 100),
+                    ("r2", None, "ann", "2", T0 + 200),
+                    ("r3", "id-ann", "ann", "nice idea", T0 + 300)])
+        got = self.votes.current()["vote"]["so_far"]
+        self.assertEqual(got["accounts"], 1)
+        self.assertEqual([t["votes"] for t in got["tally"]], [0, 1, 0])
+
+    def test_a_handle_tied_to_two_ids_is_not_merged(self):
+        # Two different accounts that each carried the same username are two voters.
+        self.opened()
+        self._rows([("r1", "id-a", "ann", "1", T0 + 100),
+                    ("r2", "id-b", "ann", "2", T0 + 200),
+                    ("r3", None, "ann", "2", T0 + 300)])
+        got = self.votes.current()["vote"]["so_far"]
+        self.assertEqual(got["accounts"], 3)
+
+    def test_different_ids_never_merge(self):
+        self.opened()
+        self._rows([("r1", "id-a", "ann", "1", T0 + 100),
+                    ("r2", "id-b", "bob", "1", T0 + 200)])
+        self.assertEqual(self.votes.current()["vote"]["so_far"]["accounts"], 2)
 
     def test_the_winner_is_the_next_pick_and_nothing_else(self):
         self.opened()

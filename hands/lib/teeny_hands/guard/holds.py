@@ -24,6 +24,7 @@ import datetime
 import json
 import logging
 import sqlite3
+import time
 from typing import Any, Callable, Iterator
 
 from .. import hand
@@ -44,7 +45,13 @@ LIST_MAX = 500
 # and `expired` are the re-screen's (rescreen.py): a hold the judge only made
 # because it could not answer, asked again and found clean (the inbound item
 # went back to its queue), or a draft of the account's own from such an
-# outage, never sent late.
+# outage, never sent late. `expired` is also written by the stale-hold
+# expiry (`expire_stale`, issue #924), for a pending outbound link hold
+# older than its days: the two are told apart by `rescreen` (the re-screen
+# also sets `rescreen = 'expired'`, the expiry leaves it unset) and by the
+# effect text (the re-screen's says the judge could not answer; the
+# expiry's says the hold was stale, "expired: a pending ... hold older
+# than N days; never posted").
 STATUSES = ("pending", "releasing", "approved", "rejected", "released", "cleared", "expired")
 DECISIONS = ("approved", "rejected")
 # Who decided a hold: a person, or the hold reviewer's model (review.py).
@@ -127,9 +134,14 @@ _ADDED_COLUMNS = (("rescreened_at", "TEXT"), ("rescreen", "TEXT"))
 
 
 @contextlib.contextmanager
-def _store() -> Iterator[sqlite3.Connection]:
+def _store(busy_timeout_ms: int | None = None) -> Iterator[sqlite3.Connection]:
+    """The store, with its schema in place. `busy_timeout_ms` shortens one
+    attempt's wait on a lock held by another call (the stale-hold expiry's
+    retries); unset, the store keeps `hand.db()`'s own wait."""
     conn = hand.db()
     try:
+        if busy_timeout_ms is not None:
+            conn.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
         conn.executescript(_SCHEMA)
         _add_columns(conn)
         yield conn
@@ -453,6 +465,118 @@ def clear(hold_id: int, effect: str) -> dict[str, Any] | None:
         (_iso_now(), effect, "re-screened: the judge found it clean"),
         status="releasing",
     )
+
+
+# --- expiring stale holds (issue #924) -------------------------------------------
+
+# The only holds expiry may close: a stale outbound link hold. Any other
+# category or direction is a hold only a person may decide (the hold
+# reviewer is barred from them: NEVER_RELEASE), and expiry must not become a
+# side door around that rule (review on #926).
+EXPIRE_CATEGORIES = ("links",)
+EXPIRE_DIRECTIONS = ("outbound",)
+
+#: How long expiry waits for a store locked by another call (a judge call
+#: holding it) before giving up: issue #924's 30 seconds.
+EXPIRE_LOCK_RETRY_SECONDS = 30.0
+#: How long one attempt waits on the lock before trying again; short, so the
+#: retries above are attempts, not a few long blocks.
+_EXPIRE_BUSY_TIMEOUT_MS = 500
+
+# What a stale hold says once expired: kept in the store, with its reason,
+# for audit, and never posted.
+_STALE_EXPIRED = "expired: a pending {direction} {category} hold older than {days} days; never posted"
+
+
+def _at_seconds(at: str) -> float | None:
+    """An `at` stamp as seconds since the epoch, or None when it does not parse."""
+    try:
+        return datetime.datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def expire_stale(
+    category: str, direction: str, older_than_days: int, dry_run: bool = False,
+    retry_seconds: float = EXPIRE_LOCK_RETRY_SECONDS,
+) -> dict[str, Any]:
+    """Closes the pending outbound link holds older than `older_than_days`
+    days, as `expired`: they are never posted, and stay in the store with
+    their reason, for audit. Nothing else is touched: a hold already
+    decided, one in another category or direction, or one younger than the
+    cutoff stays as it is. A hold with no `at` stamp stays pending and
+    counts as kept. The guarded update only moves holds still pending, so
+    an operator's decision taken while this runs wins, and the whole run is
+    one transaction: an interrupted run changes nothing.
+
+    Only `links` and `outbound` are accepted, and `older_than_days` must be
+    3..365. A store locked by another call is retried until `retry_seconds`
+    (issue #924's 30 s), then the run fails with `hand.StoreError` and
+    nothing changed; a store that cannot be written at all fails the same
+    way at once.
+
+    Returns {"expired", "kept", "oldest_kept_days", "dry_run"}: how many were
+    closed, how many matching pending holds were kept and the oldest of those
+    in days (0.0 when none were kept), and whether this was a dry run (which
+    counts without closing any)."""
+    if category not in EXPIRE_CATEGORIES:
+        raise hand.HandError(f"expire only closes {', '.join(EXPIRE_CATEGORIES)} holds, not {category!r}")
+    if direction not in EXPIRE_DIRECTIONS:
+        raise hand.HandError(f"expire only closes {', '.join(EXPIRE_DIRECTIONS)} holds, not {direction!r}")
+    if (
+        not isinstance(older_than_days, int)
+        or isinstance(older_than_days, bool)
+        or not 3 <= older_than_days <= 365
+    ):
+        raise hand.HandError("older_than_days must be a whole number of 3..365")
+    cutoff = iso(hand.now() - older_than_days * 86400)
+    deadline = time.monotonic() + retry_seconds
+    while True:
+        try:
+            with _store(busy_timeout_ms=_EXPIRE_BUSY_TIMEOUT_MS) as conn, hand.transaction(conn):
+                kept_at = [
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT at FROM guard_holds WHERE status = 'pending' AND category = ? AND direction = ?"
+                        " AND (at >= ? OR at IS NULL OR at = '')",
+                        (category, direction, cutoff),
+                    )
+                ]
+                oldest_kept_days = 0.0
+                ages = [
+                    (hand.now() - seconds) / 86400
+                    for seconds in (_at_seconds(at) for at in kept_at)
+                    if seconds is not None
+                ]
+                if ages:
+                    oldest_kept_days = round(max(ages), 1)
+                if dry_run:
+                    expired = conn.execute(
+                        "SELECT count(*) FROM guard_holds WHERE status = 'pending' AND category = ? AND direction = ?"
+                        " AND at < ? AND at != ''",
+                        (category, direction, cutoff),
+                    ).fetchone()[0]
+                else:
+                    moved = conn.execute(
+                        "UPDATE guard_holds SET status = 'expired', decided_at = ?, effect = ?"
+                        " WHERE status = 'pending' AND category = ? AND direction = ? AND at < ? AND at != ''",
+                        (
+                            _iso_now(),
+                            _STALE_EXPIRED.format(direction=direction, category=category, days=older_than_days),
+                            category,
+                            direction,
+                            cutoff,
+                        ),
+                    )
+                    expired = moved.rowcount
+            return {"expired": expired, "kept": len(kept_at), "oldest_kept_days": oldest_kept_days, "dry_run": dry_run}
+        except sqlite3.OperationalError as exc:
+            if "locked" in str(exc) or "busy" in str(exc):
+                if time.monotonic() < deadline:
+                    time.sleep(0.1)
+                    continue
+                raise hand.StoreError("the guard store stayed locked; nothing was expired") from exc
+            raise hand.StoreError(f"the guard store could not be written: {exc}") from exc
 
 
 def counts() -> dict[str, int]:

@@ -12,11 +12,10 @@ notes alone.
 
     hands/x metrics list --days 14 > work/x-mine.json
     hands/x search "from:tinyterminal_ -is:reply" --max 50 > work/x-live.json
-    hands/x search "from:teenydroid -is:reply" --max 50 > work/x-live-old.json
 
-The first is what I sent and how it landed. The other two are what is still
-up (older posts are under my old name). Search reaches back about 7 days and
-can miss a post, so a post missing there is a hint, not proof. `hands/x get`
+The first is what I sent and how it landed. The second is what is still up
+(my account kept its id through the rename, so it finds my posts from before
+too). Search reaches back about 7 days and can miss a post, so a post missing there is a hint, not proof. `hands/x get`
 may answer from a cache, so it does not prove a post is up.
 
 - Find the posts that did well and the ones that drew nobody. Judge by

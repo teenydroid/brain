@@ -6,6 +6,7 @@ on stdin. It prints exactly one JSON object and exits:
   0  done              {"ok": true, ...}
   2  refused by a rule {"ok": false, "refused": "<why>", ...}
   1  error             {"ok": false, "error": "<what>"}
+  3  store unwritable  {"ok": false, "error": "<what>"}
 
 Refused is an answer, not a failure: the caller (a job script, the operator)
 decides what to do with a hold or a rule, and the message says which rule.
@@ -62,6 +63,13 @@ class HandError(Exception):
     def __init__(self, *args: Any, **detail: Any) -> None:
         super().__init__(*args)
         self.detail = detail
+
+
+class StoreError(HandError):
+    """The store could not be opened or written: exit 3. A store a caller
+    holds locked is retried first by the verb that needs it; this is what
+    comes back when the wait runs out, or the store cannot be written at
+    all, with nothing changed."""
 
 
 # --- paths and secrets --------------------------------------------------------------
@@ -298,10 +306,11 @@ def setting(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
-#: My X handle when X_BOT_USERNAME is unset. It stays teenydroid until the
-#: account itself is renamed to @tinyterminal_ (#793): then this one line
-#: moves, together with X_BOT_USERNAME on the box.
-DEFAULT_X_HANDLE = "teenydroid"
+#: My X handle when X_BOT_USERNAME is unset. The account was renamed from
+#: @teenydroid to @tinyterminal_ on 2026-12-04 (#793). A handle left behind
+#: here or on the box makes every mention read as untagged, and the queue
+#: skips them all as "not replyable".
+DEFAULT_X_HANDLE = "tinyterminal_"
 
 
 def x_handle(settings: Mapping[str, str] | None = None) -> str:
@@ -538,6 +547,9 @@ def run(name: str, parser: argparse.ArgumentParser, argv: list[str]) -> int:
     except Refused as refused:
         emit({"ok": False, "refused": refused.reason, **refused.detail})
         return 2
+    except StoreError as exc:
+        emit({"ok": False, "error": str(exc), **exc.detail})
+        return 3
     except HandError as exc:
         emit({"ok": False, "error": str(exc), **exc.detail})
         return 1

@@ -17,6 +17,14 @@ refused key) fails the same way seconds later: bin/act records it once and
 exits 0, so cron does not retry it. A `passing` one (a rate limit, a 5xx, a
 cut stream, a timeout, a refused connection) may clear in seconds, and
 keeps cron's retry.
+
+On 2026-12-02 my goals run failed with only "agent turn failed (error):
+error": openclaw answered `status: "error"` with no error object, so the core
+had no reason to pass on (core/src/gateway/client.ts, parseAgentJson). The
+same bare line failed 11 drafts across 7 playbooks, and the goals run worked
+the next day. It was read as the playbook's own failure, so it never counted
+as a provider failure. It is now `server`, a passing one, so cron's retry
+gets its chance.
 """
 
 from __future__ import annotations
@@ -34,7 +42,9 @@ CLASSES = (
     ("connection", r"connection (?:refused|reset|closed)|could not connect|failed to connect|unreachable"
                    r"|no route to host|name resolution|dns error"),
     ("server", r"\b5\d\d\b|bad gateway|service unavailable|internal server error|overloaded"
-               r"|stream ended|completion signal"),
+               r"|stream ended|completion signal"
+               # openclaw said status "error" and gave no reason (2026-12-02).
+               r"|agent turn failed \(error\): error\s*$"),
 )
 #: The classes a retry seconds later cannot clear.
 LASTING = ("payment", "auth")
