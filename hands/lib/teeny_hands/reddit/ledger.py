@@ -17,6 +17,7 @@ raises past the desk. `sync` closes rows whose task ended without a settle
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from typing import Any, Mapping
 
@@ -53,8 +54,8 @@ def _int(value: Any) -> int | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return int(value)
-    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value) if not isinstance(value, float) or math.isfinite(value) else None
+    if isinstance(value, str) and value.strip().lstrip("-").isdecimal():
         return int(value.strip())
     return None
 
