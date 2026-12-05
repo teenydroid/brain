@@ -120,6 +120,13 @@ class ChangedSinceTest(unittest.TestCase):
             self.assertEqual(result["reason"], "missing_or_corrupt_state")
             self.assertTrue(self.read(T0)["changed"])
 
+    def test_out_of_range_offset_time_is_unusable_not_a_crash(self):
+        for bad in ("9999-12-31T23:59:59-14:00", "0001-01-01T00:00:00+14:00"):
+            self.assertIsNone(changed_since.parse_time(bad))
+            code, payload, error = self.call("queue", "--due", "--now", bad)
+            self.assertEqual((code, payload), (2, None))
+            self.assertIn("bad --now time", error)
+
     def test_stats_calls_are_logged(self):
         self.read(T0)
         self.call("stats", "--hours", "48", "--now", T1)
