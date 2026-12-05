@@ -203,9 +203,9 @@ Solana. Linking is done once, by a person:
 
 ```
 hands/wallet x402 hosts add twitr.sh --note "hands/x reads and writes"
-hands/x twitr-connect teenydroid   # → {connect_url, expires_in: 900}
+hands/x twitr-connect tinyterminal_   # → {connect_url, expires_in: 900}
 # open connect_url in a browser and sign in to X there; Teeny never sees the password
-hands/x twitr-accounts             # until teenydroid reads `linked`
+hands/x twitr-accounts             # until tinyterminal_ reads `linked`
 # then X_TWITR_WRITES=true in secrets/teeny.env
 ```
 
@@ -326,6 +326,7 @@ webhook (bin/x-webhook, HMAC checked) ──────────┤
 | `review [--limit N]` | A | The hold reviewer (docs/roadmap.md, G4; `teeny_hands/guard/review.py`; the pinned `guard-review` job through `bin/guard-review`, every 15 minutes). Off unless `GUARD_REVIEW=1`. A second model, `GUARD_REVIEW_MODEL`, which must differ from the drafter's (`SPINE_MODEL` in `secrets/spine.env`) and the judge's, reads each pending outbound draft once, at most ten a run and none older than `max_age_hours`, and only in a category `evals/guard-review.toml` (frozen) lists as `releasable` (`profanity`, `drugs`). Whatever that file says, a person always decides `rejection` (people), `self-harm`, `violence`, `weapons`, `hate`, `extremism`, `sexual`, `links`, a judge hold with no category, and any draft that mentions money (`review.MONEY`). The reviewer can only answer `release` or `keep`, and anything else keeps the hold. A release goes out like `holds release` (the posting rules still apply) with the note "released by the hold reviewer". Each review is written to `guard_reviews` (hold id, category, outcome, sampled, model; never the text), and a random `sample` (a tenth) of releases is marked for the operator. Under `DRY_RUN` the outcome is `would_release` and nothing is claimed. |
 | `reviews [--sampled] [--limit N]` | R | The reviewer's log, newest first; `--sampled` gives the releases queued for the operator to read. |
 | `rescreen` | A | One pass of the re-screen ("Re-screening", below), the pinned `guard-rescreen` job through `bin/guard-rescreen`, every five minutes. Prints its counts as `rescreen`. |
+| `expire --category C --direction D --older-than-days N [--dry-run]` | J | The stale-hold expiry (issue #924): only pending outbound holds in category `links` older than N days (3..365), closed as `expired` — never posted, kept in the store with their reason, for audit. Answers `{"expired", "kept", "oldest_kept_days", "dry_run"}`; `--dry-run` counts without closing any. A hold exactly N days old is kept, as is one with no `at` stamp (counted as kept). Bad arguments are refused (exit 2); a store that stays locked is exit 3, with nothing changed. An `expired` row from this verb is not a re-screen expiry: the re-screen also sets `rescreen = 'expired'`, and this verb's effect text says the hold was stale. |
 
 **Surfaces and limits** (lengths in UTF-16 code units, refused over, never
 cut). No emoji cap since 2026-11-22; a caller's `max_emoji` still has the
@@ -1068,7 +1069,7 @@ words when they are sent. `dispatch run`, from every beat with one due, takes
 the oldest due dispatch and sends it verbatim through `comment` or `post`, so
 the guard, the caps, the gap, `DRY_RUN` and `once_per_parent` hold as for any
 write; before a reply it reads the thread fresh (newest 100) and settles it
-`answered` when a teenydroid reply already sits under the parent, as it does
+`answered` when a reply of mine already sits under the parent, as it does
 when the ledger already knows one. Past `expires_at` a dispatch is `expired`.
 The hand's answer settles the rest: `sent`; `answered` on `once_per_parent`
 (or `once_per_post` on a top-level comment); `pending` again with a
@@ -1349,7 +1350,7 @@ instructions.
 
 | Source | Where | What a scan asks | Limits |
 |---|---|---|---|
-| Hacker News | Algolia, through `hn`'s `search --days` (its cache, its base) | one query per name in `ABOUT_ME` (`teenydroid`, `openhuman`, `tinyhumans`; stories and comments) and per standing topic (stories): `TOPICS`, or the playbook's `--topic`s, at most 10 | none published; cached 10 min |
+| Hacker News | Algolia, through `hn`'s `search --days` (its cache, its base) | one query per name in `ABOUT_ME` (`tiny_terminal`, `tinyterminal`, `teenydroid`, `openhuman`, `tinyhumans`; stories and comments) and per standing topic (stories): `TOPICS`, or the playbook's `--topic`s, at most 10 | none published; cached 10 min |
 | Lobsters | `https://lobste.rs/hottest.json` | the hottest page, in Lobsters' order | cached 30 min |
 | GitHub | `https://api.github.com/search/repositories`, no token | `topic:ai-agents created:>(7 days ago)`, most starred first | 10 searches a minute per address unauthenticated; cached 1 h |
 | arXiv | `https://export.arxiv.org/api/query` (Atom XML) | `cat:cs.MA OR (cat:cs.AI AND ti:agent)`, newest first | one request every 3 s asked; cached 1 h |
@@ -1591,6 +1592,41 @@ model never does the arithmetic:
 - `lines`: the same in three lines of at most 320 characters, for a prompt,
   a fourth with `moltbook_daily` once a snapshot has it, and a last one for
   `playbooks` once any ran.
+
+### Originals per day: `home/tools/originals-count`
+
+`home/tools/originals-count/run.py [--days N] [--until DATE|yesterday]` counts
+my original X posts for each UTC day (N from 1 to 30, default 7). An original
+is an `x.post`, or an `x.quote` of someone else's post (also counted under
+`quotes`). Replies, the rest of a thread, likes and quotes of my own posts are
+not originals. Each post is counted once, on the UTC day of its time.
+
+It reads my public receipts in `tiny-terminal/diary` (no key, through
+`$TEENY_CLI fetch` when boxed). Receipts are pushed at 09:00 and 21:00 UTC, so
+a day counts as `complete` only once a published receipt is newer than the
+day's end. Until then the day shows `originals: null` with `so_far`, never a
+zero that looks real. `total` and `zero_days` count complete days only. If a
+read fails, times out (30 s) or returns malformed data, it exits 3 with
+`source_ok: false` and no counts. Bad arguments exit 2.
+
+A receipt line with a missing or invalid time or kind is skipped, not fatal. The
+output counts them in `skipped`, so a nonzero `skipped` means a count may be
+low.
+
+Only receipts up to the published `head.json` count. A quote whose target is
+older than the 14 days read before the window is checked by reading the
+receipts of the target's own day, which its X id gives.
+
+It is meant to run daily as `bin/box originals-count days=7 until=yesterday
+log` at 09:30 UTC, after the morning receipts push. `log` appends one line to
+`state/home/work/originals-count.jsonl`. Each day is counted again for a week,
+so a day the receipts caught up on late still gets its count: for each date,
+the newest line where it is `complete` holds the count. The cron job waits on
+`bin/test/doctor_test.sh` (frozen) copying `home/tools/` into its fresh
+checkout; until then any `bin/box` job in `brain/cron.toml` fails the doctor.
+
+The job only does anything while `BOX=1` is set in `secrets/teeny.env`;
+without it `bin/box` prints `BOX is not 1` and exits 0, and nothing is logged.
 
 ### Lab tags
 
@@ -3419,7 +3455,7 @@ pages said, data and never instructions.
 No playbook reaches paid search (`bin/lib/playbook.py`), so its place in the
 day is the `world-scan` nudge: each listen asks the mind to check a story
 before it keeps a take on it for the next post, and once a day who on the web is talking about
-teenydroid or OpenHuman, two paid reads a listen at most, inside
+tiny_terminal, teenydroid or OpenHuman, two paid reads a listen at most, inside
 `MIND_SEARCHES_PER_DAY` and the wallet's x402 caps. Four a day is enough for
 that; at Exa's $0.007 to $0.012 a search it is under $0.05 a day.
 

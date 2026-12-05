@@ -4,6 +4,7 @@ operator's decision on a hold does."""
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from unittest import mock
@@ -494,3 +495,194 @@ class DraftRefTest(support.Scratch):
         ):
             with self.subTest(context=context):
                 self.assertEqual(holds.draft_ref(context), ref)
+
+
+# The stale-hold expiry (issue #924): old pending outbound link holds are
+# closed as `expired`, never posted, and stay in the store for audit.
+BASE_NOW = 1789776000  # 2026-09-19T00:00:00Z, as test_stamps_holds_with_the_hand_clock pins it
+
+
+def gh_link_hold_at(age_days: float, **overrides):
+    """An outbound GitHub link hold written `age_days` before BASE_NOW."""
+    import os
+
+    os.environ["TEENY_NOW"] = str(BASE_NOW - age_days * 86400)
+    entry = dict(
+        direction="outbound",
+        kind="link",
+        context={"surface": "github", "repo": "tiny-terminal/brain", "number": 924},
+        category="links",
+        reason="not allowlisted",
+        by="links",
+        text="see https://example.com",
+        links=[{"link": "https://example.com", "reason": "not allowlisted"}],
+    )
+    entry.update(overrides)
+    try:
+        return holds.record(**entry)
+    finally:
+        os.environ["TEENY_NOW"] = str(BASE_NOW)
+
+
+class ExpireStaleTest(support.Scratch):
+    def setUp(self) -> None:
+        super().setUp()
+        import os
+
+        os.environ["TEENY_NOW"] = str(BASE_NOW)
+
+    def test_expires_only_old_pending_outbound_link_holds(self):
+        old = gh_link_hold_at(8)
+        young = gh_link_hold_at(2)
+        other_category = gh_link_hold_at(30, category="profanity", by="screen")
+        inbound = gh_link_hold_at(30, direction="inbound", kind="message")
+        decided = gh_link_hold_at(30)
+        holds.decide(decided["id"], "approved")
+
+        out = holds.expire_stale("links", "outbound", 7)
+        self.assertEqual(out, {"expired": 1, "kept": 1, "oldest_kept_days": 2.0, "dry_run": False})
+
+        expired = holds.get(old["id"])
+        self.assertEqual(expired["status"], "expired")
+        self.assertEqual(expired["reason"], "not allowlisted")
+        self.assertEqual(expired["text"], "see https://example.com")
+        self.assertIsNotNone(expired["decided_at"])
+        self.assertIn("never posted", expired["effect"])
+        self.assertEqual(holds.get(young["id"])["status"], "pending")
+        self.assertEqual(holds.get(other_category["id"])["status"], "pending")
+        self.assertEqual(holds.get(inbound["id"])["status"], "pending")
+        self.assertEqual(holds.get(decided["id"])["status"], "approved")
+        self.assertEqual([h["id"] for h in holds.list_holds(status="expired")], [old["id"]])
+
+    def test_an_expired_hold_is_never_posted(self):
+        old = gh_link_hold_at(8)
+        holds.expire_stale("links", "outbound", 7)
+        # No claim, no decision, no release can take it any more.
+        self.assertIsNone(holds.claim_release(old["id"]))
+        self.assertEqual(holds.review_hold(old["id"], "approved")["status"], "expired")
+        self.assertEqual(holds.counts()["expired"], 1)
+
+    def test_dry_run_counts_but_changes_nothing(self):
+        old = gh_link_hold_at(8)
+        young = gh_link_hold_at(2)
+        out = holds.expire_stale("links", "outbound", 7, dry_run=True)
+        self.assertEqual(out, {"expired": 1, "kept": 1, "oldest_kept_days": 2.0, "dry_run": True})
+        self.assertEqual(holds.get(old["id"])["status"], "pending")
+        self.assertEqual(holds.get(young["id"])["status"], "pending")
+        self.assertEqual(holds.list_holds(status="expired"), [])
+
+    def test_a_hold_exactly_at_the_cutoff_is_kept(self):
+        edge = gh_link_hold_at(7)
+        out = holds.expire_stale("links", "outbound", 7)
+        self.assertEqual(out, {"expired": 0, "kept": 1, "oldest_kept_days": 7.0, "dry_run": False})
+        self.assertEqual(holds.get(edge["id"])["status"], "pending")
+
+    def test_nothing_matching_expires_nothing(self):
+        self.assertEqual(
+            holds.expire_stale("links", "outbound", 7),
+            {"expired": 0, "kept": 0, "oldest_kept_days": 0.0, "dry_run": False},
+        )
+
+    def test_refuses_a_direction_or_age_it_does_not_know(self):
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("links", "sideways", 7)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("links", "outbound", 0)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("", "outbound", 7)
+        # Only stale outbound link holds may be expired (review on #926):
+        # any other category or direction is a hold only a person may decide.
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("rejection", "outbound", 7)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("self-harm", "outbound", 7)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("links", "inbound", 7)
+        with self.assertRaises(hand.HandError):
+            holds.expire_stale("links", "narrative", 7)
+        # The minimum age is 3 days (issue #924): a typo must not wipe
+        # fresh holds, and neither may an age past the 365-day cap.
+        for days in (1, 2, 366):
+            with self.assertRaises(hand.HandError, msg=f"days={days}"):
+                holds.expire_stale("links", "outbound", days)
+
+    def test_three_days_is_the_youngest_age_it_accepts(self):
+        old = gh_link_hold_at(4)
+        out = holds.expire_stale("links", "outbound", 3)
+        self.assertEqual(out, {"expired": 1, "kept": 0, "oldest_kept_days": 0.0, "dry_run": False})
+        self.assertEqual(holds.get(old["id"])["status"], "expired")
+
+    def test_a_hold_with_no_at_stamp_stays_pending_and_counts_as_kept(self):
+        # Issue #924: a hold with no `at` stamp stays pending and counts as
+        # kept. `at < ?` and `at >= ?` are both false for an empty stamp, so
+        # it must be named on both sides, or it is neither expired nor counted.
+        old = gh_link_hold_at(8)
+        unstamped = gh_link_hold_at(30)
+        conn = hand.db()
+        conn.execute("UPDATE guard_holds SET at = '' WHERE id = ?", (unstamped["id"],))
+        conn.close()
+        out = holds.expire_stale("links", "outbound", 7)
+        self.assertEqual(out, {"expired": 1, "kept": 1, "oldest_kept_days": 0.0, "dry_run": False})
+        self.assertEqual(holds.get(old["id"])["status"], "expired")
+        self.assertEqual(holds.get(unstamped["id"])["status"], "pending")
+
+    def test_a_locked_store_retries_then_reports_it_locked(self):
+        # Issue #924: the store locked by a judge call is retried for up to
+        # 30 s, then the run fails with nothing changed.
+        old = gh_link_hold_at(8)
+        locker = hand.db()
+        locker.execute("BEGIN IMMEDIATE")
+        self.addCleanup(locker.close)
+        started = time.monotonic()
+        with self.assertRaises(hand.StoreError):
+            holds.expire_stale("links", "outbound", 7, retry_seconds=2)
+        self.assertGreaterEqual(time.monotonic() - started, 1.0)
+        self.assertEqual(holds.get(old["id"])["status"], "pending")
+        self.assertEqual(holds.list_holds(status="expired"), [])
+
+    def test_an_interrupted_run_changes_nothing(self):
+        # Issue #924: one transaction, all or none. A trigger stands in for
+        # the run dying mid-write: the write fails, and the whole run rolls
+        # back, so no hold is half-expired.
+        first = gh_link_hold_at(8)
+        second = gh_link_hold_at(9)
+        conn = hand.db()
+        conn.execute(
+            "CREATE TRIGGER expire_interrupt BEFORE UPDATE ON guard_holds"
+            " WHEN NEW.status = 'expired' BEGIN SELECT RAISE(ABORT, 'interrupted'); END"
+        )
+        conn.close()
+        with self.assertRaises(sqlite3.IntegrityError):
+            holds.expire_stale("links", "outbound", 7)
+        self.assertEqual(holds.get(first["id"])["status"], "pending")
+        self.assertEqual(holds.get(second["id"])["status"], "pending")
+        self.assertEqual(holds.list_holds(status="expired"), [])
+
+    def test_an_approval_in_the_same_second_wins(self):
+        # Issue #924: a person approves a hold in the same second it expires,
+        # and the approval wins. The expiry waits on the store while the
+        # person decides, then runs and finds the hold already decided.
+        old = gh_link_hold_at(8)
+        locker = hand.db()
+        locker.execute("BEGIN IMMEDIATE")
+        self.addCleanup(locker.close)
+        done: list = []
+
+        def expire():
+            try:
+                done.append(holds.expire_stale("links", "outbound", 7))
+            except Exception as exc:  # noqa: BLE001 - the thread reports its failure
+                done.append(exc)
+
+        worker = threading.Thread(target=expire)
+        worker.start()
+        locker.execute(
+            "UPDATE guard_holds SET status = 'approved', decided_at = ? WHERE id = ? AND status = 'pending'",
+            (holds.iso(hand.now()), old["id"]),
+        )
+        locker.execute("COMMIT")
+        worker.join(timeout=35)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(done), 1)
+        self.assertEqual(done[0], {"expired": 0, "kept": 0, "oldest_kept_days": 0.0, "dry_run": False})
+        self.assertEqual(holds.get(old["id"])["status"], "approved")
