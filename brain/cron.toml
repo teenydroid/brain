@@ -191,6 +191,24 @@ tz = "Asia/Kolkata"
 command = "bin/act show-made"
 enabled = false  # 2026-12-03: the gm is the only scheduled post on X (jobs.gm)
 
+# The weekly offer-page announcement on X (2026-12-05, issue #922):
+# brain/playbooks/offer-show.md shows the dataset health report as a thing
+# I made, with one real number from my own ledgers and the link to
+# docs/offer.md, and skips when an offer post went out in the last 6 days,
+# the page cannot be confirmed up, the link slot is spent, or there is no
+# real number. 18:05 UTC on Tuesdays: the issue asked for 16:00 UTC, but
+# that sits 3 hours after the daily gm (13:00 UTC) and the posting rules'
+# five-hour gap would refuse every run through `hands/x slot`; 18:05 is
+# 5 hours 5 minutes after the gm, still Tuesday afternoon UTC. No
+# catch-up: a late offer post would be the wrong post, and a missed week
+# waits for the next one. Seeded off like show-made: 2026-12-03, the gm
+# is the only scheduled post on X (jobs.gm).
+[jobs.offer-show]
+schedule = "5 18 * * 2"
+tz = "UTC"
+command = "bin/act offer-show"
+enabled = false  # 2026-12-03: the gm is the only scheduled post on X (jobs.gm)
+
 # The evening's second chance, 90 minutes on (brain/playbooks/evening-catchup.md):
 # a run that finds the evening already out, or the x hand's gap shut, skips before
 # any draft. 2026-11-30: preflight compaction killed the first evening run and
