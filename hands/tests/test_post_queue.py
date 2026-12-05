@@ -400,6 +400,39 @@ class PostQueueTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(data["entry"]["id"], entry["id"])
 
+    def test_a_malformed_queue_row_is_a_clean_error_not_a_traceback(self):
+        # A queue row of the wrong shape (a hand edit, a corrupt write, an
+        # old row with a mistyped field) must read like an unreadable line
+        # — exit 2 — instead of crashing the command with a traceback.
+        bad_rows = [
+            ("123", ["next", "--now", T1]),
+            (json.dumps({"id": "a1", "ref": "r", "status": "queued",
+                         "expires": 123}), ["next", "--now", T1]),
+            (json.dumps({"id": "a1", "ref": "r", "status": "queued",
+                         "priority": "high"}), ["next", "--now", T1]),
+            (json.dumps({"id": "a1", "ref": "r", "status": "queued",
+                         "refusal_count": "abc"}), ["stats", "--now", T1]),
+            (json.dumps({"id": "a1", "ref": "r", "status": "queued",
+                         "events": "oops"}), ["stats", "--now", T1]),
+            (json.dumps({"id": "a1", "ref": "r", "status": "queued",
+                         "refusals": ["gap"]}),
+             ["refused", "a1", "--reason", "gap", "--now", T1]),
+        ]
+        for bad, argv in bad_rows:
+            with self.subTest(row=bad):
+                Path(self.queue).write_text(bad + "\n", encoding="utf-8")
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(err):
+                    with self.assertRaises(SystemExit) as caught:
+                        post_queue.main(["--queue", self.queue, *argv])
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("unreadable line", err.getvalue())
+                self.assertNotIn("Traceback", err.getvalue())
+        # parse_time itself never crashes on a non-string time either.
+        for bad in (123, True, 1.5, ["2026-01-01"]):
+            self.assertIsNone(post_queue.parse_time(bad))
+
     def test_the_mind_prompt_names_a_command_its_shell_can_run(self):
         # The mind's home has bin/teeny only, not bin/box: it runs a tool from
         # its copy of the repo, as the voice-data-gate skill does.
