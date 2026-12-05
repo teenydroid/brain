@@ -2,6 +2,7 @@
 traceback (a scheduled run passes plain words, but a hand run with a bare
 --sort/--find/--json/--config, or a --find without its comma, crashed with
 an IndexError/ValueError traceback instead of saying what is missing)."""
+import json
 import os
 import subprocess
 import sys
@@ -115,6 +116,46 @@ class ThreadWalkFlagsTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 1, answer)
             self.assertNotIn("Traceback", proc.stderr, answer)
             self.assertIn("FETCH-FAILED", proc.stdout, answer)
+
+    def nested_comment(self, depth):
+        # One top-level comment whose replies nest `depth` deep: the
+        # innermost reply carries the chain, every level a well-shaped
+        # comment, so only the depth itself is what is under test.
+        node = {"id": f"{depth:08d}-1111-2222-3333-444444444444",
+                "author": {"name": "x"}, "content": "deep", "replies": []}
+        for d in range(depth - 1, 0, -1):
+            node = {"id": f"{d:08d}-1111-2222-3333-444444444444",
+                    "author": {"name": "x"}, "content": "deep",
+                    "replies": [node]}
+        return json.dumps({"status": "ok", "result": {"json": {
+            "comments": [node], "has_more": False, "count": 1}}})
+
+    def test_a_comment_nested_too_deeply_is_a_fetch_failure_not_a_traceback(self):
+        # Both the shape check and the flatten walk replies recursively,
+        # so a comment nested deeper than the interpreter can follow used
+        # to crash with a RecursionError traceback instead of failing the
+        # page the way a refused answer does. A chain 600 deep parses as
+        # JSON (the broker could deliver it) but blows the walk on the
+        # base code; a chain 400 deep still walks, so the fix does not
+        # refuse deep-but-walkable threads.
+        with tempfile.TemporaryDirectory() as tmp:
+            cli = self.fake_cli(tmp, self.nested_comment(600))
+            proc = self.run_tool(
+                "52d1af95-51a1-4dd8-84e0-5de3d3aa334c",
+                TEENY_CLI=cli)
+        self.assertEqual(proc.returncode, 1)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertNotIn("RecursionError", proc.stderr)
+        self.assertIn("FETCH-FAILED", proc.stdout)
+        self.assertIn("nested too deeply", proc.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            cli = self.fake_cli(tmp, self.nested_comment(400))
+            proc = self.run_tool(
+                "52d1af95-51a1-4dd8-84e0-5de3d3aa334c", "--quiet",
+                TEENY_CLI=cli)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("rows=400", proc.stdout)
 
     def test_a_comment_without_an_author_still_walks(self):
         # No author at all used to crash the summary joining the
