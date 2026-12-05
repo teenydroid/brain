@@ -64,6 +64,11 @@ def call(path, query=None):
     except subprocess.TimeoutExpired:
         return {"status": "error",
                 "raw": f"timeout after {CALL_TIMEOUT}s: {path}"}
+    except OSError as exc:
+        # No broker binary at all (a plain clone has no bin/teeny): the
+        # page failed, so the thread's rows are partial and the run exits
+        # nonzero — the same as a timeout, not a traceback.
+        return {"status": "error", "raw": f"cannot run {cli}: {exc}"}
     try:
         return json.loads(p.stdout)
     except Exception:
@@ -156,19 +161,29 @@ def main():
     threads, targets, out, quiet, sort = [], [], None, False, "new"
     cfg = None
     i = 0
+    def need_value(flag):
+        # A flag at the end of the line has no value: say so, instead of
+        # crashing on args[i + 1] (an IndexError traceback).
+        if i + 1 >= len(args):
+            sys.exit(f"{flag} needs a value")
+        return args[i + 1]
+
     while i < len(args):
         a = args[i]
         if a == "--sort":
-            sort = args[i + 1]; i += 2
+            sort = need_value(a); i += 2
         elif a == "--find":
-            prefix, label = args[i + 1].split(",", 1)
+            value = need_value(a)
+            if "," not in value:
+                sys.exit("--find takes <id-prefix>,<label>")
+            prefix, label = value.split(",", 1)
             targets.append((label, prefix)); i += 2
         elif a == "--json":
-            out = args[i + 1]; i += 2
+            out = need_value(a); i += 2
         elif a == "--quiet":
             quiet = True; i += 1
         elif a == "--config":
-            cfg = args[i + 1]; i += 2
+            cfg = need_value(a); i += 2
         elif a.startswith("-"):
             sys.exit(__doc__)
         elif "=" in a and "," in a:
