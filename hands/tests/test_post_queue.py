@@ -214,6 +214,19 @@ class PostQueueTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(data["total"], 1)
 
+    def test_stats_rejects_since_and_days_together_cleanly(self):
+        # --since and --days are alternatives (usage: [--since <time> |
+        # --days N]); giving both used to silently drop --since and count
+        # the --days window instead.
+        self.add("notes/stats.md", now="2026-11-30T00:00:00Z")
+        code, data = self.run_tool("stats", "--since", T0, "--days", "7",
+                                   "--now", T4)
+        self.assertEqual(code, 1)
+        self.assertIsNone(data)
+        code, data = self.run_tool("stats", T0, "--days", "7", "--now", T4)
+        self.assertEqual(code, 1)
+        self.assertIsNone(data)
+
     def test_sent_after_expiry_still_records_the_post(self):
         entry = self.add("notes/late-ack.md", expiry=T1, kind="release")
         self.run_tool("refused", entry["id"], "--reason", "cap", "--now", T0)
