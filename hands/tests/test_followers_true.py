@@ -132,7 +132,7 @@ class FollowersTrueTest(unittest.TestCase):
         self.assertEqual(self.run_tool("stats", "--days", "7")[1]["first"], 333)
 
     def test_bad_arguments_exit_2(self):
-        for argv in ([], ["nope"], ["stats", "--days"], ["stats", "--days", "x"], ["stats", "0"], ["record", "x"]):
+        for argv in ([], ["nope"], ["stats", "--days"], ["stats", "--days", "x"], ["stats", "0"], ["stats", "--days", "999999999"], ["stats", "1000000000000000000"], ["record", "x"]):
             self.assertEqual(self.run_tool(*argv)[0], 2, argv)
 
     # --- when things go wrong ---------------------------------------------------------
