@@ -178,6 +178,12 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(out["high"], 1.9)
         self.assertEqual(out["low"], 0.9)
 
+    def test_render_refuses_a_change_percent_that_overflows(self) -> None:
+        path = render.path_for("tiny", 7)
+        with self.assertRaises(hand.Refused):
+            render.render([(int(T0 * 1000), 1e-320, 1.0, 0.0, 1.0)], path)
+        self.assertFalse(path.exists())
+
     def test_path_for_is_unique_per_read_even_within_one_second(self) -> None:
         paths = {render.path_for("tiny", 7) for _ in range(20)}
         self.assertEqual(len(paths), 20)
