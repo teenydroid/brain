@@ -201,9 +201,13 @@ def post(body: Any) -> Json:
     with hand.lock("brief"):
         conn = _db()
         try:
-            row = conn.execute("SELECT status FROM briefs WHERE id = ?", (brief_id,)).fetchone()
+            row = conn.execute("SELECT status, surface FROM briefs WHERE id = ?", (brief_id,)).fetchone()
             if row is None or row["status"] != "open":
                 raise hand.Refused(f"brief {brief_id} is not open")
+            if row["surface"] != "x":
+                # A lead is never an X brief and never marked used (above):
+                # posting it here would put it on X and mark it posted.
+                raise hand.Refused(f"brief {brief_id} is a {row['surface']} lead, not an X brief")
             done = subprocess.run(
                 [str(_x_hand()), "post"],
                 input=json.dumps(x_body),
