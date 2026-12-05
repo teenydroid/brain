@@ -99,7 +99,7 @@ def main(argv=None) -> int:
             found, file_digest = source(path)
             sources.append({"path": path, "sha256": file_digest})
             rows.extend(found)
-        _, previous_digest = source(args.holdout)
+        previous_rows, previous_digest = source(args.holdout)
         # Deduplicate identical examples before splitting, so a duplicate can
         # never be placed on both sides of the evaluation boundary.
         unique = list({canonical(row): row for row in rows}.values())
@@ -133,8 +133,8 @@ def main(argv=None) -> int:
             "deduplicated_source_rows": len(rows) - len(unique),
             "unique_source_rows": len(unique),
         }
-        if rotation["holdout_sha256"] == previous_digest:
-            raise InputError("new holdout has the same digest as the previous holdout; choose another seed/size")
+        if {canonical(row) for row in holdout} == {canonical(row) for row in previous_rows}:
+            raise InputError("new holdout has the same normalized examples as the previous holdout; choose another seed/size")
         spec = {"version": 1, "run": 8, "rotation": rotation,
                 "probes": [], "canary": {"arms": ["data", "schema"]}}
         # Unique staging paths cannot collide with another invocation. Track
@@ -151,8 +151,11 @@ def main(argv=None) -> int:
             staging_spec.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
             staging.rename(out)
             published_out = True
-            staging_spec.rename(spec_path)
+            # A hard link publishes atomically without replacing a competing
+            # invocation's spec. The unique staging link is then removed.
+            spec_path.hardlink_to(staging_spec)
             published_spec = True
+            staging_spec.unlink()
         except OSError:
             owned = [staging / "train.jsonl", staging / "holdout.jsonl", staging_spec]
             if published_out:

@@ -76,18 +76,18 @@ class RotationTest(unittest.TestCase):
         self.assertFalse((self.root / "new").exists())
         self.assertFalse((self.root / "missing" / "spec.json").exists())
 
-    def test_second_rename_failure_leaves_no_final_output(self):
+    def test_second_publication_failure_leaves_no_final_output(self):
         import importlib.util
         import unittest.mock
         module_spec = importlib.util.spec_from_file_location("identity_rotation", TOOL)
         module = importlib.util.module_from_spec(module_spec)
         module_spec.loader.exec_module(module)
-        real_rename = Path.rename
-        def fail_spec_rename(source, target):
-            if Path(target) == self.root / "spec.json":
-                raise OSError("simulated final rename failure")
-            return real_rename(source, target)
-        with unittest.mock.patch.object(Path, "rename", fail_spec_rename):
+        real_hardlink = Path.hardlink_to
+        def fail_spec_publication(source, target):
+            if Path(source) == self.root / "spec.json":
+                raise OSError("simulated final publication failure")
+            return real_hardlink(source, target)
+        with unittest.mock.patch.object(Path, "hardlink_to", fail_spec_publication):
             code = module.main(["--source", str(self.root / "a.jsonl"), "--source", str(self.root / "b.jsonl"),
                                 "--holdout", str(self.root / "b.jsonl"), "--seed", "8008", "--holdout-size", "7",
                                 "--out", str(self.root / "new"), "--spec", str(self.root / "spec.json")])
@@ -129,6 +129,37 @@ class RotationTest(unittest.TestCase):
         self.assertEqual((self.root / "new" / "train.jsonl").read_text(), "other train\n")
         self.assertEqual((self.root / "new" / "holdout.jsonl").read_text(), "other holdout\n")
         self.assertEqual((self.root / "spec.json").read_text(), "other spec\n")
+
+    def test_reformatted_previous_holdout_is_not_fresh(self):
+        (self.root / "a.jsonl").write_text("".join(json.dumps(example(n), separators=(", ", " : ")) + "\n" for n in range(20)))
+        (self.root / "b.jsonl").write_text("".join(json.dumps(example(n), separators=(", ", " : ")) + "\n" for n in range(20, 40)))
+        proc = self.rotate("--seed", "1", "--holdout-size", "20", "--holdout", str(self.root / "a.jsonl"))
+        self.assertEqual(proc.returncode, 0)
+        proc = self.rotate("--seed", "1", "--holdout-size", "20", "--holdout", str(self.root / "new" / "holdout.jsonl"),
+                           "--out", str(self.root / "new2"), "--spec", str(self.root / "spec2.json"))
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("normalized examples", proc.stdout)
+        self.assertFalse((self.root / "new2").exists())
+        self.assertFalse((self.root / "spec2.json").exists())
+
+    def test_competing_spec_is_never_overwritten(self):
+        import importlib.util
+        import unittest.mock
+        module_spec = importlib.util.spec_from_file_location("identity_rotation", TOOL)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        real_hardlink = Path.hardlink_to
+        def competing_publication(source, target):
+            if Path(source) == self.root / "spec.json":
+                (self.root / "spec.json").write_text("other spec\n")
+            return real_hardlink(source, target)
+        with unittest.mock.patch.object(Path, "hardlink_to", competing_publication):
+            code = module.main(["--source", str(self.root / "a.jsonl"), "--source", str(self.root / "b.jsonl"),
+                                "--holdout", str(self.root / "b.jsonl"), "--seed", "8008", "--holdout-size", "7",
+                                "--out", str(self.root / "new"), "--spec", str(self.root / "spec.json")])
+        self.assertEqual(code, 2)
+        self.assertEqual((self.root / "spec.json").read_text(), "other spec\n")
+        self.assertFalse((self.root / "new").exists())
 
     def test_existing_output_is_never_overwritten(self):
         (self.root / "new").mkdir()
