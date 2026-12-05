@@ -654,6 +654,15 @@ def _authority() -> str:
     return value
 
 
+def _create_may_have_landed(conn: sqlite3.Connection, round_id: int) -> bool:
+    """A create attempt that was sent: its distribution may exist with the
+    stored authority and clawback time, so a retry keeps both. A built,
+    refused, failed or dead attempt provably made nothing."""
+    return conn.execute(
+        "SELECT 1 FROM giveaway_chain WHERE round_id = ? AND op = 'create'"
+        " AND state IN ('sent', 'in_doubt', 'done')", (round_id,)).fetchone() is not None
+
+
 def _check_chain(result: Any, keys: tuple[str, ...]) -> Json:
     if not isinstance(result, Mapping) or any(not solana.is_address(result.get(k)) for k in keys):
         raise hand.HandError("the chain step answered without the accounts it owes; nothing recorded")
@@ -675,9 +684,15 @@ def settle_round(round_id: int) -> Json:
             if row["status"] != "drawn":
                 raise hand.Refused(f"round {round_id} is {row['status']}, not drawn", rule="status")
             leaves, root, total = _tree(conn, row)
-            authority = _authority()
+            landed = _create_may_have_landed(conn, round_id)
+            authority = row["authority"] if landed and row["authority"] else _authority()
             mint = caps.current_mint(row["cluster"])
-            clawback_at = row["clawback_at"] or hand.now() + the_caps.clawback_days * store.DAY
+            # The claim window runs from the distribution, not from a settle
+            # attempt the chain refused: until a create may have landed, a
+            # retry names a fresh clawback (on a day boundary, so the hourly
+            # due job does not republish the round file on every retry).
+            clawback_at = row["clawback_at"] if landed and row["clawback_at"] else \
+                -(-(hand.now() + the_caps.clawback_days * store.DAY) // store.DAY) * store.DAY
             if hand.dry_run():
                 by_entry = {leaf["entry_id"]: leaf for leaf in leaves}
                 draws = conn.execute("SELECT entry_id, handle, kind, address, amount_raw FROM giveaway_draws"
@@ -702,6 +717,9 @@ def settle_round(round_id: int) -> Json:
                                  " WHERE id = ?", (root, total, clawback_at, authority, round_id))
             elif row["merkle_root"] != root:
                 raise hand.HandError(f"round {round_id}'s stored root no longer matches its draw; a person has to look")
+            elif row["clawback_at"] != clawback_at or row["authority"] != authority:
+                conn.execute("UPDATE giveaway_rounds SET clawback_at = ?, authority = ? WHERE id = ?",
+                             (clawback_at, authority, round_id))
             row = _round(conn, round_id)
             published = publish.sync(conn, round_id)
             plan = {"round_id": round_id, "cluster": row["cluster"], "mint": mint, "decimals": caps.TINY_DECIMALS,
