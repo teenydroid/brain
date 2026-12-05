@@ -65,6 +65,36 @@ class ThreadWalkFlagsTest(unittest.TestCase):
         self.assertNotIn("FileNotFoundError", proc.stderr)
         self.assertIn("FETCH-FAILED", proc.stdout)
 
+    def fake_broker(self, tmp, answer):
+        # A stand-in broker that always answers the given JSON, whatever
+        # it is asked: the shape of its answer is what is under test.
+        script = Path(tmp) / "teeny"
+        script.write_text("#!/bin/sh\nprintf '%s' '" + answer + "'\n")
+        script.chmod(0o755)
+        return str(script)
+
+    def test_a_broker_answer_of_the_wrong_shape_is_a_fetch_failure(self):
+        # A broker answer that parses as JSON but is not the object the
+        # walk reads — a list instead of an object, an ok without its
+        # result json, or comments that are not a list — used to crash
+        # with an AttributeError/KeyError traceback instead of failing
+        # the page the way a refused answer does.
+        cases = ('["not", "a", "dict"]',
+                 '{"status": "ok"}',
+                 '{"status": "ok", "result": {"json": '
+                 '{"comments": "nope", "has_more": false}}}')
+        for answer in cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                cli = self.fake_broker(tmp, answer)
+                proc = self.run_tool(
+                    "52d1af95-51a1-4dd8-84e0-5de3d3aa334c", "--quiet",
+                    TEENY_CLI=cli)
+            self.assertEqual(proc.returncode, 1, answer)
+            self.assertNotIn("Traceback", proc.stderr, answer)
+            self.assertNotIn("AttributeError", proc.stderr, answer)
+            self.assertNotIn("KeyError", proc.stderr, answer)
+            self.assertIn("FETCH-FAILED", proc.stdout, answer)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -70,9 +70,17 @@ def call(path, query=None):
         # nonzero — the same as a timeout, not a traceback.
         return {"status": "error", "raw": f"cannot run {cli}: {exc}"}
     try:
-        return json.loads(p.stdout)
+        answer = json.loads(p.stdout)
     except Exception:
         return {"status": "error", "raw": (p.stdout + p.stderr)[:300]}
+    if not isinstance(answer, dict):
+        # The broker answered JSON that is not an object: the page failed,
+        # the same as a timeout or an unparseable answer — not a traceback
+        # from walk() calling .get on it.
+        return {"status": "error",
+                "raw": f"broker answered JSON that is not an object: "
+                       f"{p.stdout[:200]}"}
+    return answer
 
 
 def walk(post_id, sort="new"):
@@ -83,7 +91,18 @@ def walk(post_id, sort="new"):
         if d.get("status") != "ok":
             errs.append(f"fetch-error p{page}: {json.dumps(d)[:200]}")
             return rows, f"fetch-error p{page}", errs
-        j = d["result"]["json"]
+        result = d.get("result")
+        if not isinstance(result, dict) or not isinstance(result.get("json"), dict):
+            # A status-ok answer without the result json the walk reads is
+            # a failed page, the same as a refused one — not a KeyError
+            # traceback from the line below.
+            errs.append(f"fetch-error p{page}: broker answer has no result json")
+            return rows, f"fetch-error p{page}", errs
+        j = result["json"]
+        comments = j.get("comments", [])
+        if not isinstance(comments, list):
+            errs.append(f"fetch-error p{page}: broker answer comments are not a list")
+            return rows, f"fetch-error p{page}", errs
 
         def rec(rs, dep, parent=None):
             for r in rs:
@@ -100,7 +119,7 @@ def walk(post_id, sort="new"):
                 })
                 rec(r.get("replies") or [], dep + 1, r["id"])
 
-        for c in j.get("comments", []):
+        for c in comments:
             if c["id"] in seen:
                 continue
             seen.add(c["id"])
