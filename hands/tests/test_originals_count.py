@@ -225,6 +225,13 @@ class FailureTest(Base):
         self.diary.write("2026-12-04", [receipt(1, "2026-12-03T08:00:00Z", "x.post", id="1")])
         self.assert_source_failed(*self.run_tool("days=1")[:2])
 
+    def test_a_head_seq_that_is_not_a_count_fails(self):
+        # int() would read true, 1.9 and "12" as a seq, and a negative
+        # seq would silently hide every receipt: all are malformed.
+        for seq in (True, 1.9, "12", -1):
+            with self.subTest(seq=seq), self.assertRaises(oc.SourceError):
+                oc.read_head(lambda rel, seq=seq: json.dumps({"seq": seq}))
+
     def test_malformed_line_fails(self):
         self.diary.write("2026-12-04", ['{"seq": 1, "at": "2026-12-03T08:00:00Z", "kind": "x.po'], head=1)
         self.assert_source_failed(*self.run_tool("days=1")[:2])
